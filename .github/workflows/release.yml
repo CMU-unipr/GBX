@@ -1,10 +1,10 @@
 # Builds the installers for Windows, macOS (Apple Silicon + Intel) and Linux
-# and attaches them to a draft GitHub release.
+# and attaches them to ONE draft GitHub release per version.
 #
 # Start it in one of three ways: push a version tag (git tag v0.2.0 &&
 # git push --tags), push to the `release` branch (git push origin main:release),
-# or from the Actions tab ("Run workflow"). Without a tag, the release is
-# named after the version in src-tauri/tauri.conf.json.
+# or from the Actions tab ("Run workflow"). The release is named after the
+# version in src-tauri/tauri.conf.json; a draft for the same version is reused.
 
 name: Release
 
@@ -17,8 +17,41 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: true
+
 jobs:
+  create-release:
+    runs-on: ubuntu-22.04
+    outputs:
+      release_id: ${{ steps.release.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const version = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
+            const tag = `v${version}`;
+            const all = await github.paginate(github.rest.repos.listReleases, { owner: context.repo.owner, repo: context.repo.repo });
+            const existing = all.find((r) => r.tag_name === tag && r.draft);
+            if (existing) return existing.id;
+            const { data } = await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: tag,
+              target_commitish: context.sha,
+              name: `GBX ${tag}`,
+              body: 'Scarica il file per il tuo sistema: .msi o -setup.exe per Windows, .dmg per macOS (aarch64 = Apple Silicon, x64 = Intel), .AppImage o .deb per Linux. Le build non sono firmate: al primo avvio su macOS clic destro sull\'app e Apri; su Windows "Ulteriori informazioni" e poi "Esegui comunque".',
+              draft: true,
+              prerelease: false,
+            });
+            return data.id;
+
   build:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -64,9 +97,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
-          releaseName: 'Locus ${{ github.ref_type == ''tag'' && github.ref_name || ''v__VERSION__'' }}'
-          releaseBody: 'Scarica il file per il tuo sistema: .msi o -setup.exe per Windows, .dmg per macOS (aarch64 = Apple Silicon, x64 = Intel), .AppImage o .deb per Linux.'
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
