@@ -76,12 +76,19 @@ export const rna = $state({
   version: 0,
   /** one coverage track per condition (mean of replicates) instead of one per sample */
   groupTracks: false,
+  /** samples whose coverage track is hidden */
+  hiddenSamples: [] as number[],
+  /** mark unannotated transcripts in the view */
+  showNovel: true,
   /** unannotated transcripts */
   novel: null as NovelData | null,
   novelBusy: false,
   /** differential expression */
   de: null as DeData | null,
   deBusy: false,
+  /** test used: built-in DESeq2-like method or real DESeq2 through R */
+  deMethod: 'builtin' as 'builtin' | 'deseq2',
+  rStatus: null as null | { rscript: string | null; rVersion: string | null; deseq2: string | null; apeglm: boolean; message: string },
   /** condition compared (B) against the reference (A) */
   deB: '',
   deA: '',
@@ -155,6 +162,8 @@ export interface DeGene {
   pvalue: number | null;
   padj: number | null;
   dispersion: number | null;
+  /** DESeq2 shrunken log2 fold change (apeglm or normal prior), when run through R */
+  shrunkLfc?: number | null;
 }
 
 export interface DeData {
@@ -165,6 +174,7 @@ export interface DeData {
   nB: number;
   tested: boolean;
   note: string;
+  method: string;
   filterThreshold: number;
   sizeFactors: { name: string; condition: string; factor: number }[];
   featureIds: number[];
@@ -173,17 +183,19 @@ export interface DeData {
   row: Map<number, number>;
 }
 
+let failedKey = '';
+
 /** Run the differential expression test between rna.deB and rna.deA. */
 export async function runDe(): Promise<void> {
   const g = app.genome;
   const done = rna.samples.filter((s) => s.status === 'done');
   if (!g || !rna.deA || !rna.deB || rna.deA === rna.deB) return;
   const used = done.filter((s) => s.condition === rna.deA || s.condition === rna.deB);
-  const key = `${g.id}:${rna.library}:${used.map((s) => s.id + s.condition).join(',')}:${rna.deA}:${rna.deB}:${rna.fdr}`;
-  if (rna.de?.key === key) return;
+  const key = `${g.id}:${rna.library}:${used.map((s) => s.id + s.condition).join(',')}:${rna.deA}:${rna.deB}:${rna.fdr}:${rna.deMethod}`;
+  if (rna.de?.key === key || failedKey === key) return;
   rna.deBusy = true;
   try {
-    const r = await call<{ featureIds: number[]; result: { sizeFactors: number[]; genes: DeGene[]; tested: boolean; filterThreshold: number; note: string } }>(
+    const r = await call<{ featureIds: number[]; result: { sizeFactors: number[]; genes: DeGene[]; tested: boolean; filterThreshold: number; note: string; method?: string } }>(
       'differential_expression',
       {
         genomeId: g.id,
@@ -191,6 +203,7 @@ export async function runDe(): Promise<void> {
         groups: used.map((s) => (s.condition === rna.deA ? 0 : 1)),
         library: rna.library,
         fdr: rna.fdr,
+        method: rna.deMethod,
       },
     );
     const row = new Map<number, number>();
@@ -203,6 +216,7 @@ export async function runDe(): Promise<void> {
       nB: used.filter((s) => s.condition === rna.deB).length,
       tested: r.result.tested,
       note: r.result.note,
+      method: r.result.method ?? 'GBX built-in (DESeq2-like)',
       filterThreshold: r.result.filterThreshold,
       sizeFactors: used.map((s, k) => ({ name: s.name, condition: s.condition, factor: r.result.sizeFactors[k] })),
       featureIds: r.featureIds,
@@ -210,9 +224,20 @@ export async function runDe(): Promise<void> {
       row,
     };
   } catch (e) {
-    notify(`Differential expression: ${e instanceof Error ? e.message : e}`, 'error', 8000);
+    failedKey = key;
+    notify(`Differential expression: ${e instanceof Error ? e.message : e}`, 'error', 9000);
   } finally {
     rna.deBusy = false;
+  }
+}
+
+/** Is R with DESeq2 available? Asked once. */
+export async function checkR(): Promise<void> {
+  if (rna.rStatus) return;
+  try {
+    rna.rStatus = await call('r_status');
+  } catch {
+    rna.rStatus = { rscript: null, rVersion: null, deseq2: null, apeglm: false, message: 'Cannot check for R.' };
   }
 }
 

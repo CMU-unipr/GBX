@@ -10,6 +10,9 @@ export interface Settings {
   /** hide gene features already drawn by their CDS / RNA */
   mergeGenes: boolean;
   showGc: boolean;
+  showGcSkew: boolean;
+  /** Artemis GC frame plot (GC at codon position 3 per frame) */
+  showGcFrame: boolean;
   showFrames: boolean;
   showSequence: boolean;
   geneticCode: number;
@@ -24,6 +27,8 @@ const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   mergeGenes: true,
   showGc: true,
+  showGcSkew: false,
+  showGcFrame: false,
   showFrames: true,
   showSequence: true,
   geneticCode: 11,
@@ -95,6 +100,9 @@ export function currentRecord(): RecordInfo | null {
   return app.genome?.records[app.record] ?? null;
 }
 
+/** Span shown when a genome is opened. */
+const INITIAL_SPAN = 20_000;
+
 export function setGenome(g: GenomeInfo) {
   app.genome = g;
   app.selected = null;
@@ -107,7 +115,9 @@ export function setGenome(g: GenomeInfo) {
   g.records.forEach((r, i) => {
     if (r.length > g.records[best].length) best = i;
   });
-  showRecord(best);
+  // start at a readable zoom (genes and labels visible), not the whole sequence
+  const len = g.records[best].length;
+  showRecord(best, 0, Math.min(len, INITIAL_SPAN));
   if (g.warnings.length) {
     notify(`${g.warnings.length} warnings while reading the file: see the bar at the bottom`, 'info', 6000);
   }

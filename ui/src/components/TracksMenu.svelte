@@ -1,0 +1,164 @@
+<script lang="ts">
+  // Show or hide the elements of the locus view.
+  import { onMount } from 'svelte';
+  import { app, saveSettings } from '../lib/store.svelte';
+  import { rna, conditionColor } from '../lib/samples.svelte';
+  import HelpButton from './HelpButton.svelte';
+
+  let { onclose }: { onclose: () => void } = $props();
+  let panel: HTMLDivElement;
+  const done = $derived(rna.samples.filter((s) => s.status === 'done'));
+  const st = app.settings;
+
+  function toggleSample(id: number) {
+    rna.hiddenSamples = rna.hiddenSamples.includes(id) ? rna.hiddenSamples.filter((x) => x !== id) : [...rna.hiddenSamples, id];
+  }
+  function onlyCondition(c: string | null) {
+    rna.hiddenSamples = c === null ? [] : done.filter((s) => s.condition !== c).map((s) => s.id);
+  }
+  const conds = $derived([...new Set(done.map((s) => s.condition))]);
+
+  onMount(() => {
+    const away = (e: MouseEvent) => {
+      if (panel && !panel.contains(e.target as Node) && !(e.target as HTMLElement).closest('.tracks-wrap')) onclose();
+    };
+    setTimeout(() => window.addEventListener('mousedown', away), 0);
+    return () => window.removeEventListener('mousedown', away);
+  });
+</script>
+
+<div class="menu" bind:this={panel} role="dialog" aria-label="Tracks shown in the view">
+  <section>
+    <h4>Sequence analysis <HelpButton id="gc-content" /></h4>
+    <label><input type="checkbox" bind:checked={app.settings.showGc} onchange={saveSettings} /> GC content</label>
+    <label><input type="checkbox" bind:checked={app.settings.showGcSkew} onchange={saveSettings} /> GC skew</label>
+    <label title="GC at the third codon position in the three forward frames (below 250 kb)"><input type="checkbox" bind:checked={app.settings.showGcFrame} onchange={saveSettings} /> GC frame plot</label>
+  </section>
+  <section>
+    <h4>Genes and sequence <HelpButton id="reading-frames" /></h4>
+    <label><input type="checkbox" bind:checked={app.settings.showFrames} onchange={saveSettings} /> Reading frames (stop codons, translation)</label>
+    <label><input type="checkbox" bind:checked={app.settings.showSequence} onchange={saveSettings} /> Bases when zoomed in</label>
+    <label><input type="checkbox" bind:checked={app.settings.showSeqPane} onchange={saveSettings} /> Sequence pane under the view</label>
+    <label><input type="checkbox" bind:checked={app.settings.mergeGenes} onchange={saveSettings} /> Hide gene features drawn as CDS/RNA</label>
+    <div class="seg" role="group" aria-label="Gene labels">
+      <span>Labels</span>
+      {#each [['locus_tag', 'Locus tag'], ['gene', 'Gene'], ['product', 'Product']] as [v, l] (v)}
+        <button class:on={st.labelBy === v} onclick={() => { app.settings.labelBy = v as 'locus_tag'; saveSettings(); }}>{l}</button>
+      {/each}
+    </div>
+  </section>
+  <section>
+    <h4>RNA-seq <HelpButton id="coverage" /></h4>
+    {#if done.length}
+      <label><input type="checkbox" bind:checked={rna.groupTracks} /> One track per condition (mean)</label>
+      <label><input type="checkbox" checked={rna.scale === 'log'} onchange={(e) => (rna.scale = (e.target as HTMLInputElement).checked ? 'log' : 'linear')} /> Logarithmic scale</label>
+      <label><input type="checkbox" bind:checked={rna.normalize} onchange={() => rna.version++} /> Normalise per million reads</label>
+      {#if rna.novel}<label><input type="checkbox" bind:checked={rna.showNovel} /> Mark unannotated transcripts</label>{/if}
+      <div class="samples">
+        <div class="quick">
+          Show:
+          <button class="link" onclick={() => onlyCondition(null)}>all</button>
+          {#each conds as c (c)}<button class="link" onclick={() => onlyCondition(c)}>only {c}</button>{/each}
+        </div>
+        {#each done as s (s.id)}
+          <label>
+            <input type="checkbox" checked={!rna.hiddenSamples.includes(s.id)} onchange={() => toggleSample(s.id)} />
+            <i style:background={conditionColor(s.condition)}></i>{s.name} <span class="dim">{s.condition}</span>
+          </label>
+        {/each}
+      </div>
+    {:else}
+      <p class="dim">Add BAM files in the Samples tab to show coverage tracks.</p>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    width: 330px;
+    max-height: calc(100vh - 140px);
+    overflow-y: auto;
+    padding: 4px 14px 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 14px 40px rgb(10 20 30 / 0.2);
+    z-index: 45;
+    font-size: 13px;
+  }
+  section {
+    display: grid;
+    gap: 6px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  section:last-child {
+    border-bottom: none;
+  }
+  h4 {
+    margin: 2px 0;
+    font-size: 12.5px;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  label {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    cursor: pointer;
+  }
+  .seg {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .seg span {
+    margin-right: 4px;
+  }
+  .seg button {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .seg button.on {
+    background: var(--selected-bg);
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .samples {
+    display: grid;
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .samples i {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    display: inline-block;
+  }
+  .quick {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .link {
+    border: none;
+    background: none;
+    padding: 0;
+    height: auto;
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .dim {
+    color: var(--ink-muted);
+    font-size: 12px;
+  }
+</style>

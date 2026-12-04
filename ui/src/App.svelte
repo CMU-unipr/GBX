@@ -13,6 +13,7 @@
   import SampleQC from './components/SampleQC.svelte';
   import ContigTable from './components/ContigTable.svelte';
   import NovelPanel from './components/NovelPanel.svelte';
+  import TracksMenu from './components/TracksMenu.svelte';
   import SequencePane from './components/SequencePane.svelte';
   import HelpCenter from './components/HelpCenter.svelte';
   import HelpButton from './components/HelpButton.svelte';
@@ -48,6 +49,31 @@
   let fileInput: HTMLInputElement;
   let dragOver = $state(false);
   let settingsOpen = $state(false);
+  let tracksOpen = $state(false);
+  let analysisOpen = $state(false);
+  const ANALYSES: { id: BottomTab | 'primers' | 'image'; label: string; desc: string }[] = [
+    { id: 'expression', label: 'Gene expression', desc: 'Reads per gene as counts, CPM, TPM or RPKM; antisense %' },
+    { id: 'de', label: 'Differential expression', desc: 'Built-in test or DESeq2 (R); volcano, MA plot, heatmap' },
+    { id: 'novel', label: 'Unannotated transcripts', desc: 'Small RNAs, antisense RNAs and UTRs outside the annotation' },
+    { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples' },
+    { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
+    { id: 'features', label: 'Feature table', desc: 'All annotated features: filter, sort, export' },
+    { id: 'primers', label: 'qPCR primers', desc: 'Select a gene or a region: primers appear in the right panel' },
+    { id: 'image', label: 'Save image of the view', desc: 'PNG at 3× resolution; plots have their own SVG/PNG buttons' },
+  ];
+  function runAnalysis(id: (typeof ANALYSES)[number]['id']) {
+    analysisOpen = false;
+    if (id === 'primers') {
+      openHelp('primers');
+      return;
+    }
+    if (id === 'image') {
+      saveViewImage();
+      return;
+    }
+    app.tableOpen = true;
+    bottomTab = id;
+  }
   let warningsOpen = $state(false);
   let tableH = $state(Math.round(Math.max(250, window.innerHeight * 0.33)));
   let railTab = $state<'contigs' | 'samples'>('contigs');
@@ -357,6 +383,19 @@
       <button class="toggle" class:on={app.tableOpen} onclick={() => (app.tableOpen = !app.tableOpen)} title="Tables and analyses (bottom)">Tables</button>
       <button class="toggle" class:on={app.detailOpen} onclick={() => (app.detailOpen = !app.detailOpen)} title="Details of the selected gene (right)">Details</button>
     </div>
+    <div class="analysis-wrap">
+      <button class="toggle" class:on={analysisOpen} onclick={() => (analysisOpen = !analysisOpen)} disabled={!app.genome} aria-expanded={analysisOpen} title="All analyses in one place">Analysis ▾</button>
+      {#if analysisOpen}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div class="veil" onclick={() => (analysisOpen = false)}></div>
+        <div class="amenu" role="menu">
+          {#each ANALYSES as a (a.id)}
+            <button role="menuitem" onclick={() => runAnalysis(a.id)}><strong>{a.label}</strong><span>{a.desc}</span></button>
+          {/each}
+        </div>
+      {/if}
+    </div>
     <button class="guide-btn" class:on={app.help.open} onclick={() => (app.help.open ? (app.help.open = false) : openHelp(app.help.topic ?? 'getting-started'))} title="Guide: what every panel does and how to read the results (F1)">
       <span aria-hidden="true">?</span> Guide
     </button>
@@ -403,6 +442,10 @@
             <span class="legend" aria-label="Colour legend">
               {#each legend as [k] (k)}<span><i style:background={kindStyle(k).fill}></i>{k}</span>{/each}
               <span><i class="pseudo"></i>pseudo</span>
+              <span class="tracks-wrap">
+                <button class="sm imgbtn" class:on={tracksOpen} onclick={() => (tracksOpen = !tracksOpen)} aria-expanded={tracksOpen} title="Choose what the view shows: GC plots, reading frames, sequence, each BAM track…">Tracks ▾</button>
+                {#if tracksOpen}<TracksMenu onclose={() => (tracksOpen = false)} />{/if}
+              </span>
               <button class="sm imgbtn" onclick={saveViewImage} title="Save the view, with all its tracks, as a high-resolution PNG image (3× screen resolution)">Save image</button>
               <HelpButton id="locus-view" />
             </span>
@@ -748,6 +791,56 @@
     width: 22px;
     min-width: 22px;
     font-size: 14px;
+  }
+  .analysis-wrap {
+    position: relative;
+  }
+  .veil {
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+  }
+  .amenu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    width: 340px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 14px 40px rgb(10 20 30 / 0.2);
+    z-index: 45;
+    padding: 6px;
+    display: grid;
+    gap: 2px;
+  }
+  .amenu button {
+    height: auto;
+    border: none;
+    background: none;
+    text-align: left;
+    padding: 7px 10px;
+    border-radius: 7px;
+    display: grid;
+    gap: 2px;
+    white-space: normal;
+  }
+  .amenu button:hover {
+    background: var(--selected-bg);
+  }
+  .amenu strong {
+    font-size: 13px;
+  }
+  .amenu span {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .tracks-wrap {
+    position: relative;
+  }
+  .imgbtn.on {
+    border-color: var(--accent);
+    background: var(--selected-bg);
   }
   .imgbtn {
     height: 22px;

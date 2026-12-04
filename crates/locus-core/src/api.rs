@@ -365,6 +365,9 @@ struct TranscriptsArg {
 #[serde(rename_all = "camelCase")]
 struct DeArg {
     genome_id: u32,
+    /// "builtin" (default) or "deseq2" (through R)
+    #[serde(default)]
+    method: Option<String>,
     sample_ids: Vec<u32>,
     /// per sample: 0 = reference condition, 1 = compared condition, 2 = ignore
     groups: Vec<u8>,
@@ -730,10 +733,15 @@ impl State {
                     cols.push(r.counts[li].clone());
                     groups.push(a.groups[k]);
                 }
-                let res = crate::de::run(&cols, &groups, a.fdr.unwrap_or(0.05))?;
                 let features: Vec<u32> = g.count_model.features.clone();
+                if a.method.as_deref() == Some("deseq2") {
+                    let res = crate::rbridge::deseq2(&cols, &groups, a.fdr.unwrap_or(0.05))?;
+                    return Ok(json!({"featureIds": features, "result": res}));
+                }
+                let res = crate::de::run(&cols, &groups, a.fdr.unwrap_or(0.05))?;
                 Ok(json!({"featureIds": features, "result": res}))
             }
+            "r_status" => Ok(serde_json::to_value(crate::rbridge::status()).map_err(|e| e.to_string())?),
             "find_transcripts" => {
                 let a: TranscriptsArg = parse(args)?;
                 let g = self.get(a.genome_id)?;

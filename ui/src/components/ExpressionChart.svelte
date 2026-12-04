@@ -29,6 +29,30 @@
     return { groups, unit, max: Math.max(1e-9, ...bars.map((b) => b.value)) };
   });
 
+  // per-sample values in every unit, for the table
+  const table = $derived.by(() => {
+    const c = rna.counts;
+    if (!c) return null;
+    const i = c.row.get(featureId);
+    if (i === undefined) return null;
+    const lengths = c.features.map((f) => f.length);
+    const rows = c.samples.map((s, j) => {
+      const smp = rna.samples.find((x) => x.id === s.id);
+      const anti = c.antisense?.[j]?.[i];
+      return {
+        name: smp?.name ?? s.name,
+        condition: smp?.condition ?? '',
+        raw: c.counts[j][i],
+        cpm: normalized(c.counts[j], lengths, 'cpm')[i],
+        tpm: normalized(c.counts[j], lengths, 'tpm')[i],
+        rpkm: normalized(c.counts[j], lengths, 'rpkm')[i],
+        anti: anti === undefined || anti === null ? null : anti,
+      };
+    });
+    return { rows, length: c.features[i].length, paired: rna.samples.some((s) => s.result?.paired) };
+  });
+  let showTable = $state(true);
+
   const W = 300;
   const H = 120;
   const fmt = (v: number) => (v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toLocaleString('en-US', { maximumFractionDigits: v >= 10 ? 1 : 2 }));
@@ -69,7 +93,7 @@
 
 {#if data}
   <section class="expr">
-    <h3>Expression <span class="unit">{UNIT_LABEL[data.unit]}</span> <HelpButton id="normalization" /><span class="sp"></span><button class="exp" onclick={() => exportPlot(svgEl, `${app.detail?.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? 'gene'}_expression`, 'svg')} title="Save the chart as SVG">SVG</button></h3>
+    <h3>RNA-seq <span class="unit">{UNIT_LABEL[data.unit]}</span> <HelpButton id="normalization" /><span class="sp"></span><button class="exp" onclick={() => exportPlot(svgEl, `${app.detail?.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? 'gene'}_expression`, 'svg')} title="Save the chart as SVG">SVG</button></h3>
     <svg bind:this={svgEl} viewBox="0 0 {W} {H}" role="img" aria-label="Expression of the gene in each sample">
       <line x1="0" x2={W} y1={H - 14} y2={H - 14} class="axis" />
       {#each layout as g (g.cond)}
@@ -83,7 +107,7 @@
         <text x={(g.x0 + g.x1) / 2} y={Math.max(9, g.meanY - 4)} text-anchor="middle" class="val">{fmt(g.mean)}</text>
       {/each}
     </svg>
-    <p class="note">Bars are samples, the line is the mean of each condition.</p>
+    <p class="note">Bars are samples, the line is the mean of each condition. Change the unit in the Gene expression tab.</p>
     {#if de && de.g.padj !== null}
       {@const g = de.g}
       {@const padj = de.g.padj}
@@ -98,6 +122,45 @@
         <span>Exploratory: computed on the mean {UNIT_LABEL[data.unit]}, no statistical test. Run the test in the Differential expression tab.</span>
         <HelpButton id="log2fc" />
       </p>
+    {/if}
+    {#if de && de.g}
+      {@const g = de.g}
+      <dl class="stats">
+        <dt title="Average normalised count over all samples">Base mean</dt><dd>{dec(g.baseMean, 1)}</dd>
+        <dt>Mean {de.d.a}</dt><dd>{dec(g.meanA, 1)}</dd>
+        <dt>Mean {de.d.b}</dt><dd>{dec(g.meanB, 1)}</dd>
+        <dt title="log2 fold change and its standard error">log2FC ± SE</dt><dd>{dec(g.log2fc)}{g.lfcSe !== null ? ` ± ${dec(g.lfcSe)}` : ''}</dd>
+        <dt>p-value</dt><dd>{g.pvalue === null ? '—' : g.pvalue < 0.001 ? g.pvalue.toExponential(1) : dec(g.pvalue, 3)}</dd>
+        <dt title="Adjusted for testing many genes (Benjamini–Hochberg)">padj</dt><dd>{g.padj === null ? 'not tested (low counts)' : g.padj < 0.001 ? g.padj.toExponential(1) : dec(g.padj, 3)}</dd>
+        <dt title="Biological variability between replicates">Dispersion</dt><dd>{g.dispersion === null ? '—' : dec(g.dispersion, 3)}</dd>
+      </dl>
+    {/if}
+    {#if table}
+      <button class="disclose" onclick={() => (showTable = !showTable)} aria-expanded={showTable}>
+        {showTable ? '▾' : '▸'} Values per sample (counts, CPM, TPM, {table.paired ? 'FPKM' : 'RPKM'}) <HelpButton id="normalization" />
+      </button>
+      {#if showTable}
+        <div class="tw">
+          <table>
+            <thead>
+              <tr><th class="l">Sample</th><th title="Reads assigned to the gene">Reads</th><th>CPM</th><th>TPM</th><th>{table.paired ? 'FPKM' : 'RPKM'}</th>{#if table.rows.some((r) => r.anti !== null)}<th title="Reads on the opposite strand, as % of the gene's reads">Antis.</th>{/if}</tr>
+            </thead>
+            <tbody>
+              {#each table.rows as r (r.name)}
+                <tr>
+                  <td class="l"><i style:background={conditionColor(r.condition)}></i>{r.name}</td>
+                  <td>{num(r.raw)}</td>
+                  <td>{fmt(r.cpm)}</td>
+                  <td>{fmt(r.tpm)}</td>
+                  <td>{fmt(r.rpkm)}</td>
+                  {#if table.rows.some((x) => x.anti !== null)}<td>{r.anti === null ? '' : `${dec((r.anti / Math.max(1, r.raw)) * 100, 1)}%`}</td>{/if}
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        <p class="note">Gene length used for TPM and {table.paired ? 'FPKM' : 'RPKM'}: {num(table.length)} bp.</p>
+      {/if}
     {/if}
   </section>
 {/if}
@@ -114,6 +177,66 @@
     padding: 0 6px;
     font-size: 11px;
     font-weight: 600;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 12px;
+    font-size: 12.5px;
+    margin: 8px 0 4px;
+  }
+  .stats dt {
+    color: var(--ink-muted);
+    cursor: help;
+  }
+  .stats dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .disclose {
+    border: none;
+    background: none;
+    padding: 0;
+    height: auto;
+    font-weight: 700;
+    font-size: 12.5px;
+    margin-top: 8px;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .tw {
+    overflow-x: auto;
+    margin-top: 4px;
+  }
+  table {
+    border-collapse: collapse;
+    font-size: 12px;
+    width: 100%;
+  }
+  th {
+    color: var(--ink-muted);
+    font-weight: 700;
+    text-align: right;
+    padding: 3px 5px;
+    border-bottom: 1px solid var(--line);
+  }
+  td {
+    text-align: right;
+    padding: 3px 5px;
+    border-bottom: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .l {
+    text-align: left;
+  }
+  td i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 4px;
+    margin-right: 5px;
   }
   .note {
     margin: 2px 0 0;

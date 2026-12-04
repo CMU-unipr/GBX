@@ -107,7 +107,7 @@ export class ViewData {
     }
     // ---- GC profile (debounced, exact view) ----
     if (hasSequence && wantGc) {
-      const bins = Math.max(10, Math.min(Math.floor(width / 3), Math.floor(span / 20)));
+      const bins = Math.max(10, Math.min(Math.floor(width / 2), Math.floor(span / 8)));
       const a = Math.floor(start), b = Math.ceil(end);
       const key = `${genomeId}:${record}:${a}:${b}:${bins}`;
       if (key !== this.gcWanted) {

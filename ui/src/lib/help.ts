@@ -36,7 +36,7 @@ export const TOPICS: HelpTopic[] = [
       },
       {
         heading: 'Moving around',
-        body: `- Drag the view to move, use the mouse wheel to zoom.
+        body: `- Drag the view to move, use the mouse wheel to zoom; double-click centres the view on a gene or a point without changing the zoom.
 - Drag on the ruler to zoom into a region; Shift + drag to select a region and work with its sequence.
 - Keyboard: \`/\` search, \`←\` \`→\` move, \`+\` \`−\` zoom, \`0\` whole sequence, \`[\` \`]\` previous/next gene, \`PageUp\` \`PageDown\` previous/next contig, \`Esc\` clear the selection.`,
       },
@@ -134,6 +134,10 @@ In **Settings → Gene labels** you choose whether arrows show the locus tag, th
 - **RNA-seq tracks** (when samples are loaded): coverage of each sample. See [[coverage]].`,
       },
       {
+        heading: 'Choosing what is shown',
+        body: `The **Tracks** menu above the view turns each element on or off: GC content, GC skew, GC frame plot, reading frames, bases, the sequence pane, gene labels (locus tag, gene name or product), and each RNA-seq sample, one by one or by condition. Hiding what you do not need leaves more room for the rest. Genes sit next to the DNA; other features (regulatory regions, repeats, mobile elements) are drawn in rows further out.`,
+      },
+      {
         heading: 'The sequence pane',
         body: `Below the main view, the **sequence pane** always shows the bases and the six-frame translation of a short window, like the lower panel of Artemis. Click a gene or an empty point of the main view to move it there, or drag inside the pane. The window it shows is outlined in the main view.`,
       },
@@ -171,12 +175,20 @@ Three codons (TAA, TAG, TGA in the bacterial code) are **stop codons**: translat
   {
     id: 'gc-content',
     group: 'Genome',
-    title: 'GC content',
-    summary: 'The share of G and C bases along the sequence; unusual values point to horizontally acquired DNA.',
+    title: 'GC content, GC skew and GC frame plot',
+    summary: 'Three plots of base composition, shown or hidden from the Tracks menu above the view.',
     sections: [
       {
-        heading: 'How to read it',
-        body: `The purple line is the GC fraction in windows along the view; the dashed line is the average of the whole sequence. Regions clearly below or above the average for several kilobases are often **genomic islands**, prophages or plasmid-derived regions, which came from organisms with a different GC content.`,
+        heading: 'GC content',
+        body: `The purple line is the GC fraction in a sliding window (its size, about 1/40 of the view, is written on the plot); the dashed line is the average of the whole sequence and the shaded area the difference from it. Regions clearly below or above the average for several kilobases are often **genomic islands**, prophages or plasmid-derived DNA, which came from organisms with a different GC content.`,
+      },
+      {
+        heading: 'GC skew',
+        body: `(G − C) / (G + C) in the same windows: green above zero (more G), pink below (more C). In most bacteria the leading strand of replication is rich in G, so the skew changes sign at the **origin** and at the **terminus** of replication. Zoom out to the whole chromosome to see it.`,
+      },
+      {
+        heading: 'GC frame plot',
+        body: `As in Artemis: the GC content of the **third position of codons** in each of the three forward reading frames (+1 red, +2 green, +3 blue), in a sliding window of at least 120 bp. In genomes with a high GC content (above about 55%), the third codon position of real genes is very GC-rich, so the frame of a gene on the + strand shows the highest line along the gene. It helps to check start codons and frameshifts and to spot genes missing from the annotation. Shown below 250 kb.`,
       },
     ],
   },
@@ -457,6 +469,44 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
       {
         heading: 'Without replicates',
         body: `With one sample per condition only fold changes are shown: see [[replicates]].`,
+      },
+    ],
+  },
+  {
+    id: 'deseq2',
+    group: 'Statistics',
+    title: 'Built-in test or DESeq2?',
+    summary: 'GBX has its own DESeq2-like test, and can also run the real DESeq2 in R when R is installed on your computer.',
+    sections: [
+      {
+        heading: 'The two methods',
+        body: `- **GBX built-in**: the same steps as DESeq2 (size factors, shared dispersion trend, shrinkage, Wald test, Benjamini–Hochberg), written into GBX. Instant, nothing to install. On simulated data its fold changes match DESeq2 almost perfectly (correlation 0.9998) and its false discovery rate stays within the chosen level; it calls slightly more genes than DESeq2.
+- **DESeq2 (R)**: the reference package used in most publications, run on your computer through R. It takes a few seconds more, and adds **shrunken fold changes** (apeglm if installed), which are more reliable for genes with few reads, and outlier handling.`,
+      },
+      {
+        heading: 'Which one to use',
+        body: `Explore with either. For a thesis or a paper, report DESeq2 (choose it in the Method menu, or export the counts with **Export for DESeq2** and run it yourself) and cite it: Love, Huber & Anders (2014) *Genome Biology* 15:550.`,
+      },
+      {
+        heading: 'Installing DESeq2',
+        body: `1. Install R from cran.r-project.org (free, Windows and macOS).
+2. Open R and run \`install.packages("BiocManager")\` and then \`BiocManager::install(c("DESeq2", "apeglm"))\`.
+3. Choose **DESeq2 (R)** in the Method menu: GBX finds R by itself. It needs at least two samples per condition.`,
+      },
+    ],
+  },
+  {
+    id: 'heatmap',
+    group: 'Statistics',
+    title: 'Heatmap of the top genes',
+    summary: 'Expression of the most significant genes in every sample, as colours: it shows at a glance whether replicates agree.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `- Rows are genes (the 40 most significant, or the largest changes when there is no test), columns are samples, grouped by condition (coloured bar on top).
+- Colours are **z-scores**: for each gene, log2 normalised counts are centred on the gene's mean and divided by its standard deviation. Red = higher than this gene's average, blue = lower. Colours compare samples **within a gene**, not genes with each other.
+- Good result: the replicates of a condition share the same colour pattern. A sample that looks like the other condition deserves a check (see [[pca]]).
+- Click a cell to open the gene.`,
       },
     ],
   },

@@ -3,7 +3,7 @@
   import { app, focusFeature, notify, recordPlace } from '../lib/store.svelte';
   import { saveText } from '../lib/api';
   import { num, dec, foldWords } from '../lib/format';
-  import { rna, conditions, conditionColor, runDe, defaultComparison } from '../lib/samples.svelte';
+  import { rna, conditions, conditionColor, runDe, defaultComparison, checkR, logNormalized } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
   import { exportPlot, slug } from '../lib/figure';
   import { tick } from 'svelte';
@@ -25,6 +25,7 @@
     void rna.deB;
     void rna.fdr;
     void rna.library;
+    void rna.deMethod;
     void rna.samples.map((s) => s.condition + s.status).join();
     if (rna.counts && rna.deA && rna.deB && rna.deA !== rna.deB && nA && nB) runDe();
   });
@@ -42,6 +43,7 @@
     lfc: number;
     padj: number | null;
     pvalue: number | null;
+    shrunk: number | null;
   }
 
   const rows = $derived.by((): Row[] => {
@@ -51,7 +53,7 @@
     return d.featureIds.map((id, i) => {
       const f = c.features[c.row.get(id) ?? 0];
       const g = d.genes[i];
-      return { id, label: f.label, name: f.name, product: f.product, baseMean: g.baseMean, meanA: g.meanA, meanB: g.meanB, lfc: g.log2fc, padj: g.padj, pvalue: g.pvalue };
+      return { id, label: f.label, name: f.name, product: f.product, baseMean: g.baseMean, meanA: g.meanA, meanB: g.meanB, lfc: g.log2fc, padj: g.padj, pvalue: g.pvalue, shrunk: g.shrunkLfc ?? null };
     });
   });
 
@@ -111,7 +113,38 @@
   const fm = (v: number) => (v >= 100 ? num(Math.round(v)) : dec(v, 1));
 
   // ---- plots ----
-  let plot = $state<'ma' | 'volcano'>('volcano');
+  let plot = $state<'ma' | 'volcano' | 'heatmap'>('volcano');
+
+  // heatmap: the 40 most significant genes (or the largest changes without a test), z-scored per gene
+  const heat = $derived.by(() => {
+    const d = res;
+    const ln = logNormalized();
+    const c = rna.counts;
+    if (!d || !ln || !c) return null;
+    const keepCols = ln.conds.map((cd, j) => ({ cd, j })).filter((x) => x.cd === d.a || x.cd === d.b);
+    keepCols.sort((x, y) => (x.cd === d.a ? 0 : 1) - (y.cd === d.a ? 0 : 1));
+    const ranked = rows
+      .filter((r) => r.baseMean > 0)
+      .sort((x, y) => (d.tested ? (x.padj ?? 2) - (y.padj ?? 2) : Math.abs(y.lfc) - Math.abs(x.lfc)))
+      .filter((r) => !d.tested || (r.padj !== null && r.padj < rna.fdr))
+      .slice(0, 40);
+    const genes = ranked.map((r) => {
+      const i = c.row.get(r.id)!;
+      const v = keepCols.map((k) => ln.m[k.j][i]);
+      const mu = v.reduce((a, b) => a + b, 0) / v.length;
+      const sd = Math.sqrt(v.reduce((a, b) => a + (b - mu) ** 2, 0) / Math.max(1, v.length - 1)) || 1;
+      return { id: r.id, label: r.label + (r.name !== r.label ? ` ${r.name}` : ''), z: v.map((x) => (x - mu) / sd) };
+    });
+    return {
+      genes,
+      cols: keepCols.map((k) => ({ name: ln.names[k.j], cond: k.cd })),
+      title: d.tested ? `${genes.length} most significant genes` : `${genes.length} largest fold changes (no test)`,
+    };
+  });
+  function zColor(z: number) {
+    const t = Math.max(-2, Math.min(2, z)) / 2;
+    return t >= 0 ? `rgb(${255}, ${Math.round(255 - 170 * t)}, ${Math.round(255 - 190 * t)})` : `rgb(${Math.round(255 + 200 * t)}, ${Math.round(255 + 120 * t)}, 255)`;
+  }
   let PW = $state(380);
   let PH = $state(250);
   const M = { l: 40, r: 10, t: 10, b: 34 };
@@ -153,7 +186,7 @@
     PH = 480;
     hover = null;
     await tick();
-    await exportPlot(svgEl, `${slug(app.genome?.name ?? 'genome')}_${res.tested ? plot : 'ma'}_${res.b}_vs_${res.a}`, kind);
+    await exportPlot(svgEl, `${slug(app.genome?.name ?? 'genome')}_${plot === 'heatmap' ? 'heatmap' : res.tested ? plot : 'ma'}_${res.b}_vs_${res.a}`, kind);
     PW = wrap?.clientWidth ?? 380;
     PH = wrap?.clientHeight ?? 250;
   }
@@ -165,11 +198,11 @@
   async function exportCsv() {
     const d = res;
     if (!d) return;
-    const head = ['gene_id', 'name', 'product', 'baseMean', `mean_${d.a}`, `mean_${d.b}`, 'log2FoldChange', 'pvalue', 'padj'];
+    const head = ['gene_id', 'name', 'product', 'baseMean', `mean_${d.a}`, `mean_${d.b}`, 'log2FoldChange', 'pvalue', 'padj', 'shrunk_log2FoldChange', 'method'];
     const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
     const lines = [head.join(',')];
     for (const r of [...rows].sort((a, b) => (a.padj ?? 2) - (b.padj ?? 2)))
-      lines.push([r.label, r.name, r.product, r.baseMean.toFixed(3), r.meanA.toFixed(3), r.meanB.toFixed(3), r.lfc.toFixed(4), r.pvalue ?? '', r.padj ?? ''].map((x) => esc(String(x))).join(','));
+      lines.push([r.label, r.name, r.product, r.baseMean.toFixed(3), r.meanA.toFixed(3), r.meanB.toFixed(3), r.lfc.toFixed(4), r.pvalue ?? '', r.padj ?? '', r.shrunk === null ? '' : r.shrunk.toFixed(4), d.method].map((x) => esc(String(x))).join(','));
     const base = (app.genome?.name ?? 'genome').replace(/\.(gb|gbk|gbff|genbank|embl|gff3?|fa|fasta|fna)(\.gz)?$/i, '');
     if (await saveText(`${base}_DE_${d.b}_vs_${d.a}.csv`, lines.join('\n') + '\n', 'csv', 'CSV')) notify(`Exported ${num(rows.length)} genes`);
   }
@@ -196,6 +229,13 @@
           {#each [0.01, 0.05, 0.1] as v (v)}<option value={v}>{v * 100}%</option>{/each}
         </select>
       </label>
+      <label title="Built-in: fast DESeq2-like method inside GBX. DESeq2: the reference R package, run on your computer if R is installed.">
+        Method
+        <select bind:value={rna.deMethod} onchange={() => rna.deMethod === 'deseq2' && checkR()}>
+          <option value="builtin">GBX built-in</option>
+          <option value="deseq2">DESeq2 (R)</option>
+        </select>
+      </label>
       <span class="n">{nB} vs {nA} samples</span>
       {#if rna.deBusy}<span class="n">computing…</span>{/if}
       <span class="sp"></span>
@@ -203,6 +243,17 @@
       <HelpButton id="differential-expression" label="How does the test work?" />
     </div>
 
+    {#if rna.deMethod === 'deseq2' && rna.rStatus && !rna.rStatus.deseq2}
+      <div class="rnote">
+        <strong>DESeq2 is not available on this computer.</strong> {rna.rStatus.message}
+        <ol>
+          <li>Install R from <code>https://cran.r-project.org</code> (free).</li>
+          <li>Open R and run: <code>install.packages("BiocManager"); BiocManager::install(c("DESeq2", "apeglm"))</code></li>
+          <li>Come back here and choose DESeq2 again. GBX finds R by itself.</li>
+        </ol>
+        Meanwhile the built-in method gives nearly identical results. <HelpButton id="deseq2" />
+      </div>
+    {/if}
     {#if rna.deA === rna.deB}
       <p class="none">Choose two different conditions.</p>
     {:else if res}
@@ -212,6 +263,7 @@
             <strong class="up">{num(up.length)}</strong> genes higher and <strong class="down">{num(down.length)}</strong> genes lower in
             <b>{res.b}</b> than in <b>{res.a}</b>
           </p>
+          <p class="method">Method: {res.method}{rna.deMethod === 'deseq2' && rna.deBusy ? ' · running DESeq2 in R…' : ''}</p>
           <p>
             Adjusted p-value below {rna.fdr} ({rna.fdr * 100}% false discovery rate) among {num(testedN)} genes tested. Of these, {num(up2)} up and {num(down2)} down change at least two-fold.
             {#if res.nA < 3 || res.nB < 3}<span class="warn">With fewer than three samples per condition the test has little power: many real changes may be missed. <HelpButton id="replicates" /></span>{/if}
@@ -229,21 +281,43 @@
         <div class="plotbox">
           <div class="tabs" role="tablist">
             <button role="tab" aria-selected={plot === 'volcano'} class:on={plot === 'volcano'} onclick={() => (plot = 'volcano')} disabled={!res.tested}>Volcano</button>
-            <button role="tab" aria-selected={plot === 'ma'} class:on={plot === 'ma' || !res.tested} onclick={() => (plot = 'ma')}>MA plot</button>
-            <HelpButton id={plot === 'volcano' && res.tested ? 'volcano-plot' : 'ma-plot'} label="How to read it" />
+            <button role="tab" aria-selected={plot === 'ma'} class:on={plot === 'ma' || (!res.tested && plot !== 'heatmap')} onclick={() => (plot = 'ma')}>MA plot</button>
+            <button role="tab" aria-selected={plot === 'heatmap'} class:on={plot === 'heatmap'} onclick={() => (plot = 'heatmap')}>Heatmap</button>
+            <HelpButton id={plot === 'heatmap' ? 'heatmap' : plot === 'volcano' && res.tested ? 'volcano-plot' : 'ma-plot'} label="How to read it" />
             <span class="tsp"></span>
             <button class="exp" onclick={() => exportFig('svg')} title="Save the plot as an SVG vector image (editable in Inkscape or Illustrator)">SVG</button>
             <button class="exp" onclick={() => exportFig('png')} title="Save the plot as a PNG image">PNG</button>
           </div>
           {#if pts}
             {@const p = pts}
-            {@const mode = res.tested ? plot : 'ma'}
+            {@const mode = plot === 'heatmap' ? 'heatmap' : res.tested ? plot : 'ma'}
             {@const w = PW - M.l - M.r}
             {@const h = PH - M.t - M.b}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="svgwrap" bind:this={wrap} bind:clientWidth={PW} bind:clientHeight={PH} onmouseleave={() => (hover = null)}>
               <svg bind:this={svgEl} viewBox="0 0 {PW} {PH}" role="img" aria-label={mode === 'ma' ? 'MA plot' : 'Volcano plot'}>
-                {#if mode === 'ma'}
+                {#if mode === 'heatmap'}
+                  {@const hm = heat}
+                  {#if hm && hm.genes.length}
+                    {@const LW = Math.min(150, PW * 0.3)}
+                    {@const TH = 34}
+                    {@const cw = (PW - LW - 12) / hm.cols.length}
+                    {@const rh = Math.max(4, (PH - TH - 22) / hm.genes.length)}
+                    {#each hm.cols as c, j (j)}
+                      <rect x={LW + j * cw} y={TH - 10} width={cw - 1} height="6" fill={conditionColor(c.cond)} />
+                      {#if cw > 26}<text class="tick" x={LW + j * cw + cw / 2} y={TH - 14} text-anchor="middle">{c.name}</text>{/if}
+                    {/each}
+                    {#each hm.genes as gn, i (gn.id)}
+                      {#each gn.z as z, j (j)}
+                        <rect x={LW + j * cw} y={TH + i * rh} width={cw - 1} height={Math.max(1, rh - 1)} fill={zColor(z)} onclick={() => open(gn.id)} role="button" tabindex="-1" onkeydown={() => {}}><title>{gn.label} · {hm.cols[j].name}: z = {dec(z)}</title></rect>
+                      {/each}
+                      {#if rh >= 8}<text class="tick" x={LW - 4} y={TH + i * rh + rh / 2 + 3} text-anchor="end">{gn.label}</text>{/if}
+                    {/each}
+                    <text class="axl" x={LW} y={PH - 6}>{hm.title} · colour = z-score of log2 normalised counts (blue low, red high)</text>
+                  {:else}
+                    <text class="axl" x={PW / 2} y={PH / 2} text-anchor="middle">No gene to show</text>
+                  {/if}
+                {:else if mode === 'ma'}
                   <line class="zero" x1={M.l} x2={M.l + w} y1={M.t + h / 2} y2={M.t + h / 2} />
                   {#each [1, -1] as s (s)}
                     <line class="thr" x1={M.l} x2={M.l + w} y1={M.t + h / 2 - (s / p.lfcLim) * (h / 2)} y2={M.t + h / 2 - (s / p.lfcLim) * (h / 2)} />
@@ -271,7 +345,7 @@
                   <text class="axl" x={M.l + w / 2} y={PH - 3} text-anchor="middle">log2 fold change ({res.b} vs {res.a})</text>
                   <text class="axl" transform="translate(11 {M.t + h / 2}) rotate(-90)" text-anchor="middle">−log10 adjusted p-value</text>
                 {/if}
-                {#each ordered as d (d.r.id)}
+                {#each mode === 'heatmap' ? [] : ordered as d (d.r.id)}
                   {@const xy = mode === 'ma' ? d.ma : d.vo}
                   <!-- svelte-ignore a11y_click_events_have_key_events -->
                   <circle
@@ -382,6 +456,29 @@
   .summary p {
     margin: 0 0 3px;
     max-width: 110ch;
+  }
+  .method {
+    color: var(--ink-muted);
+    font-size: 12px;
+  }
+  .rnote {
+    margin: 8px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--warn, #b26b00);
+    border-radius: 8px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .rnote ol {
+    margin: 4px 0;
+    padding-left: 20px;
+  }
+  .rnote code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: var(--panel);
+    padding: 1px 4px;
+    border-radius: 4px;
   }
   .summary .big {
     font-size: 15px;

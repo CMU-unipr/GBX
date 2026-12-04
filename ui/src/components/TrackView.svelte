@@ -12,7 +12,9 @@
 
   // ---- layout (CSS pixels) ----
   const RULER_H = 30;
-  let GC_H = 44;
+  let GC_H = 64;
+  let SKEW_H = 44;
+  let GCF_H = 70;
   const LANE_H = 26; // preferred lane height; shrinks to fit the panel
   const MIN_LANE_H = 17;
   let FRAME_H = 19;
@@ -163,52 +165,68 @@
     lane: number;
     /** label drawn after the glyph (outside) */
     outside: boolean;
+    /** free pixels after the glyph in its lane */
+    room: number;
   }
 
   const CODING = new Set(['CDS', 'gene', 'mRNA', 'exon']);
+  const RNA_KINDS = new Set(['rRNA', 'tRNA', 'ncRNA', 'tmRNA', 'misc_RNA', 'RNase_P_RNA', 'SRP_RNA', 'antisense_RNA']);
   const LABEL_FONT = `600 11.5px ${sans}`;
 
   function pack(ctx: CanvasRenderingContext2D, list: FeatureLite[]): { placed: Placed[]; lanes: number } {
     // Far out, packing thousands of 1-px features is noise: one lane for
     // coding features and one for everything else.
     if (bpPerPx() > 250) {
-      const placed = list.map((f) => ({ f, lane: CODING.has(f.kind) ? 0 : 1, outside: false }));
+      const placed = list.map((f) => ({ f, lane: CODING.has(f.kind) || RNA_KINDS.has(f.kind) ? 0 : 1, outside: false, room: 0 }));
       placed.sort((p, q) => p.lane - q.lane);
       return { placed, lanes: placed.some((p) => p.lane === 1) ? 2 : 1 };
     }
     ctx.font = LABEL_FONT;
     const withLabels = bpPerPx() <= 60;
-    const sorted = [...list].sort((p, q) => p.start - q.start || q.end - p.end);
-    const ends: number[] = [];
+    // Genes (CDS, RNAs) go in the lanes next to the DNA, other features
+    // (regulatory, repeats, mobile elements...) in lanes further out. A new
+    // lane is opened only when features really overlap, never for a label.
+    const isGene = (f: FeatureLite) => CODING.has(f.kind) || RNA_KINDS.has(f.kind);
     const placed: Placed[] = [];
-    for (const f of sorted) {
-      const x0 = f.wraps ? -1e9 : X(f.start);
-      const x1 = f.wraps ? 1e9 : X(f.end);
-      let reach = x1;
-      let outside = false;
-      if (withLabels && !f.wraps) {
-        const tw = ctx.measureText(labelOf(f)).width;
-        if (tw + 14 > x1 - x0) {
-          outside = true;
-          reach = Math.max(x1, Math.max(x0, 0)) + 5 + tw;
-        }
+    let geneLanes = 0;
+    const groups = [list.filter(isGene), list.filter((f) => !isGene(f))];
+    for (const [gi, group] of groups.entries()) {
+      const sorted = [...group].sort((p, q) => p.start - q.start || q.end - p.end);
+      const ends: number[] = [];
+      const mine: Placed[] = [];
+      for (const f of sorted) {
+        const x0 = f.wraps ? -1e9 : X(f.start);
+        const x1 = f.wraps ? 1e9 : X(f.end);
+        // a new lane only for a real overlap: genes that touch or overlap by a few
+        // bases (common in operons, e.g. ATGA) share the lane
+        const fs = f.wraps ? -1e15 : f.start, fe = f.wraps ? 1e15 : f.end;
+        let lane = ends.findIndex((e) => e - 30 <= fs);
+        if (lane < 0) {
+          if (ends.length < MAX_LANES) {
+            lane = ends.length;
+            ends.push(fe);
+          } else {
+            lane = ends.indexOf(Math.min(...ends));
+            ends[lane] = Math.max(ends[lane], fe);
+          }
+        } else ends[lane] = fe;
+        let outside = false;
+        if (withLabels && !f.wraps) outside = ctx.measureText(labelOf(f)).width + 14 > x1 - x0;
+        mine.push({ f, lane: lane + (isGene(f) ? 0 : geneLanes), outside, room: 1e9 });
       }
-      let lane = ends.findIndex((e) => e + 4 <= x0);
-      if (lane < 0) {
-        if (ends.length < MAX_LANES) {
-          lane = ends.length;
-          ends.push(reach);
-        } else {
-          lane = ends.indexOf(Math.min(...ends));
-          ends[lane] = Math.max(ends[lane], reach);
-          outside = false;
+      // free space after each feature in its lane, for a label written outside
+      const byLane = new Map<number, Placed[]>();
+      for (const p of mine) byLane.set(p.lane, [...(byLane.get(p.lane) ?? []), p]);
+      for (const arr of byLane.values())
+        for (let i = 0; i < arr.length; i++) {
+          const x1 = X(arr[i].f.end);
+          arr[i].room = i + 1 < arr.length ? X(arr[i + 1].f.start) - x1 : width - x1;
         }
-      } else {
-        ends[lane] = reach;
-      }
-      placed.push({ f, lane, outside });
+      if (gi === 0) geneLanes = ends.length;
+      placed.push(...mine);
     }
-    return { placed, lanes: Math.max(1, ends.length) };
+    const lanes = placed.reduce((m, p) => Math.max(m, p.lane + 1), 1);
+    return { placed, lanes };
   }
 
   /** Reading-frame row of each span of a CDS (Artemis-style frame view). */
@@ -284,6 +302,8 @@
     const ppb = width / span; // px per base
     const hasSeq = rec.hasSequence;
     const showGc = app.settings.showGc && hasSeq;
+    const showSkew = app.settings.showGcSkew && hasSeq;
+    const showGcFrame = app.settings.showGcFrame && hasSeq && span <= SEQ_MAX_SPAN;
     const showFrames = app.settings.showFrames && hasSeq && span <= SEQ_MAX_SPAN;
     const framesHint = app.settings.showFrames && hasSeq && span > SEQ_MAX_SPAN;
     const seqReady = hasSeq && span <= SEQ_MAX_SPAN && data.hasSequenceFor(app.record, app.start, app.end);
@@ -296,15 +316,16 @@
     // RNA-seq tracks: coverage per sample, reads for the expanded one
     const doneSamples = rna.samples.filter((s) => s.status === 'done');
     // one track per sample, or one per condition (mean of its replicates)
+    const shown = doneSamples.filter((s) => !rna.hiddenSamples.includes(s.id));
     const groups: { s: Sample; members: Sample[]; label: string }[] = [];
     if (rna.groupTracks) {
-      for (const s of doneSamples) {
+      for (const s of shown) {
         const g = groups.find((x) => x.s.condition === s.condition);
         if (g) g.members.push(s);
         else groups.push({ s, members: [s], label: '' });
       }
       for (const g of groups) g.label = g.members.length > 1 ? `${g.s.condition}  ·  mean of ${g.members.length} samples` : `${g.s.name}  ·  ${g.s.condition}`;
-    } else for (const s of doneSamples) groups.push({ s, members: [s], label: `${s.name}  ·  ${s.condition}` });
+    } else for (const s of shown) groups.push({ s, members: [s], label: `${s.name}  ·  ${s.condition}` });
     const readsRows =
       rna.expanded !== null && span <= READS_MAX_SPAN && cov.reads && cov.reads.sample === rna.expanded && cov.reads.record === app.record
         ? packReads(cov.reads.list, ppb)
@@ -315,22 +336,25 @@
       // compact layout when the panel is short: thinner frames, DNA and GC rows
       const lettersMode = ppb >= LETTERS_PPB && app.settings.showSequence;
       const aaMode = ppb * 3 >= AA_CODON_PX;
-      const full = RULER_H + (showGc ? 44 : 0) + 6 + (showFrames ? 6 * 19 : 0) + 42 + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH + groups.length * 40;
+      const full = RULER_H + (showGc ? 64 : 0) + (showSkew ? 44 : 0) + (showGcFrame ? 70 : 0) + 6 + (showFrames ? 6 * 19 : 0) + 42 + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH + groups.length * 40;
       const tight = full > host.clientHeight;
       FRAME_H = tight && !aaMode ? 11 : 19;
       SEQ_H = tight && !lettersMode ? 24 : 42;
-      GC_H = tight ? 32 : 44;
+      GC_H = tight ? 48 : 64;
+      SKEW_H = tight ? 34 : 44;
+      GCF_H = tight ? 52 : 70;
     }
+    const gcBlock = (showGc ? GC_H : 0) + (showSkew ? SKEW_H : 0) + (showGcFrame ? GCF_H : 0);
     {
       // fit the sample tracks in the panel when possible (26–60 px each)
-      const others = RULER_H + (showGc ? GC_H : 0) + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH;
+      const others = RULER_H + gcBlock + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH;
       COV_H = groups.length ? Math.max(26, Math.min(60, Math.floor((host.clientHeight - others) / groups.length))) : 60;
     }
     let rnaH = groups.length ? 12 + readsH : 0;
     for (const _ of groups) rnaH += COV_H;
 
     // vertical layout, fitted to the panel height when possible
-    const fixed = RULER_H + (showGc ? GC_H : 0) + 6 + (app.primerMarks ? 22 : 0) + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 10 + rnaH;
+    const fixed = RULER_H + gcBlock + 6 + (app.primerMarks ? 22 : 0) + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 10 + rnaH;
     const avail = host.clientHeight;
     const lanes = fwd.lanes + rev.lanes;
     laneH = Math.max(MIN_LANE_H, Math.min(LANE_H, Math.floor((avail - fixed) / lanes)));
@@ -339,6 +363,8 @@
     let y = 0;
     const rulerY = y; y += RULER_H;
     const gcY = y; if (showGc) y += GC_H;
+    const skewY = y; if (showSkew) y += SKEW_H;
+    const gfY = y; if (showGcFrame) y += GCF_H;
     y += 6;
     const marks = app.primerMarks && app.primerMarks.record === app.record ? app.primerMarks : null;
     const primerY = y; if (marks) y += 22;
@@ -389,6 +415,8 @@
 
     drawRuler(ctx, P, rulerY, span);
     if (showGc) drawGc(ctx, P, gcY);
+    if (showSkew) drawSkew(ctx, P, skewY);
+    if (showGcFrame) drawGcFrame(ctx, P, gfY, seqReady);
 
     if (showFrames) {
       const cds = vis.filter((f) => f.kind === 'CDS');
@@ -398,7 +426,7 @@
 
     drawSequence(ctx, P, seqY, seqReady, ppb, hasSeq);
     // unannotated transcripts found in the Unannotated transcripts tab
-    if (rna.novel) {
+    if (rna.novel && rna.showNovel) {
       const mid = seqY + SEQ_H / 2;
       for (const r of rna.novel.regions) {
         if (r.record !== app.record || r.end < app.start || r.start > app.end) continue;
@@ -748,44 +776,197 @@
     ctx.textAlign = 'left';
   }
 
+  /** Moving average over k neighbours on each side; negative values are missing. */
+  function smooth(v: number[], k: number): number[] {
+    if (k < 1) return v;
+    const out = new Array(v.length).fill(-1);
+    for (let i = 0; i < v.length; i++) {
+      let s = 0, n = 0;
+      for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++)
+        if (v[j] >= 0) {
+          s += v[j];
+          n++;
+        }
+      if (n) out[i] = s / n;
+    }
+    return out;
+  }
+  /** neighbours averaged on each side, so the window is about 1/40 of the view */
+  function gcSmoothK(n: number) {
+    return Math.max(1, Math.round(n / 80));
+  }
+  function trackLabel(ctx: CanvasRenderingContext2D, P: Pal, text: string, y: number) {
+    ctx.font = `11px ${sans}`;
+    const tw = ctx.measureText(text).width;
+    ctx.fillStyle = P.bg;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(4, y - 7, tw + 8, 14);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = P.muted;
+    ctx.fillText(text, 8, y);
+  }
+
   function drawGc(ctx: CanvasRenderingContext2D, P: Pal, y: number) {
     const gc = data.gc;
-    const top = y + 6, h = GC_H - 14;
+    const top = y + 15, h = GC_H - 19;
     if (!gc || gc.record !== app.record) return;
-    const vals = gc.gc.filter((v) => v >= 0);
+    const k = gcSmoothK(gc.gc.length);
+    const sm = smooth(gc.gc, k);
+    const vals = sm.filter((v) => v >= 0);
     if (!vals.length) return;
     let lo = Math.min(...vals, gc.mean), hi = Math.max(...vals, gc.mean);
-    const padv = Math.max(0.02, (hi - lo) * 0.1);
+    const padv = Math.max(0.02, (hi - lo) * 0.12);
     lo = Math.max(0, lo - padv);
     hi = Math.min(1, hi + padv);
     const Y = (v: number) => top + h - ((v - lo) / (hi - lo)) * h;
-    const n = gc.gc.length;
+    const n = sm.length;
     const bx = (i: number) => X(gc.start + ((gc.end - gc.start) * (i + 0.5)) / n);
-    ctx.strokeStyle = P.faint;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    ctx.moveTo(0, Math.round(Y(gc.mean)) + 0.5);
-    ctx.lineTo(width, Math.round(Y(gc.mean)) + 0.5);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    const ym = Math.round(Y(gc.mean)) + 0.5;
+    // area above/below the genome average
     ctx.beginPath();
     let started = false;
     for (let i = 0; i < n; i++) {
-      const v = gc.gc[i];
-      if (v < 0) continue;
-      const x = bx(i);
+      if (sm[i] < 0) continue;
       if (!started) {
-        ctx.moveTo(x, Y(v));
+        ctx.moveTo(bx(i), ym);
         started = true;
-      } else ctx.lineTo(x, Y(v));
+      }
+      ctx.lineTo(bx(i), Y(sm[i]));
+    }
+    ctx.lineTo(bx(n - 1), ym);
+    ctx.closePath();
+    ctx.fillStyle = P.gc;
+    ctx.globalAlpha = 0.14;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = P.faint;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(0, ym);
+    ctx.lineTo(width, ym);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    started = false;
+    for (let i = 0; i < n; i++) {
+      if (sm[i] < 0) continue;
+      if (!started) {
+        ctx.moveTo(bx(i), Y(sm[i]));
+        started = true;
+      } else ctx.lineTo(bx(i), Y(sm[i]));
     }
     ctx.strokeStyle = P.gc;
-    ctx.lineWidth = 1.25;
+    ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.lineWidth = 1;
-    ctx.font = `11px ${sans}`;
-    ctx.fillStyle = P.muted;
-    ctx.fillText(`GC ${(gc.mean * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}% average`, 8, y + GC_H - 5);
+    const win = ((gc.end - gc.start) / n) * (2 * k + 1);
+    trackLabel(ctx, P, `GC content · average ${(gc.mean * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}% · window ${bp(Math.round(win))} · range ${Math.round(lo * 100)}–${Math.round(hi * 100)}%`, y + 7);
+  }
+
+  function drawSkew(ctx: CanvasRenderingContext2D, P: Pal, y: number) {
+    const gc = data.gc;
+    if (!gc || gc.record !== app.record || !gc.skew.length) return;
+    const top = y + 14, h = SKEW_H - 17;
+    const mid = top + h / 2;
+    const k = gcSmoothK(gc.skew.length);
+    const raw = gc.skew.map((v, i) => (gc.gc[i] < 0 ? NaN : v));
+    const sm = raw.map((_, i) => {
+      let s = 0, n = 0;
+      for (let j = Math.max(0, i - k); j <= Math.min(raw.length - 1, i + k); j++)
+        if (!isNaN(raw[j])) {
+          s += raw[j];
+          n++;
+        }
+      return n ? s / n : 0;
+    });
+    const m = Math.max(0.02, ...sm.map(Math.abs));
+    const n = sm.length;
+    const bx = (i: number) => X(gc.start + ((gc.end - gc.start) * (i + 0.5)) / n);
+    ctx.strokeStyle = P.line;
+    ctx.beginPath();
+    ctx.moveTo(0, Math.round(mid) + 0.5);
+    ctx.lineTo(width, Math.round(mid) + 0.5);
+    ctx.stroke();
+    for (const sign of [1, -1]) {
+      ctx.beginPath();
+      ctx.moveTo(bx(0), mid);
+      for (let i = 0; i < n; i++) ctx.lineTo(bx(i), mid - (Math.max(0, sign * sm[i]) * sign * (h / 2)) / m);
+      ctx.lineTo(bx(n - 1), mid);
+      ctx.closePath();
+      ctx.fillStyle = sign > 0 ? '#2e9d5b' : '#c2417a';
+      ctx.globalAlpha = 0.55;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    trackLabel(ctx, P, `GC skew (G−C)/(G+C) · ±${m.toLocaleString('en-US', { maximumFractionDigits: 2 })}`, y + 7);
+  }
+
+  const FRAME_COLORS = ['#d64b3a', '#2f8f4e', '#2f73c0'];
+  /** Artemis-style GC frame plot: GC at the third position of codons in the three forward frames. */
+  function drawGcFrame(ctx: CanvasRenderingContext2D, P: Pal, y: number, ready: boolean) {
+    const top = y + 14, h = GCF_H - 18;
+    if (!ready) {
+      trackLabel(ctx, P, 'GC frame plot · loading sequence…', y + 9);
+      return;
+    }
+    const seq = data.seq, off = data.seqStart;
+    const span = app.end - app.start;
+    const win = Math.max(120, Math.round(span / 60 / 3) * 3);
+    // prefix sums of G/C and of all bases at each position class (pos % 3)
+    const L = seq.length;
+    const gcS = [new Int32Array(L + 1), new Int32Array(L + 1), new Int32Array(L + 1)];
+    const allS = [new Int32Array(L + 1), new Int32Array(L + 1), new Int32Array(L + 1)];
+    for (let i = 0; i < L; i++) {
+      const c = (off + i) % 3;
+      const b = seq.charCodeAt(i);
+      const isGC = b === 71 || b === 67 ? 1 : 0;
+      const isB = b === 65 || b === 84 || isGC ? 1 : 0;
+      for (let f = 0; f < 3; f++) {
+        gcS[f][i + 1] = gcS[f][i] + (f === c ? isGC : 0);
+        allS[f][i + 1] = allS[f][i] + (f === c ? isB : 0);
+      }
+    }
+    const steps = Math.max(40, Math.floor(width / 3));
+    const series: number[][] = [[], [], []];
+    const xs: number[] = [];
+    for (let k = 0; k <= steps; k++) {
+      const pos = app.start + (span * k) / steps;
+      const a = Math.max(0, Math.floor(pos - win / 2 - off)), b = Math.min(L, Math.floor(pos + win / 2 - off));
+      xs.push(X(pos));
+      for (let fr = 0; fr < 3; fr++) {
+        // frame fr = codons starting at pos % 3 == fr; their third base is at (fr + 2) % 3
+        const c = (fr + 2) % 3;
+        const tot = allS[c][b] - allS[c][a];
+        series[fr].push(tot > 5 ? (gcS[c][b] - gcS[c][a]) / tot : NaN);
+      }
+    }
+    const all = series.flat().filter((v) => !isNaN(v));
+    if (!all.length) return;
+    const lo = Math.max(0, Math.min(...all) - 0.03), hi = Math.min(1, Math.max(...all) + 0.03);
+    const Y = (v: number) => top + h - ((v - lo) / (hi - lo || 1)) * h;
+    for (let fr = 0; fr < 3; fr++) {
+      ctx.beginPath();
+      let st = false;
+      series[fr].forEach((v, k) => {
+        if (isNaN(v)) return;
+        if (!st) {
+          ctx.moveTo(xs[k], Y(v));
+          st = true;
+        } else ctx.lineTo(xs[k], Y(v));
+      });
+      ctx.strokeStyle = FRAME_COLORS[fr];
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    trackLabel(ctx, P, `GC frame plot · GC at codon position 3 · window ${bp(win)}`, y + 7);
+    ctx.font = `600 11px ${sans}`;
+    let lx = width - 120;
+    for (let fr = 0; fr < 3; fr++) {
+      ctx.fillStyle = FRAME_COLORS[fr];
+      ctx.fillText(`+${fr + 1}`, lx, y + 7);
+      lx += 28;
+    }
   }
 
   function drawFrames(ctx: CanvasRenderingContext2D, P: Pal, y: number, reverse: boolean, ready: boolean, ppb: number, recLen: number, cds: FeatureLite[]) {
@@ -1008,7 +1189,7 @@
       ctx.textAlign = 'center';
       ctx.fillText(label, (x0 + x1) / 2 + (f.strand > 0 ? -2 : f.strand < 0 ? 2 : 0), cy + 0.5);
       ctx.textAlign = 'left';
-    } else if (p.outside && x1 + 5 + tw < width + 2) {
+    } else if (p.outside && 5 + tw <= p.room - 2 && x1 + 5 + tw < width + 2) {
       ctx.fillStyle = selected ? P.ink : P.muted;
       ctx.fillText(label, x1 + 5, cy + 0.5);
       hits[hits.length - 1].x1 = x1 + 5 + tw; // label is clickable too
@@ -1129,9 +1310,12 @@
 
   function onDbl(e: MouseEvent) {
     const { x, y } = local(e);
+    // centre on the gene (or the clicked point) and keep the current zoom
     const f = hitAt(x, y);
-    if (f) focusFeature(f);
-    else zoom(0.5, posAt(x));
+    const span = app.end - app.start;
+    const c = f ? (f.start + f.end) / 2 : posAt(x);
+    setView(c - span / 2, c + span / 2);
+    if (f) selectFeature(f.id);
     recordPlace();
   }
 
@@ -1179,7 +1363,7 @@
     const rec = currentRecord();
     const { start, end, record, version } = app;
     const s = app.settings;
-    void s.theme; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence;
+    void s.theme; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
     void app.selected; void app.region; void app.primerMarks; void tick; void width;
     if (!g || !rec) return;
     if (g.id !== lastGenome) {
@@ -1187,9 +1371,9 @@
       cov.reset();
       lastGenome = g.id;
     }
-    data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc);
+    data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc || s.showGcSkew);
     const ids = rna.samples.filter((x) => x.status === 'done').map((x) => x.id);
-    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void rna.groupTracks; void rna.novel; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
+    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void rna.groupTracks; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
     cov.ensure(ids, rna.version, record, start, end, width, rna.expanded);
     schedule();
   });
