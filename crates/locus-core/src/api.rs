@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::bam::{self, CountModel, Library, Sample, ScanSettings};
 use crate::index::IntervalIndex;
 use crate::io;
 use crate::model::{Feature, Genome, Strand};
@@ -22,6 +23,8 @@ pub struct LoadedGenome {
     pub search: SearchIndex,
     /// Feature ids of each record sorted by start, for next/previous.
     pub by_start: Vec<Vec<u32>>,
+    /// Features that receive RNA-seq counts.
+    pub count_model: CountModel,
 }
 
 impl LoadedGenome {
@@ -57,12 +60,14 @@ impl LoadedGenome {
                 ids
             })
             .collect();
+        let count_model = CountModel::build(&genome);
         LoadedGenome {
             id,
             genome,
             indexes,
             search,
             by_start,
+            count_model,
         }
     }
 }
@@ -70,6 +75,7 @@ impl LoadedGenome {
 #[derive(Default)]
 pub struct State {
     genomes: Mutex<HashMap<u32, Arc<LoadedGenome>>>,
+    samples: Mutex<HashMap<u32, Arc<Sample>>>,
     next_id: AtomicU32,
 }
 
@@ -257,6 +263,57 @@ struct NeighborArg {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AddBamArg {
+    genome_id: u32,
+    path: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    min_mapq: Option<u8>,
+    #[serde(default)]
+    count_multimapping: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SampleArg {
+    sample_id: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SampleRangeArg {
+    sample_id: u32,
+    record: u32,
+    start: u64,
+    end: u64,
+    #[serde(default)]
+    bins: Option<usize>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CountsArg {
+    genome_id: u32,
+    #[serde(default)]
+    sample_ids: Option<Vec<u32>>,
+    /// "auto", "unstranded", "forward", "reverse"
+    #[serde(default)]
+    library: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RescanArg {
+    genome_id: u32,
+    min_mapq: u8,
+    count_multimapping: bool,
+}
+
+#[derive(Deserialize)]
 struct PathArg {
     path: String,
 }
@@ -285,6 +342,15 @@ impl State {
             .get(&id)
             .cloned()
             .ok_or_else(|| format!("genome {} is not open", id))
+    }
+
+    fn sample(&self, id: u32) -> Result<Arc<Sample>, String> {
+        self.samples
+            .lock()
+            .unwrap()
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| format!("campione {} non aperto", id))
     }
 
     pub fn add_genome(&self, genome: Genome) -> GenomeInfo {
@@ -321,6 +387,14 @@ impl State {
             "close_genome" => {
                 let a: GenomeArg = parse(args)?;
                 self.genomes.lock().unwrap().remove(&a.genome_id);
+                self.samples.lock().unwrap().retain(|_, s| {
+                    if s.genome_id == a.genome_id {
+                        s.cancel();
+                        false
+                    } else {
+                        true
+                    }
+                });
                 Ok(Value::Null)
             }
             "genome_info" => {
@@ -464,6 +538,108 @@ impl State {
                         .map_err(|e| e.to_string())?,
                     None => Value::Null,
                 })
+            }
+            "add_bam" => {
+                let a: AddBamArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+                let mut s = Sample::open(id, a.genome_id, &a.path, &g.genome)?;
+                if let Some(n) = a.name {
+                    s.name = n;
+                }
+                {
+                    let mut st = s.settings.lock().unwrap();
+                    if let Some(q) = a.min_mapq {
+                        st.min_mapq = q;
+                    }
+                    if let Some(m) = a.count_multimapping {
+                        st.count_multimapping = m;
+                    }
+                }
+                let s = Arc::new(s);
+                self.samples.lock().unwrap().insert(id, s.clone());
+                bam::spawn_scan(s.clone(), g);
+                ok(s.info())
+            }
+            "list_samples" => {
+                let a: GenomeArg = parse(args)?;
+                let map = self.samples.lock().unwrap();
+                let mut list: Vec<_> = map.values().filter(|s| s.genome_id == a.genome_id).map(|s| s.info()).collect();
+                list.sort_by_key(|s| s.id);
+                ok(list)
+            }
+            "remove_sample" => {
+                let a: SampleArg = parse(args)?;
+                if let Some(s) = self.samples.lock().unwrap().remove(&a.sample_id) {
+                    s.cancel();
+                }
+                Ok(Value::Null)
+            }
+            "rescan_samples" => {
+                let a: RescanArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let list: Vec<Arc<Sample>> = self.samples.lock().unwrap().values().filter(|s| s.genome_id == a.genome_id).cloned().collect();
+                for s in list {
+                    *s.settings.lock().unwrap() = ScanSettings { min_mapq: a.min_mapq, count_multimapping: a.count_multimapping };
+                    *s.state.lock().unwrap() = bam::ScanState::Running;
+                    bam::spawn_scan(s, g.clone());
+                }
+                Ok(Value::Null)
+            }
+            "get_coverage" => {
+                let a: SampleRangeArg = parse(args)?;
+                let s = self.sample(a.sample_id)?;
+                let g = self.get(s.genome_id)?;
+                let (fw, rv) = bam::coverage(&s, &g.genome, a.record as usize, a.start, a.end, a.bins.unwrap_or(500))?;
+                Ok(json!({"forward": fw, "reverse": rv, "start": a.start, "end": a.end}))
+            }
+            "get_reads" => {
+                let a: SampleRangeArg = parse(args)?;
+                let s = self.sample(a.sample_id)?;
+                let g = self.get(s.genome_id)?;
+                if a.end.saturating_sub(a.start) > 50_000 {
+                    return Err("regione troppo ampia per mostrare le read".into());
+                }
+                let (reads, total) = bam::reads(&s, &g.genome, a.record as usize, a.start, a.end, a.limit.unwrap_or(4000))?;
+                Ok(json!({"reads": reads, "total": total}))
+            }
+            "get_counts" => {
+                let a: CountsArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let samples: Vec<Arc<Sample>> = {
+                    let map = self.samples.lock().unwrap();
+                    let mut v: Vec<Arc<Sample>> = match &a.sample_ids {
+                        Some(ids) => ids.iter().filter_map(|i| map.get(i).cloned()).collect(),
+                        None => map.values().filter(|s| s.genome_id == a.genome_id).cloned().collect(),
+                    };
+                    if a.sample_ids.is_none() {
+                        v.sort_by_key(|s| s.id);
+                    }
+                    v
+                };
+                let want = a.library.as_deref().unwrap_or("auto");
+                let mut cols = Vec::new();
+                let mut infos = Vec::new();
+                for s in &samples {
+                    let Some(r) = s.result() else { continue };
+                    let lib = Library::parse(want).unwrap_or(r.inferred_library);
+                    let li = match lib { Library::Unstranded => 0, Library::Forward => 1, Library::Reverse => 2 };
+                    cols.push(r.counts[li].clone());
+                    infos.push(json!({"id": s.id, "name": s.name, "library": lib, "fragments": r.fragments, "stats": r.stats[li]}));
+                }
+                let features: Vec<Value> = g.count_model.features.iter().map(|&fid| {
+                    let f = &g.genome.features[fid as usize];
+                    json!({"id": fid, "record": f.record, "label": bam::feature_label(f), "name": f.name, "kind": f.kind,
+                           "product": f.qualifier("product").unwrap_or(""), "length": f.location.spliced_len(),
+                           "start": f.location.min_start(), "end": f.location.max_end(), "strand": f.location.strand().as_i8()})
+                }).collect();
+                Ok(json!({"features": features, "samples": infos, "counts": cols}))
+            }
+            "export_saf" => {
+                let a: ExportArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                std::fs::write(&a.path, bam::saf(&g.genome, &g.count_model)).map_err(|e| format!("impossibile scrivere '{}': {}", a.path, e))?;
+                Ok(Value::Null)
             }
             "genetic_codes" => Ok(json!(seq::GENETIC_CODES
                 .iter()

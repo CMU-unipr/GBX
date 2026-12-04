@@ -4,6 +4,7 @@
 //! and FASTA, optionally gzip-compressed.
 
 pub mod api;
+pub mod bam;
 pub mod embl;
 pub mod fasta;
 pub mod feature_table;
