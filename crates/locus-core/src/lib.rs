@@ -18,6 +18,7 @@ pub mod model;
 pub mod primer;
 pub mod search;
 pub mod seq;
+pub mod transcripts;
 
 pub use api::State;
 pub use io::{load_bytes, load_path};

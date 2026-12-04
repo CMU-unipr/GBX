@@ -147,6 +147,10 @@
         <input type="checkbox" bind:checked={rna.normalize} onchange={() => rna.version++} />
         Normalise coverage by sequencing depth (per million reads) <HelpButton id="coverage" />
       </label>
+      <label class="check" title="Fewer, easier tracks: the replicates of each condition are averaged">
+        <input type="checkbox" bind:checked={rna.groupTracks} />
+        One track per condition (mean of replicates)
+      </label>
       <label class="check">
         <input type="checkbox" checked={rna.scale === 'log'} onchange={(e) => (rna.scale = (e.target as HTMLInputElement).checked ? 'log' : 'linear')} />
         Logarithmic coverage scale

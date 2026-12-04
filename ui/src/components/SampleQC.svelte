@@ -3,6 +3,9 @@
   import { num, dec } from '../lib/format';
   import { rna, conditionColor, libIndex, libraryOf, pca, correlations, type Sample } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
+  import { exportPlot } from '../lib/figure';
+  let pcaEl = $state<SVGSVGElement>();
+  let heatEl = $state<SVGSVGElement>();
 
   type Level = 'good' | 'warn' | 'bad' | '';
   interface Metric {
@@ -159,10 +162,6 @@
     }));
   });
 
-  function heat(r: number, lo: number) {
-    const t = Math.max(0, Math.min(1, (r - lo) / (1 - lo || 1)));
-    return `color-mix(in oklab, var(--accent) ${Math.round(15 + t * 85)}%, var(--surface))`;
-  }
   const corLo = $derived(cor ? Math.min(0.9, ...cor.r.flat()) : 0.9);
 </script>
 
@@ -201,9 +200,9 @@
 
       <div class="block two">
         <div>
-          <h3>PCA <HelpButton id="pca" label="How to read it" /></h3>
+          <h3>PCA <HelpButton id="pca" label="How to read it" /><span class="sp"></span><button class="exp" onclick={() => exportPlot(pcaEl, 'GBX_PCA', 'svg')} disabled={!pc}>SVG</button><button class="exp" onclick={() => exportPlot(pcaEl, 'GBX_PCA', 'png')} disabled={!pc}>PNG</button></h3>
           {#if pc}
-            <svg viewBox="0 0 {PW} {PH}" role="img" aria-label="PCA of the samples">
+            <svg bind:this={pcaEl} viewBox="0 0 {PW} {PH}" role="img" aria-label="PCA of the samples">
               <line class="ax" x1={PM} x2={PW - 8} y1={PH - PM} y2={PH - PM} />
               <line class="ax" x1={PM} x2={PM} y1={8} y2={PH - PM} />
               <text class="axl" x={(PW + PM) / 2} y={PH - 12} text-anchor="middle">PC1 ({dec(pc.var1 * 100, 0)}% of variation)</text>
@@ -220,18 +219,27 @@
           {/if}
         </div>
         <div>
-          <h3>Correlation between samples <HelpButton id="pca" /></h3>
+          <h3>Correlation between samples <HelpButton id="pca" /><span class="sp"></span><button class="exp" onclick={() => exportPlot(heatEl, 'GBX_sample_correlation', 'svg')} disabled={!cor}>SVG</button><button class="exp" onclick={() => exportPlot(heatEl, 'GBX_sample_correlation', 'png')} disabled={!cor}>PNG</button></h3>
           {#if cor && cor.names.length >= 2}
-            <div class="heat" style:grid-template-columns="minmax(70px, max-content) repeat({cor.names.length}, minmax(34px, 1fr))">
-              <span></span>
-              {#each cor.names as n, j (j)}<span class="hn" title={n}><i style:background={conditionColor(cor.conds[j])}></i>{n}</span>{/each}
+            {@const n = cor.names.length}
+            {@const C = Math.max(30, Math.min(52, Math.floor(420 / n)))}
+            {@const LW = 96}
+            {@const TH = 80}
+            <svg class="heat" bind:this={heatEl} viewBox="0 0 {LW + n * C + 8} {TH + n * C + 8}" role="img" aria-label="Correlation between samples">
+              {#each cor.names as nm, j (j)}
+                <circle cx={LW + j * C + C / 2} cy={TH - 6} r="3.5" fill={conditionColor(cor.conds[j])} />
+                <text class="hl" transform="translate({LW + j * C + C / 2 + 3} {TH - 14}) rotate(-60)">{nm}</text>
+                <circle cx={8} cy={TH + j * C + C / 2} r="3.5" fill={conditionColor(cor.conds[j])} />
+                <text class="hl" x={16} y={TH + j * C + C / 2 + 3.5}>{nm}</text>
+              {/each}
               {#each cor.r as row, a (a)}
-                <span class="rn"><i style:background={conditionColor(cor.conds[a])}></i>{cor.names[a]}</span>
                 {#each row as v, b (b)}
-                  <span class="cell" style:background={heat(v, corLo)} class:light={(v - corLo) / (1 - corLo || 1) > 0.6} title="{cor.names[a]} vs {cor.names[b]}: r = {dec(v, 3)}">{dec(v, 2)}</span>
+                  {@const t = Math.max(0, Math.min(1, (v - corLo) / (1 - corLo || 1)))}
+                  <rect x={LW + b * C + 1} y={TH + a * C + 1} width={C - 2} height={C - 2} rx="3" class="cell" style:fill-opacity={0.12 + t * 0.88}><title>{cor.names[a]} vs {cor.names[b]}: r = {dec(v, 3)}</title></rect>
+                  <text class="cv" class:light={t > 0.6} x={LW + b * C + C / 2} y={TH + a * C + C / 2 + 3.5} text-anchor="middle">{dec(v, 2)}</text>
                 {/each}
               {/each}
-            </div>
+            </svg>
             <p class="interp">{corText}</p>
             <p class="hint">Pearson correlation on log2 normalised counts; darker = more similar.</p>
           {:else}
@@ -304,8 +312,7 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  td i,
-  .heat i {
+  td i {
     display: inline-block;
     width: 8px;
     height: 8px;
@@ -368,34 +375,32 @@
     stroke-width: 1.5;
   }
   .heat {
-    display: grid;
-    gap: 2px;
+    width: 100%;
+    max-width: 520px;
+    height: auto;
+  }
+  .hl {
     font-size: 11px;
-    max-width: 560px;
-  }
-  .hn {
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    text-align: left;
-    padding: 2px 0;
-    white-space: nowrap;
-    overflow: hidden;
-    max-height: 90px;
-  }
-  .rn {
-    padding-right: 6px;
-    white-space: nowrap;
-    align-self: center;
+    fill: var(--ink);
   }
   .cell {
-    text-align: center;
-    padding: 6px 0;
-    border-radius: 3px;
-    font-variant-numeric: tabular-nums;
-    color: var(--ink);
+    fill: var(--accent);
   }
-  .cell.light {
-    color: var(--accent-ink);
+  .cv {
+    font-size: 10.5px;
+    fill: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .cv.light {
+    fill: var(--accent-ink);
+  }
+  .sp {
+    flex: 1;
+  }
+  button.exp {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11.5px;
   }
   .none {
     padding: 18px;

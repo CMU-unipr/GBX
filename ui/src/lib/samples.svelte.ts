@@ -74,6 +74,11 @@ export const rna = $state({
   counts: null as CountsData | null,
   /** bumps when coverage must be re-fetched */
   version: 0,
+  /** one coverage track per condition (mean of replicates) instead of one per sample */
+  groupTracks: false,
+  /** unannotated transcripts */
+  novel: null as NovelData | null,
+  novelBusy: false,
   /** differential expression */
   de: null as DeData | null,
   deBusy: false,
@@ -82,6 +87,63 @@ export const rna = $state({
   deA: '',
   fdr: 0.05,
 });
+
+export interface NovelRegion {
+  record: number;
+  start: number;
+  end: number;
+  strand: number;
+  class: 'intergenic' | 'antisense' | '5utr' | '3utr' | 'between';
+  depth: number;
+  peak: number;
+  byCondition: number[];
+  opposite: string | null;
+  left: [string, number] | null;
+  right: [string, number] | null;
+  adjacent: string | null;
+  longestOrf: number;
+  overlaps: string[];
+}
+
+export interface NovelData {
+  key: string;
+  conditions: string[];
+  regions: NovelRegion[];
+  threshold: number;
+  autoThreshold: boolean;
+  background: number;
+  stranded: boolean;
+  totalFound: number;
+  minLen: number;
+}
+
+/** Find transcribed regions outside the annotation, on all finished samples. */
+export async function runNovel(minDepth: number | null, minLen: number): Promise<void> {
+  const g = app.genome;
+  const done = rna.samples.filter((s) => s.status === 'done');
+  if (!g || !done.length) return;
+  const conds = conditions().filter((c) => done.some((s) => s.condition === c));
+  const key = `${g.id}:${rna.library}:${done.map((s) => s.id + s.condition).join(',')}:${minDepth}:${minLen}:${app.settings.geneticCode}`;
+  if (rna.novel?.key === key) return;
+  rna.novelBusy = true;
+  try {
+    const r = await call<Omit<NovelData, 'key' | 'conditions' | 'minLen'>>('find_transcripts', {
+      genomeId: g.id,
+      sampleIds: done.map((s) => s.id),
+      groups: done.map((s) => conds.indexOf(s.condition)),
+      conditions: conds.length,
+      library: rna.library,
+      minDepth,
+      minLen,
+      geneticCode: app.settings.geneticCode,
+    });
+    rna.novel = { ...r, key, conditions: conds, minLen };
+  } catch (e) {
+    notify(`Unannotated transcripts: ${e instanceof Error ? e.message : e}`, 'error', 8000);
+  } finally {
+    rna.novelBusy = false;
+  }
+}
 
 export interface DeGene {
   baseMean: number;
@@ -400,6 +462,7 @@ export function resetSamples() {
   rna.samples = [];
   rna.counts = null;
   rna.de = null;
+  rna.novel = null;
   rna.expanded = null;
   rna.version++;
 }

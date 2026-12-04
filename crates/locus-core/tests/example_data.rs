@@ -1,0 +1,89 @@
+//! The example bundled with the app: differential expression and unannotated
+//! transcripts must find what the simulation put in.
+
+use std::time::Duration;
+
+use locus_core::State;
+use serde_json::{json, Value};
+
+fn path(rel: &str) -> String {
+    format!("{}/../../testdata/example/{}", env!("CARGO_MANIFEST_DIR"), rel)
+}
+
+fn setup() -> (State, u32, Vec<u32>) {
+    let st = State::new();
+    let info = st.dispatch("open_path", json!({ "path": path("example_genome.gbk") })).unwrap();
+    let gid = info["id"].as_u64().unwrap() as u32;
+    let mut ids = Vec::new();
+    for b in ["control_1", "control_2", "control_3", "heat_1", "heat_2", "heat_3"] {
+        let s = st.dispatch("add_bam", json!({ "genomeId": gid, "path": path(&format!("{b}.bam")) })).unwrap();
+        ids.push(s["id"].as_u64().unwrap() as u32);
+    }
+    for _ in 0..1500 {
+        let list = st.dispatch("list_samples", json!({ "genomeId": gid })).unwrap();
+        if list.as_array().unwrap().iter().all(|s| s["status"] == "done") {
+            return (st, gid, ids);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("scan did not finish");
+}
+
+fn truth(file: &str) -> Vec<Vec<String>> {
+    std::fs::read_to_string(path(file))
+        .unwrap()
+        .lines()
+        .skip(1)
+        .map(|l| l.split('\t').map(|s| s.to_string()).collect())
+        .collect()
+}
+
+#[test]
+fn example_finds_the_simulated_signals() {
+    let (st, gid, ids) = setup();
+    // differential expression: most simulated changes, no false positives
+    let de = st
+        .dispatch("differential_expression", json!({ "genomeId": gid, "sampleIds": ids, "groups": [0, 0, 0, 1, 1, 1] }))
+        .unwrap();
+    let feats = st.dispatch("list_features", json!({ "genomeId": gid })).unwrap();
+    let tag = |id: u64| -> String {
+        feats.as_array().unwrap().iter().find(|f| f["id"].as_u64() == Some(id)).unwrap()["locusTag"].as_str().unwrap().to_string()
+    };
+    let changed: Vec<String> = truth("simulated_true_fold_changes.tsv").into_iter().filter(|r| r[3] != "0.0").map(|r| r[0].clone()).collect();
+    let mut tp = 0;
+    let mut fp = 0;
+    for (fid, g) in de["featureIds"].as_array().unwrap().iter().zip(de["result"]["genes"].as_array().unwrap()) {
+        if g["padj"].as_f64().is_some_and(|p| p < 0.05) {
+            if changed.contains(&tag(fid.as_u64().unwrap())) { tp += 1 } else { fp += 1 }
+        }
+    }
+    assert!(tp >= 8, "found {tp} of {} changed genes", changed.len());
+    assert!(fp <= 1, "{fp} false positives");
+
+    // unannotated transcripts: at least 4 of the 6 hidden ones
+    let r: Value = st
+        .dispatch("find_transcripts", json!({ "genomeId": gid, "sampleIds": ids, "groups": [0, 0, 0, 1, 1, 1], "conditions": 2 }))
+        .unwrap();
+    let names: Vec<String> = st.dispatch("genome_info", json!({ "genomeId": gid })).unwrap()["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["name"].as_str().unwrap().to_string())
+        .collect();
+    let regions = r["regions"].as_array().unwrap();
+    let mut found = 0;
+    for t in truth("simulated_unannotated_transcripts.tsv") {
+        let (rec, s, e): (String, u64, u64) = (t[1].clone(), t[2].parse().unwrap(), t[3].parse().unwrap());
+        let strand = if t[4] == "+" { 1 } else { -1 };
+        if regions.iter().any(|x| {
+            names[x["record"].as_u64().unwrap() as usize] == rec
+                && x["strand"].as_i64() == Some(strand)
+                && x["start"].as_u64().unwrap() < e
+                && x["end"].as_u64().unwrap() >= s
+        }) {
+            found += 1;
+        }
+    }
+    assert!(found >= 4, "found {found} of 6 unannotated transcripts");
+    assert!(regions.len() <= 10, "too many regions: {}", regions.len());
+}

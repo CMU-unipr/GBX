@@ -26,8 +26,9 @@ export const TOPICS: HelpTopic[] = [
 3. **Add RNA-seq data**: in the **Samples** tab add your BAM files (with their .bai index) and give each one a condition, for example "control" and "heat". See [[rnaseq-basics]].
 4. **Look at expression**: the **Expression** tab lists reads per gene, normalised as CPM, TPM or RPKM. See [[normalization]].
 5. **Compare conditions**: the **Differential expression** tab tests which genes change, with plots that show the result at a glance. See [[differential-expression]].
-6. **Check your samples**: the **Sample QC** tab tells you whether the libraries look healthy and whether replicates agree. See [[qc]] and [[pca]].
-7. **Save a project** (Ctrl+S) to reopen everything later.`,
+6. **Look beyond the annotation**: the **Unannotated transcripts** tab lists RNA made from regions without a gene (small RNAs, antisense RNAs, UTRs). See [[unannotated]].
+7. **Check your samples**: the **Sample QC** tab tells you whether the libraries look healthy and whether replicates agree. See [[qc]] and [[pca]].
+8. **Save figures** for slides and papers ([[figures]]) and **save a project** (Ctrl+S) to reopen everything later.`,
       },
       {
         heading: 'No data yet?',
@@ -287,6 +288,10 @@ Three codons (TAA, TAG, TGA in the bacterial code) are **stop codons**: translat
 - All tracks share **the same scale**, written at the top right, so heights can be compared between samples.`,
       },
       {
+        heading: 'One track per condition',
+        body: `With three replicates per condition the view can get crowded. **One track per condition** (Samples tab) draws the mean of the replicates of each condition instead, so control and treatment can be compared at a glance. Turn it off to check that the replicates agree.`,
+      },
+      {
         heading: 'Normalised depth',
         body: `With **normalised coverage** on (the default), depth is divided by the number of reads in the sample and multiplied by one million ("per million reads"). This makes a sample sequenced twice as deeply look the same as the others.`,
       },
@@ -498,6 +503,47 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
     ],
   },
   {
+    id: 'unannotated',
+    group: 'RNA-seq',
+    title: 'Unannotated transcripts',
+    summary: 'RNA made from regions where the annotation has no gene: candidate small RNAs, antisense RNAs and long UTRs.',
+    sections: [
+      {
+        heading: 'Why look for them',
+        body: `Genome annotations are made mostly by predicting protein-coding genes, so they miss many RNAs: **small regulatory RNAs** (sRNAs, typically 50–300 nt, often between genes), **antisense RNAs** (made from the strand opposite to a gene, which can regulate it), **riboswitches and leaders** (long 5′ UTRs) and transcripts that continue past a gene (**read-through**). RNA-seq shows them as coverage where no gene is drawn.`,
+      },
+      {
+        heading: 'How GBX finds them',
+        body: `1. The coverage of every sample is converted to the RNA strand using the library type, normalised per million reads and averaged over all samples.
+2. Positions covered by an annotated gene on the same strand are set aside (with an unstranded library, positions covered by a gene on either strand).
+3. Stretches of the rest with a mean depth above the threshold and at least the minimum length (100 bp by default) are reported. The automatic threshold is 5 times the typical depth outside genes (or the 90th percentile of that background, if higher), so it adapts to how noisy the libraries are. Contigs with a higher background get a higher threshold.
+4. Each region is classified by what is around it.
+The resolution is 32 bp: region ends are approximate, so check them on the coverage track before designing anything.`,
+      },
+      {
+        heading: 'The classes',
+        body: `- **Intergenic**: between genes and not touching them. The best candidates for new small RNAs or unannotated small genes.
+- **Antisense**: overlaps a gene on the other strand by at least half of its length. Needs a stranded library.
+- **5′ UTR / leader**: ends where a gene on the same strand starts, so it is probably the start of that gene's mRNA (riboswitches, long leaders).
+- **3′ UTR / read-through**: starts where a gene ends: a 3′ UTR or transcription continuing past the gene.
+- **Between genes (same strand)**: touches genes on both sides: usually an operon transcribed through the gap.`,
+      },
+      {
+        heading: 'How to read the table',
+        body: `- **Depth**: mean coverage per million reads; higher = more abundant and more reliable.
+- **Per-condition depth and log2FC**: an exploratory comparison between the conditions chosen in the Differential expression tab (no statistical test is made on these regions).
+- **ORF**: the longest open reading frame on the RNA strand. Below about 50 amino acids the region is more likely a non-coding RNA; a long ORF suggests an unannotated protein-coding gene.
+- **Context**: the gene it is antisense to, the gene it touches, or the nearest genes on both sides.`,
+      },
+      {
+        heading: 'Pitfalls',
+        body: `- Genomic DNA contamination, highly expressed neighbours and mapping artefacts in repeats can all create coverage outside genes. Prefer regions that are present in every replicate (check the coverage tracks) and that have a clear start and end.
+- A region is a hypothesis: confirm it by Northern blot, RT-qPCR (clicking a row selects the region, and the side panel can design qPCR primers inside it) or 5′ RACE.
+- Export as GFF3 to add the regions to an annotation and count reads on them with other tools.`,
+      },
+    ],
+  },
+  {
     id: 'primers',
     group: 'Tools',
     title: 'Designing qPCR primers',
@@ -517,7 +563,24 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
       },
       {
         heading: 'Using the results',
-        body: `**Show** highlights the primers and the amplicon in the view; **Copy** gives the names and sequences ready to order. Primers should still be tested in the lab (melting curve with a single peak, efficiency 90–110%).`,
+        body: `**Show** highlights the primers and the amplicon in the view; **Copy** gives the names and sequences ready to order. Primers can also be designed inside any selected region (Shift+drag), for example an unannotated transcript. Primers should still be tested in the lab (melting curve with a single peak, efficiency 90–110%).`,
+      },
+    ],
+  },
+  {
+    id: 'figures',
+    group: 'Tools',
+    title: 'Saving figures',
+    summary: 'Every plot can be saved as an image for slides, reports and papers.',
+    sections: [
+      {
+        heading: 'What can be saved',
+        body: `- **The locus view** with all its tracks: **Save image** above the view writes a PNG at three times the screen resolution, exactly what you see (zoom and arrange it first; one track per condition makes figures cleaner).
+- **Volcano and MA plots, PCA, the correlation heatmap and the expression chart of a gene**: **SVG** or **PNG** buttons next to each plot.`,
+      },
+      {
+        heading: 'SVG or PNG?',
+        body: `**SVG** is a vector image: it stays sharp at any size and every element (points, labels, axes) can be edited in Inkscape, Illustrator or PowerPoint. Use it for papers and posters. **PNG** is a picture made of pixels, simple to paste anywhere. Figures follow the current theme: switch to the light theme in Settings for white backgrounds.`,
       },
     ],
   },
@@ -561,7 +624,9 @@ export const GLOSSARY: [string, string][] = [
   ['Size factor', 'Scaling factor that corrects for sequencing depth in the test.'],
   ['Stranded library', 'A library that keeps the information on the RNA strand.'],
   ['Strand (+/−)', 'One of the two DNA strands; genes on + are read left to right.'],
+  ['sRNA', 'Small regulatory RNA, usually 50–300 nt, often encoded between genes.'],
   ['TPM', 'Transcripts per million: length-corrected, sums to one million per sample.'],
+  ['UTR', 'Untranslated region: part of an mRNA before the start codon (5′) or after the stop codon (3′).'],
 ];
 
 export function topic(id: string): HelpTopic | undefined {

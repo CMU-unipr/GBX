@@ -5,6 +5,9 @@
   import { num, dec, foldWords } from '../lib/format';
   import { rna, conditions, conditionColor, runDe, defaultComparison } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
+  import { exportPlot, slug } from '../lib/figure';
+  import { tick } from 'svelte';
+  let svgEl = $state<SVGSVGElement>();
 
   const conds = $derived(conditions());
   const done = $derived(rna.samples.filter((s) => s.status === 'done'));
@@ -143,6 +146,17 @@
   const ordered = $derived(pts ? [...pts.list].sort((a, b) => (a.s === 'ns' ? 0 : 1) - (b.s === 'ns' ? 0 : 1)) : []);
   let hover = $state<{ x: number; y: number; r: Row } | null>(null);
   let wrap = $state<HTMLDivElement>();
+  /** Export at a fixed figure size (640 × 480), not the size of the panel. */
+  async function exportFig(kind: 'svg' | 'png') {
+    if (!res) return;
+    PW = 640;
+    PH = 480;
+    hover = null;
+    await tick();
+    await exportPlot(svgEl, `${slug(app.genome?.name ?? 'genome')}_${res.tested ? plot : 'ma'}_${res.b}_vs_${res.a}`, kind);
+    PW = wrap?.clientWidth ?? 380;
+    PH = wrap?.clientHeight ?? 250;
+  }
   function enter(e: MouseEvent, r: Row) {
     const b = wrap!.getBoundingClientRect();
     hover = { x: e.clientX - b.left, y: e.clientY - b.top, r };
@@ -217,6 +231,9 @@
             <button role="tab" aria-selected={plot === 'volcano'} class:on={plot === 'volcano'} onclick={() => (plot = 'volcano')} disabled={!res.tested}>Volcano</button>
             <button role="tab" aria-selected={plot === 'ma'} class:on={plot === 'ma' || !res.tested} onclick={() => (plot = 'ma')}>MA plot</button>
             <HelpButton id={plot === 'volcano' && res.tested ? 'volcano-plot' : 'ma-plot'} label="How to read it" />
+            <span class="tsp"></span>
+            <button class="exp" onclick={() => exportFig('svg')} title="Save the plot as an SVG vector image (editable in Inkscape or Illustrator)">SVG</button>
+            <button class="exp" onclick={() => exportFig('png')} title="Save the plot as a PNG image">PNG</button>
           </div>
           {#if pts}
             {@const p = pts}
@@ -225,7 +242,7 @@
             {@const h = PH - M.t - M.b}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="svgwrap" bind:this={wrap} bind:clientWidth={PW} bind:clientHeight={PH} onmouseleave={() => (hover = null)}>
-              <svg viewBox="0 0 {PW} {PH}" role="img" aria-label={mode === 'ma' ? 'MA plot' : 'Volcano plot'}>
+              <svg bind:this={svgEl} viewBox="0 0 {PW} {PH}" role="img" aria-label={mode === 'ma' ? 'MA plot' : 'Volcano plot'}>
                 {#if mode === 'ma'}
                   <line class="zero" x1={M.l} x2={M.l + w} y1={M.t + h / 2} y2={M.t + h / 2} />
                   {#each [1, -1] as s (s)}
@@ -406,6 +423,13 @@
     height: 24px;
     padding: 0 10px;
     font-size: 12px;
+  }
+  .tsp {
+    flex: 1;
+  }
+  .tabs button.exp {
+    padding: 0 7px;
+    font-size: 11.5px;
   }
   .tabs button.on {
     background: var(--selected-bg);

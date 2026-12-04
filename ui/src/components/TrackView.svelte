@@ -8,6 +8,7 @@
   import type { FeatureLite } from '../lib/types';
   import { rna, conditionColor, libraryOf, type Sample } from '../lib/samples.svelte';
   import { CoverageData, READS_MAX_SPAN, type ReadView } from '../lib/covdata';
+  import { canvasPng } from '../lib/figure';
 
   // ---- layout (CSS pixels) ----
   const RULER_H = 30;
@@ -37,6 +38,9 @@
 
   interface CovTrack {
     s: Sample;
+    /** samples averaged in this track (one, or all replicates of a condition) */
+    members: Sample[];
+    label: string;
     y: number;
     readsY: number;
     rowH: number;
@@ -55,6 +59,20 @@
   }
   function normFactor(s: Sample): number {
     return rna.normalize && s.result ? 1e6 / Math.max(1, s.result.fragments) : 1;
+  }
+  /** Transcript-strand depth (+, −) of a track at bin i: the mean of its members. */
+  function trackValue(t: CovTrack, i: number): [number, number] | null {
+    let p = 0, m = 0, n = 0;
+    for (const s of t.members) {
+      const c = cov.cov.get(s.id);
+      if (!c || c.record !== app.record || i >= c.forward.length) continue;
+      const k = normFactor(s);
+      const [a, b] = transcriptStrands(s, c.forward[i], c.reverse[i]);
+      p += a * k;
+      m += b * k;
+      n++;
+    }
+    return n ? [p / n, m / n] : null;
   }
 
   /** Text drawn on a gene, following Settings → Gene labels. */
@@ -215,6 +233,23 @@
 
   // ------- drawing -------
   let raf = 0;
+  /** pixel ratio used while exporting an image (0 = screen) */
+  let exportScale = 0;
+
+  /** PNG of the whole view (all tracks) at `scale` times the screen size. */
+  export async function exportPng(scale = 3): Promise<Uint8Array> {
+    exportScale = scale;
+    try {
+      app.hoverPos = null;
+      tooltip = null;
+      covTip = null;
+      draw();
+      return await canvasPng(canvas);
+    } finally {
+      exportScale = 0;
+      draw();
+    }
+  }
   function schedule() {
     if (!raf) raf = requestAnimationFrame(draw);
   }
@@ -260,6 +295,16 @@
 
     // RNA-seq tracks: coverage per sample, reads for the expanded one
     const doneSamples = rna.samples.filter((s) => s.status === 'done');
+    // one track per sample, or one per condition (mean of its replicates)
+    const groups: { s: Sample; members: Sample[]; label: string }[] = [];
+    if (rna.groupTracks) {
+      for (const s of doneSamples) {
+        const g = groups.find((x) => x.s.condition === s.condition);
+        if (g) g.members.push(s);
+        else groups.push({ s, members: [s], label: '' });
+      }
+      for (const g of groups) g.label = g.members.length > 1 ? `${g.s.condition}  ·  mean of ${g.members.length} samples` : `${g.s.name}  ·  ${g.s.condition}`;
+    } else for (const s of doneSamples) groups.push({ s, members: [s], label: `${s.name}  ·  ${s.condition}` });
     const readsRows =
       rna.expanded !== null && span <= READS_MAX_SPAN && cov.reads && cov.reads.sample === rna.expanded && cov.reads.record === app.record
         ? packReads(cov.reads.list, ppb)
@@ -270,7 +315,7 @@
       // compact layout when the panel is short: thinner frames, DNA and GC rows
       const lettersMode = ppb >= LETTERS_PPB && app.settings.showSequence;
       const aaMode = ppb * 3 >= AA_CODON_PX;
-      const full = RULER_H + (showGc ? 44 : 0) + 6 + (showFrames ? 6 * 19 : 0) + 42 + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH + doneSamples.length * 40;
+      const full = RULER_H + (showGc ? 44 : 0) + 6 + (showFrames ? 6 * 19 : 0) + 42 + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH + groups.length * 40;
       const tight = full > host.clientHeight;
       FRAME_H = tight && !aaMode ? 11 : 19;
       SEQ_H = tight && !lettersMode ? 24 : 42;
@@ -279,10 +324,10 @@
     {
       // fit the sample tracks in the panel when possible (26–60 px each)
       const others = RULER_H + (showGc ? GC_H : 0) + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH;
-      COV_H = doneSamples.length ? Math.max(26, Math.min(60, Math.floor((host.clientHeight - others) / doneSamples.length))) : 60;
+      COV_H = groups.length ? Math.max(26, Math.min(60, Math.floor((host.clientHeight - others) / groups.length))) : 60;
     }
-    let rnaH = doneSamples.length ? 12 + readsH : 0;
-    for (const _ of doneSamples) rnaH += COV_H;
+    let rnaH = groups.length ? 12 + readsH : 0;
+    for (const _ of groups) rnaH += COV_H;
 
     // vertical layout, fitted to the panel height when possible
     const fixed = RULER_H + (showGc ? GC_H : 0) + 6 + (app.primerMarks ? 22 : 0) + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 10 + rnaH;
@@ -303,10 +348,12 @@
     const framesRevY = y; if (showFrames) y += 3 * FRAME_H;
     const revY = y; y += rev.lanes * laneH;
     covTracks = [];
-    if (doneSamples.length) {
+    if (groups.length) {
       y += 12;
-      for (const s of doneSamples) {
-        const t: CovTrack = { s, y, readsY: y + COV_H, rowH: readRowH, rows: s.id === rna.expanded ? readsRows : [] };
+      for (const gr of groups) {
+        const s = gr.s;
+        const mine = gr.members.some((m) => m.id === rna.expanded);
+        const t: CovTrack = { s, members: gr.members, label: gr.label, y, readsY: y + COV_H, rowH: readRowH, rows: mine ? readsRows : [] };
         covTracks.push(t);
         y += COV_H + (t.rows.length ? t.rows.length * readRowH + 8 : 0);
       }
@@ -315,7 +362,7 @@
     const H = Math.max(y, avail);
     if (H !== height) height = H;
 
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = exportScale || window.devicePixelRatio || 1;
     if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(H * dpr)) {
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(H * dpr);
@@ -350,6 +397,24 @@
     }
 
     drawSequence(ctx, P, seqY, seqReady, ppb, hasSeq);
+    // unannotated transcripts found in the Unannotated transcripts tab
+    if (rna.novel) {
+      const mid = seqY + SEQ_H / 2;
+      for (const r of rna.novel.regions) {
+        if (r.record !== app.record || r.end < app.start || r.start > app.end) continue;
+        const x0 = X(r.start), x1 = X(r.end);
+        const y0 = r.strand < 0 ? mid + 5 : mid - 9;
+        ctx.fillStyle = '#7c5cc4';
+        ctx.globalAlpha = 0.8;
+        ctx.fillRect(x0, y0, Math.max(2, x1 - x0), 4);
+        ctx.globalAlpha = 1;
+        if (x1 - x0 > 8 && x1 < width - 80) {
+          ctx.font = `600 10px ${sans}`;
+          ctx.fillStyle = '#7c5cc4';
+          ctx.fillText(r.class === 'antisense' ? 'antisense RNA?' : r.class === 'intergenic' ? 'new RNA?' : 'UTR?', x1 + 4, y0 + 2);
+        }
+      }
+    }
     if (framesHint) centeredNote(ctx, P, `Stop codons and six-frame translation below ${bp(SEQ_MAX_SPAN)}: zoom in`, seqY + SEQ_H / 2);
 
     // ---- features ----
@@ -428,19 +493,18 @@
     let max = 0;
     const series: { t: CovTrack; plus: number[]; minus: number[]; x: (i: number) => number; n: number }[] = [];
     for (const t of covTracks) {
-      const c = cov.cov.get(t.s.id);
-      if (!c || c.record !== app.record) {
+      const c = t.members.map((m) => cov.cov.get(m.id)).find((x) => x && x.record === app.record);
+      if (!c) {
         series.push({ t, plus: [], minus: [], x: () => 0, n: 0 });
         continue;
       }
-      const k = normFactor(t.s);
       const n = c.forward.length;
       const plus: number[] = new Array(n);
       const minus: number[] = new Array(n);
       for (let i = 0; i < n; i++) {
-        const [p, m] = transcriptStrands(t.s, c.forward[i], c.reverse[i]);
-        plus[i] = p * k;
-        minus[i] = m * k;
+        const [p, m] = trackValue(t, i) ?? [0, 0];
+        plus[i] = p;
+        minus[i] = m;
         const bs = c.start + ((c.end - c.start) * i) / n;
         if (bs + (c.end - c.start) / n >= app.start && bs <= app.end) {
           max = Math.max(max, plus[i], minus[i]);
@@ -497,7 +561,7 @@
       }
       // label chip
       ctx.font = `600 11.5px ${sans}`;
-      const label = `${t.s.name}  ·  ${t.s.condition}`;
+      const label = t.label;
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = P.bg;
       ctx.globalAlpha = 0.85;
@@ -1046,9 +1110,10 @@
         if (!c) continue;
         const i = Math.floor(((pos - c.start) / (c.end - c.start)) * c.forward.length);
         if (i < 0 || i >= c.forward.length) continue;
-        const k = normFactor(t.s);
-        const [p, m] = transcriptStrands(t.s, c.forward[i], c.reverse[i]);
-        lines.push(libraryOf(t.s) === 'unstranded' ? `${t.s.name}: ${fmtDepth(p * k)}` : `${t.s.name}: + ${fmtDepth(p * k)}   − ${fmtDepth(m * k)}`);
+        const v = trackValue(t, i);
+        if (!v) continue;
+        const nm = t.members.length > 1 ? `${t.s.condition} (mean)` : t.s.name;
+        lines.push(libraryOf(t.s) === 'unstranded' ? `${nm}: ${fmtDepth(v[0])}` : `${nm}: + ${fmtDepth(v[0])}   − ${fmtDepth(v[1])}`);
       }
       if (lines.length) covTip = { x, y, lines: [`Position ${num(Math.floor(pos) + 1)}${rna.normalize ? ', depth per million reads' : ', depth (reads)'}`, ...lines] };
     }
@@ -1124,7 +1189,7 @@
     }
     data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc);
     const ids = rna.samples.filter((x) => x.status === 'done').map((x) => x.id);
-    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
+    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void rna.groupTracks; void rna.novel; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
     cov.ensure(ids, rna.version, record, start, end, width, rna.expanded);
     schedule();
   });

@@ -11,7 +11,7 @@ export interface ProjectFile {
   savedAt: string;
   genome: string;
   samples: { path: string; name: string; condition: string }[];
-  rna: { library: string; normalize: boolean; scale: string; unit: string; minMapq: number; countMultimapping: boolean };
+  rna: { library: string; normalize: boolean; scale: string; unit: string; minMapq: number; countMultimapping: boolean; groupTracks?: boolean; compare?: [string, string]; fdr?: number };
   view: { record: string; start: number; end: number } | null;
   settings: typeof app.settings;
 }
@@ -34,6 +34,9 @@ export function buildProject(): ProjectFile | null {
       unit: rna.unit,
       minMapq: rna.minMapq,
       countMultimapping: rna.countMultimapping,
+      groupTracks: rna.groupTracks,
+      compare: [rna.deB, rna.deA],
+      fdr: rna.fdr,
     },
     view: rec ? { record: rec.name, start: Math.round(app.start), end: Math.round(app.end) } : null,
     settings: { ...app.settings },
@@ -92,7 +95,14 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
   rna.unit = (r.unit as typeof rna.unit) ?? 'cpm';
   rna.minMapq = r.minMapq ?? 0;
   rna.countMultimapping = r.countMultimapping ?? false;
+  rna.groupTracks = r.groupTracks ?? false;
+  rna.fdr = r.fdr ?? 0.05;
   onGenome(g);
+  // the compared conditions, once the samples (and their conditions) are back
+  if (r.compare) {
+    rna.deB = r.compare[0];
+    rna.deA = r.compare[1];
+  }
   const missing: string[] = [];
   const found: { path: string; name: string; condition: string }[] = [];
   for (const s of p.samples ?? []) {

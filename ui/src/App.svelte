@@ -12,12 +12,14 @@
   import DEPanel from './components/DEPanel.svelte';
   import SampleQC from './components/SampleQC.svelte';
   import ContigTable from './components/ContigTable.svelte';
+  import NovelPanel from './components/NovelPanel.svelte';
   import SequencePane from './components/SequencePane.svelte';
   import HelpCenter from './components/HelpCenter.svelte';
   import HelpButton from './components/HelpButton.svelte';
   import { rna, addBams, refreshSamples, resetSamples } from './lib/samples.svelte';
   import { call, chooseFile, exampleDir, isDesktop, openFileObject, openPath, GENOME_EXTENSIONS, PROJECT_EXTENSIONS } from './lib/api';
   import { loadProject, saveProject } from './lib/project';
+  import { saveBinary, slug } from './lib/figure';
   import {
     app,
     currentRecord,
@@ -42,19 +44,21 @@
   import type { GenomeInfo } from './lib/types';
 
   let search: SearchBox;
+  let track = $state<TrackView>();
   let fileInput: HTMLInputElement;
   let dragOver = $state(false);
   let settingsOpen = $state(false);
   let warningsOpen = $state(false);
   let tableH = $state(Math.round(Math.max(250, window.innerHeight * 0.33)));
   let railTab = $state<'contigs' | 'samples'>('contigs');
-  type BottomTab = 'features' | 'expression' | 'de' | 'qc' | 'contigs';
+  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'qc' | 'contigs';
   let bottomTab = $state<BottomTab>('features');
   let tableMax = $state(false);
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
     { id: 'features', label: 'Features', help: 'features', tip: 'All annotated features: filter, sort, export' },
     { id: 'expression', label: 'Gene expression', help: 'normalization', tip: 'Reads per gene in each sample, as counts, CPM, TPM or RPKM' },
     { id: 'de', label: 'Differential expression', help: 'differential-expression', tip: 'Which genes change between two conditions' },
+    { id: 'novel', label: 'Unannotated transcripts', help: 'unannotated', tip: 'RNA from regions without an annotated gene: small RNAs, antisense RNAs, UTRs' },
     { id: 'qc', label: 'Sample QC', help: 'qc', tip: 'Are the libraries healthy? Do replicates agree?' },
     { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
   ];
@@ -104,6 +108,17 @@
   }
 
   const isProject = (name: string) => /\.(gbx|locus)$/i.test(name);
+
+  async function saveViewImage() {
+    if (!track || !rec) return;
+    try {
+      const png = await track.exportPng(3);
+      const name = `${slug(rec.name)}_${Math.floor(app.start) + 1}-${Math.floor(app.end)}.png`;
+      if (await saveBinary(name, png, 'png', 'PNG image')) notify(`Saved ${name}`);
+    } catch (e) {
+      notify(`Cannot save the image: ${e instanceof Error ? e.message : e}`, 'error');
+    }
+  }
 
   /** Open the bundled example: a small genome with 3 control and 3 heat samples. */
   async function tryExample() {
@@ -388,12 +403,13 @@
             <span class="legend" aria-label="Colour legend">
               {#each legend as [k] (k)}<span><i style:background={kindStyle(k).fill}></i>{k}</span>{/each}
               <span><i class="pseudo"></i>pseudo</span>
+              <button class="sm imgbtn" onclick={saveViewImage} title="Save the view, with all its tracks, as a high-resolution PNG image (3× screen resolution)">Save image</button>
               <HelpButton id="locus-view" />
             </span>
           </div>
           <Overview />
         </div>
-        <div class="tv"><TrackView /></div>
+        <div class="tv"><TrackView bind:this={track} /></div>
         {#if app.settings.showSeqPane && rec?.hasSequence && !(app.tableOpen && tableMax)}<SequencePane />{:else}<div></div>{/if}
         {#if app.tableOpen}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -414,6 +430,7 @@
             {#if bottomTab === 'features'}<FeatureTable />
             {:else if bottomTab === 'expression'}<CountsTable />
             {:else if bottomTab === 'de'}<DEPanel />
+            {:else if bottomTab === 'novel'}<NovelPanel />
             {:else if bottomTab === 'qc'}<SampleQC />
             {:else}<ContigTable />{/if}
           </div>
@@ -731,6 +748,11 @@
     width: 22px;
     min-width: 22px;
     font-size: 14px;
+  }
+  .imgbtn {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11.5px;
   }
   .tabsp {
     flex: 1;

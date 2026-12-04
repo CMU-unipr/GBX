@@ -4,7 +4,12 @@
   import { app, notify, recordPlace, setView } from '../lib/store.svelte';
   import { num } from '../lib/format';
 
-  let { featureId, label }: { featureId: number; label: string } = $props();
+  let {
+    featureId = null,
+    region = null,
+    label,
+  }: { featureId?: number | null; region?: { record: number; start: number; end: number } | null; label: string } = $props();
+  const target = $derived(featureId !== null ? `f${featureId}` : region ? `r${region.record}:${region.start}-${region.end}` : '');
 
   interface Primer {
     seq: string;
@@ -38,11 +43,11 @@
   let productMin = $state(70);
   let productMax = $state(200);
   let optTm = $state(60);
-  let lastFeature = -1;
+  let lastTarget = '';
 
   $effect(() => {
-    if (featureId !== lastFeature) {
-      lastFeature = featureId;
+    if (target !== lastTarget) {
+      lastTarget = target;
       pairs = null;
       error = '';
       app.primerMarks = null;
@@ -57,7 +62,7 @@
     try {
       const r = await call<{ record: number; pairs: Pair[] }>('design_primers', {
         genomeId: g.id,
-        featureId,
+        ...(featureId !== null ? { featureId } : { record: region?.record, start: region?.start, end: region?.end }),
         settings: { productMin, productMax, optTm, minTm: optTm - 2, maxTm: optTm + 2, results: 5 },
       });
       record = r.record;
@@ -112,7 +117,7 @@
     </div>
   {/if}
   {#if !pairs}
-    <button class="go" onclick={design} disabled={busy}>{busy ? 'Searching…' : 'Design primers for this gene'}</button>
+    <button class="go" onclick={design} disabled={busy}>{busy ? 'Searching…' : featureId !== null ? 'Design primers for this gene' : 'Design primers in this region'}</button>
   {/if}
   {#if error}<p class="err">{error}</p>{/if}
   {#if pairs && pairs.length}

@@ -60,6 +60,45 @@ def mutate(seq, rng, sub_rate=0.004):
     return "".join(s)
 
 
+def add_novel(a, recs, genes, seqs):
+    """Unannotated transcripts: small RNAs in intergenic gaps and antisense RNAs
+    inside genes. Written to novel_transcripts.tsv; reads are simulated for them
+    like for genes."""
+    rng = random.Random(a.seed + 1000)
+    novel = []
+    annotated = sorted((g["rec"], g["start"], g["end"]) for g in genes)
+    gaps = []
+    for ri in range(len(recs)):
+        spans = sorted((s, e) for r, s, e in annotated if r == ri)
+        prev = 0
+        for s, e in spans:
+            if s - prev >= 320:
+                gaps.append((ri, prev, s))
+            prev = max(prev, e)
+    rng.shuffle(gaps)
+    cds = [g for g in genes if g["kind"] == "CDS" and g["end"] - g["start"] > 600]
+    rng.shuffle(cds)
+    for k in range(a.novel):
+        if k % 3 == 2 and cds:  # antisense RNA inside a CDS
+            g = cds.pop()
+            ln = rng.randint(120, 250)
+            st = rng.randint(g["start"] + 50, g["end"] - ln - 50)
+            novel.append(dict(rec=g["rec"], start=st, end=st + ln, strand=-g["strand"], cls="antisense", near=g["tag"]))
+        elif gaps:
+            ri, lo, hi = gaps.pop()
+            ln = rng.randint(80, min(220, hi - lo - 80))
+            st = rng.randint(lo + 40, hi - ln - 40)
+            novel.append(dict(rec=ri, start=st, end=st + ln, strand=rng.choice([1, -1]), cls="intergenic", near=""))
+    with open(os.path.join(a.outdir, f"{a.prefix}novel_transcripts.tsv"), "w") as fh:
+        fh.write("id\trecord\tstart\tend\tstrand\tclass\tbase\tlog2fc_vs_first_condition\tnear\n")
+        for i, n in enumerate(novel):
+            base = math.exp(rng.gauss(1.0, 0.6))
+            lfc = rng.choice([0, 0, 2, -2])
+            tag = f"NOVEL_{i + 1}"
+            fh.write(f"{tag}\t{recs[n['rec']].name}\t{n['start'] + 1}\t{n['end']}\t{'+' if n['strand'] > 0 else '-'}\t{n['cls']}\t{base:.3f}\t{lfc}\t{n['near']}\n")
+            genes.append(dict(rec=n["rec"], tag=tag, kind="novel", start=n["start"], end=n["end"], strand=n["strand"], base=base, lfc=lfc))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("genome")
@@ -71,6 +110,8 @@ def main():
     ap.add_argument("--library", default="reverse", choices=["reverse", "forward", "unstranded"])
     ap.add_argument("--prefix", default="")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--novel", type=int, default=0,
+                    help="add N transcripts that are not in the annotation (intergenic and antisense)")
     a = ap.parse_args()
     os.makedirs(a.outdir, exist_ok=True)
     rng = random.Random(a.seed)
@@ -86,6 +127,9 @@ def main():
         fh.write("locus_tag\tkind\tbase\tlog2fc_vs_first_condition\n")
         for g in genes:
             fh.write(f"{g['tag']}\t{g['kind']}\t{g['base']:.4f}\t{g['lfc']}\n")
+
+    if a.novel:
+        add_novel(a, recs, genes, seqs)
 
     plan = []
     # the first condition listed is the reference: fold changes apply to the others
@@ -122,7 +166,7 @@ def main():
                 if rng.random() < 0.03:
                     tstrand = -tstrand  # antisense transcription
             else:  # intergenic / background
-                ri = rng.randrange(len(recs))
+                ri = rng.choices(range(len(recs)), weights=[len(x) for x in seqs])[0]  # by length
                 if len(seqs[ri]) <= frag + 1:
                     continue
                 pos = rng.randint(0, len(seqs[ri]) - frag - 1)

@@ -1,5 +1,6 @@
 <script lang="ts">
   import HelpButton from './HelpButton.svelte';
+  import PrimerPanel from './PrimerPanel.svelte';
   import { app, notify, setView, recordPlace } from '../lib/store.svelte';
   import { call, copyText } from '../lib/api';
   import { codeById, codonAA, complement } from '../lib/seq';
@@ -102,6 +103,9 @@
       <pre class="seq">{translation}</pre>
       <button class="copy-aa" onclick={() => copy(`>${header} frame ${frame > 0 ? '+' : '−'}${Math.abs(frame)}\n${wrap(translation)}\n`, 'Translation')} disabled={!translation}>Copy translation</button>
     </section>
+  {/if}
+  {#if hasSeq && r.end - r.start >= 80 && r.end - r.start <= 20000}
+    <PrimerPanel region={r} label={`${recName}_${r.start + 1}`} />
   {/if}
   <p class="hint">Tip: hold Shift and drag in the view to select another region.</p>
 {/if}

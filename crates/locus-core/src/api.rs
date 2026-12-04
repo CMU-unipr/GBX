@@ -343,6 +343,26 @@ struct PrimerArg {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct TranscriptsArg {
+    genome_id: u32,
+    sample_ids: Vec<u32>,
+    /// per sample: index of its condition
+    groups: Vec<usize>,
+    conditions: usize,
+    #[serde(default)]
+    library: Option<String>,
+    #[serde(default)]
+    min_depth: Option<f64>,
+    #[serde(default)]
+    min_len: Option<u64>,
+    #[serde(default)]
+    limit: Option<usize>,
+    #[serde(default)]
+    genetic_code: Option<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DeArg {
     genome_id: u32,
     sample_ids: Vec<u32>,
@@ -714,6 +734,39 @@ impl State {
                 let features: Vec<u32> = g.count_model.features.clone();
                 Ok(json!({"featureIds": features, "result": res}))
             }
+            "find_transcripts" => {
+                let a: TranscriptsArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                if a.groups.len() != a.sample_ids.len() {
+                    return Err("one group per sample is required".into());
+                }
+                let want = a.library.as_deref().unwrap_or("auto");
+                let mut held = Vec::new();
+                for id in &a.sample_ids {
+                    let s = self.sample(*id)?;
+                    let r = s.result().ok_or_else(|| format!("{}: analysis not finished yet", s.name))?;
+                    held.push(r);
+                }
+                let cols: Vec<crate::transcripts::SampleCov> = held
+                    .iter()
+                    .enumerate()
+                    .map(|(k, r)| crate::transcripts::SampleCov {
+                        coverage: &r.coverage,
+                        library: Library::parse(want).unwrap_or(r.inferred_library),
+                        fragments: r.fragments,
+                        group: a.groups[k],
+                    })
+                    .collect();
+                let params = crate::transcripts::Params {
+                    min_depth: a.min_depth,
+                    min_len: a.min_len.unwrap_or(100),
+                    limit: a.limit.unwrap_or(3000),
+                    conditions: a.conditions,
+                    genetic_code: a.genetic_code.unwrap_or(11),
+                };
+                let res = crate::transcripts::find(&g.genome, &g.count_model, &cols, &params)?;
+                Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+            }
             "contig_stats" => {
                 let a: ContigStatsArg = parse(args)?;
                 let g = self.get(a.genome_id)?;
@@ -792,6 +845,13 @@ impl State {
             "write_text" => {
                 let a: WriteTextArg = parse(args)?;
                 std::fs::write(&a.path, a.text).map_err(|e| format!("cannot write '{}': {}", a.path, e))?;
+                Ok(Value::Null)
+            }
+            "write_base64" => {
+                // binary files from the interface (PNG figures); `text` holds base64
+                let a: WriteTextArg = parse(args)?;
+                let bytes = decode_base64(&a.text).ok_or("invalid image data")?;
+                std::fs::write(&a.path, bytes).map_err(|e| format!("cannot write '{}': {}", a.path, e))?;
                 Ok(Value::Null)
             }
             "genetic_codes" => Ok(json!(seq::GENETIC_CODES
@@ -1064,4 +1124,47 @@ pub fn features_csv(g: &LoadedGenome, ids: Option<&[u32]>) -> String {
         }
     }
     out
+}
+
+/// Standard base64 (with or without padding); None on invalid input.
+fn decode_base64(s: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    }
+    let clean: Vec<u8> = s.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=').collect();
+    let mut out = Vec::with_capacity(clean.len() * 3 / 4);
+    for chunk in clean.chunks(4) {
+        let mut acc = 0u32;
+        for (i, &c) in chunk.iter().enumerate() {
+            acc |= val(c)? << (18 - 6 * i as u32);
+        }
+        out.push((acc >> 16) as u8);
+        if chunk.len() > 2 {
+            out.push((acc >> 8) as u8);
+        }
+        if chunk.len() > 3 {
+            out.push(acc as u8);
+        }
+        if chunk.len() == 1 {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod b64_tests {
+    #[test]
+    fn decodes() {
+        assert_eq!(super::decode_base64("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(super::decode_base64("aGVsbG8gd29ybGQ").unwrap(), b"hello world");
+        assert!(super::decode_base64("a$==").is_none());
+    }
 }

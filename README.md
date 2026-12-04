@@ -24,11 +24,15 @@ GBX is also meant to teach: every panel has a **?** button that explains what it
 - **Counts per gene identical to featureCounts** (verified with 0 differences on unstranded, forward and reverse libraries, single- and paired-end). Library type detected automatically.
 - **Gene expression** table in raw counts, CPM, TPM or RPKM, exploratory log2 fold change, adjusted p-value and **antisense %** for stranded libraries; export for DESeq2/edgeR.
 - **Differential expression** with a DESeq2-like method (median-of-ratios size factors, shrunken dispersions, Wald test, Benjamini–Hochberg): a summary in words, an interactive **volcano plot** and **MA plot**, a ranked gene list. With one sample per condition only fold changes are shown, and the guide explains why. Validated against DESeq2 on simulated data: log2 fold change correlation 0.9998 and observed FDR within the nominal level.
+- **Unannotated transcripts**: regions transcribed outside the annotation (candidate small RNAs, antisense RNAs, long 5′/3′ UTRs), with an automatic threshold from the background, depth per condition, longest ORF and context; marked in the view and exported as GFF3, BED or CSV. On the bundled example it finds 5 of the 6 hidden transcripts.
+- **One coverage track per condition** (mean of replicates) for clearer views.
 - **Sample QC**: assigned, ambiguous, intergenic, rRNA and multi-mapping shares and strandedness with traffic lights and explanations; **PCA** and **correlation heatmap** with an automatic interpretation (do replicates cluster?).
 
 ### Tools
 
 - **qPCR primers** for a gene: nearest-neighbour Tm (SantaLucia 1998, same values as Biopython), GC, clamp, hairpins, dimers, 70–200 bp amplicons, **specificity checked on the whole genome**.
+- **Figures**: the locus view as a high-resolution PNG; volcano, MA, PCA, correlation heatmap and gene expression charts as SVG (editable) or PNG.
+- qPCR primers can also be designed inside any selected region.
 - **Projects** (`.gbx`, Ctrl/Cmd+S): genome, BAM files, names, conditions, settings and position.
 
 Shortcuts: `Ctrl/Cmd+O` open · `/` search · `←` `→` move · `+` `−` zoom · `0` whole contig · `[` `]` previous/next gene · `PageUp` `PageDown` previous/next contig · `Alt+←/→` history · `F1` guide · `Esc` clear.

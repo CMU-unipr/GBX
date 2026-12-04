@@ -3,6 +3,9 @@
   import { rna, conditionColor, conditions, normalized, UNIT_LABEL } from '../lib/samples.svelte';
   import { num, foldWords, dec } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
+  import { exportPlot } from '../lib/figure';
+  import { app } from '../lib/store.svelte';
+  let svgEl = $state<SVGSVGElement>();
 
   let { featureId }: { featureId: number } = $props();
 
@@ -66,8 +69,8 @@
 
 {#if data}
   <section class="expr">
-    <h3>Expression <span class="unit">{UNIT_LABEL[data.unit]}</span> <HelpButton id="normalization" /></h3>
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Expression of the gene in each sample">
+    <h3>Expression <span class="unit">{UNIT_LABEL[data.unit]}</span> <HelpButton id="normalization" /><span class="sp"></span><button class="exp" onclick={() => exportPlot(svgEl, `${app.detail?.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? 'gene'}_expression`, 'svg')} title="Save the chart as SVG">SVG</button></h3>
+    <svg bind:this={svgEl} viewBox="0 0 {W} {H}" role="img" aria-label="Expression of the gene in each sample">
       <line x1="0" x2={W} y1={H - 14} y2={H - 14} class="axis" />
       {#each layout as g (g.cond)}
         {#each g.bars as b, k (k)}
@@ -102,6 +105,15 @@
 <style>
   .expr {
     margin-top: 16px;
+  }
+  .sp {
+    flex: 1;
+  }
+  button.exp {
+    height: 20px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 600;
   }
   .note {
     margin: 2px 0 0;
