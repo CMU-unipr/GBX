@@ -11,6 +11,8 @@ export interface Settings {
   mergeGenes: boolean;
   showGc: boolean;
   showGcSkew: boolean;
+  /** marks of predicted promoters, RBS, terminators and operons */
+  showPredictions: boolean;
   /** Artemis GC frame plot (GC at codon position 3 per frame) */
   showGcFrame: boolean;
   showFrames: boolean;
@@ -28,6 +30,7 @@ const DEFAULT_SETTINGS: Settings = {
   mergeGenes: true,
   showGc: true,
   showGcSkew: false,
+  showPredictions: true,
   showGcFrame: false,
   showFrames: true,
   showSequence: true,

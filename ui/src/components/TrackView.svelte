@@ -9,6 +9,7 @@
   import { rna, conditionColor, libraryOf, type Sample } from '../lib/samples.svelte';
   import { CoverageData, READS_MAX_SPAN, type ReadView } from '../lib/covdata';
   import { canvasPng } from '../lib/figure';
+  import { pred } from '../lib/predict.svelte';
 
   // ---- layout (CSS pixels) ----
   const RULER_H = 30;
@@ -454,6 +455,11 @@
     for (const p of rev.placed) {
       const cy = revY + p.lane * laneH + laneH / 2;
       drawFeature(ctx, P, p, cy, glyphH, rec.length);
+    }
+    if (pred.data && app.settings.showPredictions && bpPerPx() < 400) {
+      const yPlus = fwdY + (fwd.lanes - 1) * laneH + laneH / 2;
+      const yMinus = revY + laneH / 2;
+      drawPredictions(ctx, P, yPlus, yMinus, glyphH);
     }
     if (covTracks.length) drawCoverage(ctx, P, ppb);
     if (marks) drawPrimers(ctx, P, primerY, marks.items);
@@ -1113,6 +1119,91 @@
     ctx.roundRect(x, y, Math.max(w, 1), h, Math.min(r, w / 2, h / 2));
   }
 
+  /** Predicted elements next to the gene rows: operon brackets, promoters, RBS, terminators. */
+  function drawPredictions(ctx: CanvasRenderingContext2D, P: Pal, yPlus: number, yMinus: number, glyphH: number) {
+    const d = pred.data!;
+    const a = app.start, b = app.end;
+    const yOf = (strand: number) => (strand > 0 ? yPlus : yMinus);
+    const toward = (strand: number) => (strand > 0 ? 1 : -1); // direction from the gene row toward the DNA
+    // operons: a bracket on the outer side of the gene row (away from the DNA)
+    ctx.strokeStyle = '#7c5cc4';
+    ctx.lineWidth = 2.5;
+    for (const o of d.operons) {
+      if (o.record !== app.record || o.end < a || o.start > b) continue;
+      const y = yOf(o.strand) - toward(o.strand) * (glyphH / 2 + 3);
+      const tick = -toward(o.strand) * 4;
+      ctx.globalAlpha = o.evidence === 'rna-seq' ? 0.9 : 0.5;
+      ctx.beginPath();
+      ctx.moveTo(X(o.start), y - tick);
+      ctx.lineTo(X(o.start), y);
+      ctx.lineTo(X(o.end), y);
+      ctx.lineTo(X(o.end), y - tick);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+    // promoters: a bent arrow at the -10 box, pointing toward transcription
+    for (const pr of d.promoters) {
+      if (pr.record !== app.record || pr.box10 < a - 50 || pr.box10 > b + 50) continue;
+      const x = X(pr.strand > 0 ? pr.box10 + 6 : pr.box10);
+      const y = yOf(pr.strand);
+      const dir = pr.strand > 0 ? 1 : -1;
+      const hgt = glyphH * 0.9;
+      ctx.strokeStyle = '#2e9d5b';
+      ctx.fillStyle = '#2e9d5b';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      const yb = y + (pr.strand > 0 ? glyphH / 2 : -glyphH / 2);
+      const yt = yb - (pr.strand > 0 ? hgt : -hgt);
+      ctx.moveTo(x, yb);
+      ctx.lineTo(x, yt);
+      ctx.lineTo(x + dir * 7, yt);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + dir * 11, yt);
+      ctx.lineTo(x + dir * 6, yt - 3.5);
+      ctx.lineTo(x + dir * 6, yt + 3.5);
+      ctx.fill();
+      ctx.lineWidth = 1;
+    }
+    // RBS: small orange diamond on the site (strong solid, weak outlined)
+    if (bpPerPx() < 60)
+      for (const r of d.rbs) {
+        if (r.strength === 'none') continue;
+        const gn = d.genes[r.gene];
+        if (gn.record !== app.record || r.end < a || r.start > b) continue;
+        const x = (X(r.start) + X(r.end)) / 2, y = yOf(gn.strand);
+        ctx.beginPath();
+        ctx.moveTo(x, y - 4);
+        ctx.lineTo(x + 4, y);
+        ctx.lineTo(x, y + 4);
+        ctx.lineTo(x - 4, y);
+        ctx.closePath();
+        ctx.strokeStyle = '#d9822b';
+        ctx.fillStyle = '#d9822b';
+        if (r.strength === 'strong') ctx.fill();
+        else ctx.stroke();
+      }
+    // terminators: a lollipop (hairpin) after the gene
+    for (const t of d.terminators) {
+      if (t.record !== app.record || t.end < a || t.start > b) continue;
+      const x = (X(t.start) + X(t.end)) / 2, y = yOf(t.strand);
+      const up = t.strand > 0 ? -1 : 1;
+      const len = glyphH * 0.9;
+      ctx.strokeStyle = '#c0392b';
+      ctx.fillStyle = '#c0392b';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x, y + (glyphH / 2) * -up);
+      ctx.lineTo(x, y + up * (len - glyphH / 2));
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y + up * (len - glyphH / 2 + 3), 3.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+  }
+
   function drawFeature(ctx: CanvasRenderingContext2D, P: Pal, p: Placed, cy: number, glyphH: number, recLen: number) {
     const f = p.f;
     const style = kindStyle(f.kind);
@@ -1373,7 +1464,7 @@
     }
     data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc || s.showGcSkew);
     const ids = rna.samples.filter((x) => x.status === 'done').map((x) => x.id);
-    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void rna.groupTracks; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
+    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void pred.data; void app.settings.showPredictions; void rna.groupTracks; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
     cov.ensure(ids, rna.version, record, start, end, width, rna.expanded);
     schedule();
   });

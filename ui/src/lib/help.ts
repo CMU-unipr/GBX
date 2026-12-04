@@ -594,6 +594,102 @@ The resolution is 32 bp: region ends are approximate, so check them on the cover
     ],
   },
   {
+    id: 'operons',
+    group: 'Genome',
+    title: 'Operons (polycistronic units)',
+    summary: 'Neighbouring genes transcribed together on one mRNA; GBX predicts them from the distance between genes and, with RNA-seq, from coverage across the gaps.',
+    sections: [
+      {
+        heading: 'What it is',
+        body: `In bacteria, genes that work together are often transcribed from one promoter into a single **polycistronic mRNA**: an operon (for example the *lac* operon). Knowing operons tells you which genes are co-regulated, explains polar effects of mutations, and helps to interpret RNA-seq.`,
+      },
+      {
+        heading: 'How GBX predicts them',
+        body: `For every pair of neighbouring genes on the same strand with no gene between them:
+1. **With stranded RNA-seq**: GBX measures the mean coverage in the inner part of the gap (ignoring 30 bp at each end, where reads overhang the genes) and compares it with the weaker of the two genes. 30% or more = continuous transcript, same operon; below 10% = the transcript stops, different units.
+2. **A strong terminator** (estimated ΔG ≤ −10) in the gap splits the pair.
+3. **Otherwise, distance**: genes closer than 40 bp (or overlapping, as in ATGA) are called the same operon. This simple rule is right for about 80% of gene pairs in well-studied bacteria; operons rarely have gaps above 150 bp.
+Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "distance".`,
+      },
+      {
+        heading: 'Reading the results',
+        body: `In the view, a purple bar under (+ strand) or above (− strand) the genes joins the genes of an operon (solid with RNA-seq support, paler with distance only). The table of neighbouring pairs gives, for each gap, its size, the RNA-seq coverage and the reason for the decision. Operons can change between conditions (internal promoters and terminators): compare the coverage tracks of each condition.`,
+      },
+    ],
+  },
+  {
+    id: 'promoters',
+    group: 'Genome',
+    title: 'Promoters (σ70, −35 and −10 boxes)',
+    summary: 'Candidate binding sites of RNA polymerase with the housekeeping sigma factor σ70, upstream of genes.',
+    sections: [
+      {
+        heading: 'What it is',
+        body: `Bacterial RNA polymerase with σ70 recognises two short sequences upstream of the transcription start: the **−35 box** (consensus TTGACA) and the **−10 box** or Pribnow box (TATAAT, the bacterial counterpart of the eukaryotic TATA box), separated by a 15–19 bp spacer (17 is optimal). An extra TG just before the −10 box ("extended −10") can replace a weak −35.`,
+      },
+      {
+        heading: 'How GBX finds them',
+        body: `In the intergenic region upstream of each gene (up to 300 bp, stopping at the previous gene), GBX looks for −10 boxes with at least 4 of 6 consensus bases (including the conserved A in position 2 and T in position 6) and pairs them with a −35 box at every allowed spacing. Score = matches out of 12, minus 0.5 per base of spacer away from 17, plus 1 for an extended −10; the best candidate scoring at least 8.5 is reported.`,
+      },
+      {
+        heading: 'How much to trust it',
+        body: `Real promoters rarely match the consensus perfectly, and AT-rich DNA contains many chance matches, so consensus searches find many false positives and miss weak promoters. Treat them as hints. The best evidence of a promoter is RNA-seq (coverage rising sharply upstream of a gene) or, better, transcription start site mapping (dRNA-seq, 5′ RACE). Promoters of alternative sigma factors (σ54, σ32, σS…) have different motifs: search them with the Motif search.`,
+      },
+    ],
+  },
+  {
+    id: 'rbs',
+    group: 'Genome',
+    title: 'Ribosome binding sites (Shine–Dalgarno)',
+    summary: 'A purine-rich sequence a few bases before the start codon, which pairs with the 3′ end of 16S rRNA to start translation.',
+    sections: [
+      {
+        heading: 'How GBX finds them',
+        body: `For every CDS, the 4–21 bases before the start codon are compared with the consensus **AGGAGG**. The best match is reported with its distance to the start codon: 5 or 6 matching bases = strong, 4 = weak, fewer = none. Spacing of about 5–9 bases between the site and the start codon is optimal.`,
+      },
+      {
+        heading: 'Why it is useful',
+        body: `- A strong RBS at the right distance supports the annotated start codon; a strong site in an odd position may mean the real start is a few codons up- or downstream.
+- Genes without an RBS can be **leaderless** (the mRNA starts at the start codon), **translationally coupled** to the previous gene of an operon, or poorly translated.
+- Some bacteria (for example Bacteroidetes, many Cyanobacteria) rely little on Shine–Dalgarno sequences: few strong sites there is normal.`,
+      },
+    ],
+  },
+  {
+    id: 'terminators',
+    group: 'Genome',
+    title: 'Rho-independent terminators',
+    summary: 'A GC-rich hairpin followed by a run of U in the RNA, which makes RNA polymerase stop.',
+    sections: [
+      {
+        heading: 'How GBX finds them',
+        body: `After each gene (up to 200 bp, stopping at the next gene), on the gene's strand, GBX looks for an inverted repeat forming a stem of 4–16 bp (G–C, A–U and G–U pairs, at most one mismatch, mostly G–C) with a loop of 3–8 bases, followed within 2 bases by at least 4 T (U in RNA) in 8 bases. The hairpin's stability is estimated (about −3 kcal/mol per G–C pair, −2 per A–U, −1 per G–U, plus a loop penalty); candidates with ΔG ≤ −8 are reported, the most stable first.`,
+      },
+      {
+        heading: 'How much to trust it',
+        body: `This is a simplified version of what tools such as TransTermHP or ARNold do, with a rough energy model: very stable hairpins with a long U-tract (ΔG ≤ −12, U-tract ≥ 5) are reliable, weak ones much less. Rho-dependent termination has no clear sequence signal. RNA-seq shows termination as coverage dropping sharply after the hairpin.`,
+      },
+    ],
+  },
+  {
+    id: 'motif',
+    group: 'Tools',
+    title: 'Motif search',
+    summary: 'Find a short DNA pattern, such as a regulator binding site, on both strands of the whole genome.',
+    sections: [
+      {
+        heading: 'How to use it',
+        body: `Type the motif using IUPAC letters (R = A/G, Y = C/T, W = A/T, S = C/G, K = G/T, M = A/C, B/D/H/V = not A/C/G/T, N = any base), choose how many mismatches to allow and search. Each hit shows where it is relative to the genes: inside a gene, or upstream of the nearest start codon (up to 400 bp). Hits upstream of genes are the interesting ones for regulation.
+
+Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNNNTTGCW\`; Fur box \`GATAATGATAATCATTATC\` (allow mismatches).`,
+      },
+      {
+        heading: 'Chance matches',
+        body: `A motif with n defined bases appears by chance about once every 4ⁿ bases per strand: a 6-base motif about 1,200 times in a 5 Mb genome on both strands. Longer motifs, fewer mismatches and hits upstream of genes are more meaningful.`,
+      },
+    ],
+  },
+  {
     id: 'primers',
     group: 'Tools',
     title: 'Designing qPCR primers',
@@ -668,13 +764,17 @@ export const GLOSSARY: [string, string][] = [
   ['Multi-mapping read', 'A read that fits equally well in more than one place.'],
   ['ORF', 'Open reading frame: a stretch without stop codons in one frame.'],
   ['padj', 'P-value adjusted for testing many genes.'],
+  ['Operon', 'Neighbouring genes transcribed together into one mRNA.'],
   ['Paired-end', 'Sequencing both ends of each fragment.'],
+  ['Promoter', 'DNA region where RNA polymerase binds to start transcription (−35 and −10 boxes in bacteria).'],
+  ['RBS', 'Ribosome binding site (Shine–Dalgarno sequence) before the start codon.'],
   ['Replicate', 'An independent sample of the same condition.'],
   ['RPKM / FPKM', 'Reads (fragments) per kilobase of gene per million reads.'],
   ['Size factor', 'Scaling factor that corrects for sequencing depth in the test.'],
   ['Stranded library', 'A library that keeps the information on the RNA strand.'],
   ['Strand (+/−)', 'One of the two DNA strands; genes on + are read left to right.'],
   ['sRNA', 'Small regulatory RNA, usually 50–300 nt, often encoded between genes.'],
+  ['Terminator', 'Signal that stops transcription; rho-independent ones are a GC-rich hairpin and a U-tract.'],
   ['TPM', 'Transcripts per million: length-corrected, sums to one million per sample.'],
   ['UTR', 'Untranslated region: part of an mRNA before the start codon (5′) or after the stop codon (3′).'],
 ];

@@ -40,6 +40,7 @@
     <label><input type="checkbox" bind:checked={app.settings.showSequence} onchange={saveSettings} /> Bases when zoomed in</label>
     <label><input type="checkbox" bind:checked={app.settings.showSeqPane} onchange={saveSettings} /> Sequence pane under the view</label>
     <label><input type="checkbox" bind:checked={app.settings.mergeGenes} onchange={saveSettings} /> Hide gene features drawn as CDS/RNA</label>
+    <label title="Computed in the Operons &amp; regulation tab"><input type="checkbox" bind:checked={app.settings.showPredictions} onchange={saveSettings} /> Predicted operons, promoters, RBS, terminators</label>
     <div class="seg" role="group" aria-label="Gene labels">
       <span>Labels</span>
       {#each [['locus_tag', 'Locus tag'], ['gene', 'Gene'], ['product', 'Product']] as [v, l] (v)}

@@ -1,0 +1,668 @@
+//! Predictions of regulatory elements and transcription units in bacterial
+//! genomes: ribosome binding sites, σ70 promoters, rho-independent
+//! terminators, operons (optionally supported by RNA-seq) and motif search.
+//!
+//! The methods are deliberately simple, transparent rules (consensus
+//! matching, hairpin energy estimate, intergenic distance) so that every
+//! prediction can be explained to the user. They are screening tools, not a
+//! replacement for dedicated software.
+
+use serde::Serialize;
+
+use crate::bam::{feature_label, CountModel, Library, BIN};
+use crate::model::{Genome, Strand};
+use crate::seq::reverse_complement;
+use crate::transcripts::SampleCov;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Gene {
+    pub id: u32,
+    pub label: String,
+    pub record: usize,
+    pub start: u64,
+    pub end: u64,
+    pub strand: i8,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rbs {
+    pub gene: usize,
+    /// matched sequence (transcript strand), empty when none
+    pub site: String,
+    /// genome coordinates of the site
+    pub start: u64,
+    pub end: u64,
+    /// matches to AGGAGG (0–6)
+    pub score: u8,
+    /// bases between the site and the start codon
+    pub spacing: i32,
+    pub start_codon: String,
+    /// "strong", "weak", "none"
+    pub strength: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Promoter {
+    /// gene downstream
+    pub gene: usize,
+    pub record: usize,
+    pub strand: i8,
+    /// genome coordinates of the -35 and -10 boxes (0-based start)
+    pub box35: u64,
+    pub box10: u64,
+    pub seq35: String,
+    pub seq10: String,
+    pub spacer: u32,
+    /// 0–12 matches to TTGACA + TATAAT, minus spacer penalty
+    pub score: f32,
+    /// distance from the -10 box to the start codon
+    pub distance: u64,
+    pub extended: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Terminator {
+    /// gene upstream
+    pub gene: usize,
+    pub record: usize,
+    pub strand: i8,
+    pub start: u64,
+    pub end: u64,
+    pub stem: u32,
+    pub loop_len: u32,
+    /// estimated hairpin free energy, kcal/mol (more negative = more stable)
+    pub dg: f32,
+    /// T (U in RNA) in the 8 bases after the hairpin
+    pub tail_t: u32,
+    /// hairpin and tail on the transcript strand, with the stem in uppercase
+    pub structure: String,
+    /// distance from the gene end
+    pub distance: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Link {
+    pub left: usize,
+    pub right: usize,
+    pub distance: i64,
+    /// mean RNA-seq depth in the gap relative to the weaker of the two genes; None without samples
+    pub rna_ratio: Option<f64>,
+    pub terminator: bool,
+    pub same_operon: bool,
+    /// short reason in words
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Operon {
+    pub record: usize,
+    pub strand: i8,
+    pub start: u64,
+    pub end: u64,
+    pub genes: Vec<usize>,
+    /// "rna-seq" when every link is supported by coverage, "distance" otherwise
+    pub evidence: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Predictions {
+    pub genes: Vec<Gene>,
+    pub rbs: Vec<Rbs>,
+    pub promoters: Vec<Promoter>,
+    pub terminators: Vec<Terminator>,
+    pub links: Vec<Link>,
+    pub operons: Vec<Operon>,
+    pub used_rna_seq: bool,
+}
+
+fn matches(a: &[u8], b: &[u8]) -> usize {
+    a.iter().zip(b).filter(|(x, y)| x == y).count()
+}
+
+/// Subsequence of record `r` on the given strand, 5'→3' of that strand.
+/// `lo..hi` are forward coordinates, clipped to the record.
+fn strand_seq(seq: &[u8], lo: i64, hi: i64, strand: Strand) -> (Vec<u8>, u64) {
+    let lo = lo.clamp(0, seq.len() as i64) as usize;
+    let hi = hi.clamp(0, seq.len() as i64) as usize;
+    if hi <= lo {
+        return (Vec::new(), lo as u64);
+    }
+    let s = &seq[lo..hi];
+    (if strand == Strand::Reverse { reverse_complement(s) } else { s.to_vec() }, lo as u64)
+}
+
+/// Convert an offset in a strand sequence taken from forward `lo..hi` back to forward coordinates.
+fn to_fwd(lo: u64, hi: u64, off: usize, len: usize, strand: Strand) -> (u64, u64) {
+    if strand == Strand::Reverse {
+        (hi - (off + len) as u64, hi - off as u64)
+    } else {
+        (lo + off as u64, lo + (off + len) as u64)
+    }
+}
+
+fn genes_of(g: &Genome, model: &CountModel) -> Vec<Gene> {
+    let mut v: Vec<Gene> = model
+        .features
+        .iter()
+        .filter(|&&fid| !g.features[fid as usize].location.wraps_origin())
+        .map(|&fid| {
+            let f = &g.features[fid as usize];
+            Gene {
+                id: f.id,
+                label: feature_label(f),
+                record: f.record as usize,
+                start: f.location.min_start(),
+                end: f.location.max_end(),
+                strand: f.location.strand().as_i8(),
+                kind: f.kind.clone(),
+            }
+        })
+        .filter(|x| x.strand != 0 && x.end > x.start && x.end - x.start < 100_000)
+        .collect();
+    v.sort_by_key(|x| (x.record, x.start));
+    v
+}
+
+const SD: &[u8] = b"AGGAGG";
+
+fn rbs_for(seq: &[u8], gene: &Gene, gi: usize) -> Rbs {
+    let strand = if gene.strand < 0 { Strand::Reverse } else { Strand::Forward };
+    // window from -21 to -4 relative to the start codon, on the gene strand
+    let (lo, hi) = if strand == Strand::Forward {
+        (gene.start as i64 - 21, gene.start as i64 - 3)
+    } else {
+        (gene.end as i64 + 3, gene.end as i64 + 21)
+    };
+    let (w, wlo) = strand_seq(seq, lo, hi, strand);
+    let whi = wlo + w.len() as u64;
+    let sc = if strand == Strand::Forward {
+        seq.get(gene.start as usize..gene.start as usize + 3).map(|x| x.to_vec()).unwrap_or_default()
+    } else if gene.end >= 3 {
+        reverse_complement(&seq[gene.end as usize - 3..gene.end as usize])
+    } else {
+        Vec::new()
+    };
+    let mut best = (0usize, 0usize);
+    for i in 0..w.len().saturating_sub(SD.len() - 1) {
+        let m = matches(&w[i..i + 6], SD);
+        // prefer the GGAGG core and sites closer to the optimal spacing (~7)
+        if m > best.0 || (m == best.0 && m > 0 && (w.len() as i64 - (i + 6) as i64 - 7).abs() < (w.len() as i64 - (best.1 + 6) as i64 - 7).abs()) {
+            best = (m, i);
+        }
+    }
+    let (score, off) = best;
+    let strength = if score >= 5 { "strong" } else if score == 4 { "weak" } else { "none" };
+    let (s, e) = to_fwd(wlo, whi, off, 6, strand);
+    Rbs {
+        gene: gi,
+        site: if score >= 4 { String::from_utf8_lossy(&w[off..off + 6]).to_string() } else { String::new() },
+        start: s,
+        end: e,
+        score: score as u8,
+        spacing: (w.len() as i32 - (off + 6) as i32) + 3,
+        start_codon: String::from_utf8_lossy(&sc).to_string(),
+        strength,
+    }
+}
+
+const BOX35: &[u8] = b"TTGACA";
+const BOX10: &[u8] = b"TATAAT";
+
+/// Best σ70 promoter in the upstream region of a gene (on its strand).
+fn promoter_for(seq: &[u8], gene: &Gene, gi: usize, upstream_limit: i64) -> Option<Promoter> {
+    let strand = if gene.strand < 0 { Strand::Reverse } else { Strand::Forward };
+    let span = upstream_limit.clamp(40, 300);
+    let (lo, hi) = if strand == Strand::Forward {
+        (gene.start as i64 - span, gene.start as i64 + 3)
+    } else {
+        (gene.end as i64 - 3, gene.end as i64 + span)
+    };
+    let (w, wlo) = strand_seq(seq, lo, hi, strand);
+    let whi = wlo + w.len() as u64;
+    if w.len() < 40 {
+        return None;
+    }
+    let mut best: Option<(f32, usize, usize, bool)> = None;
+    for i10 in 22..w.len().saturating_sub(6) {
+        let m10 = matches(&w[i10..i10 + 6], BOX10);
+        // the first T and A of TATAAT and the final T are the most conserved
+        if m10 < 4 || w[i10 + 1] != b'A' || w[i10 + 5] != b'T' {
+            continue;
+        }
+        // extended -10: TG just upstream of the box
+        let ext = i10 >= 2 && &w[i10 - 2..i10] == b"TG";
+        for spacer in 15..=19usize {
+            if i10 < spacer + 6 {
+                continue;
+            }
+            let i35 = i10 - spacer - 6;
+            let m35 = matches(&w[i35..i35 + 6], BOX35);
+            let pen = (spacer as f32 - 17.0).abs() * 0.5;
+            let score = m10 as f32 + m35 as f32 - pen + if ext { 1.0 } else { 0.0 };
+            if (m35 >= 3 || ext) && score >= 8.5 && best.is_none_or(|b| score > b.0) {
+                best = Some((score, i35, i10, ext));
+            }
+        }
+    }
+    let (score, i35, i10, ext) = best?;
+    let (b35, _) = to_fwd(wlo, whi, i35, 6, strand);
+    let (b10, _) = to_fwd(wlo, whi, i10, 6, strand);
+    let distance = (w.len() - 3).saturating_sub(i10 + 6) as u64;
+    Some(Promoter {
+        gene: gi,
+        record: gene.record,
+        strand: gene.strand,
+        box35: b35,
+        box10: b10,
+        seq35: String::from_utf8_lossy(&w[i35..i35 + 6]).to_string(),
+        seq10: String::from_utf8_lossy(&w[i10..i10 + 6]).to_string(),
+        spacer: (i10 - i35 - 6) as u32,
+        score,
+        distance,
+        extended: ext,
+    })
+}
+
+fn pair_energy(a: u8, b: u8) -> Option<f32> {
+    match (a, b) {
+        (b'G', b'C') | (b'C', b'G') => Some(-3.0),
+        (b'A', b'T') | (b'T', b'A') => Some(-2.0),
+        (b'G', b'T') | (b'T', b'G') => Some(-1.0),
+        _ => None,
+    }
+}
+
+/// Best rho-independent terminator in `w` (transcript strand). Returns
+/// (offset of hairpin start, stem, loop, dG, tail T, total length).
+/// Only hairpins followed (within 2 bases) by a T-rich tract are tried.
+fn find_terminator(w: &[u8]) -> Option<(usize, u32, u32, f32, u32, usize)> {
+    let n = w.len();
+    let mut best: Option<(usize, u32, u32, f32, u32, usize, f32)> = None;
+    let mut tried = std::collections::HashSet::new();
+    for p in 0..n.saturating_sub(5) {
+        let tail = &w[p..(p + 8).min(n)];
+        let tail_t = tail.iter().filter(|&&b| b == b'T').count() as u32;
+        let first4 = tail.iter().take(4).filter(|&&b| b == b'T').count();
+        if tail_t < 4 || first4 < 2 || w[p] != b'T' {
+            continue;
+        }
+        for gap in 0..=2usize {
+            let Some(r_end) = p.checked_sub(gap) else { continue };
+            if !tried.insert(r_end) {
+                continue;
+            }
+            for loop_len in 3..=8usize {
+                for st in 4..=16usize {
+                    let Some(left) = r_end.checked_sub(2 * st + loop_len) else { break };
+                    let mut dg = 0f32;
+                    let mut gc = 0usize;
+                    let mut mism = 0;
+                    let mut ok = true;
+                    for k in 0..st {
+                        match pair_energy(w[left + k], w[r_end - 1 - k]) {
+                            Some(e) => {
+                                dg += e;
+                                if e <= -3.0 {
+                                    gc += 1;
+                                }
+                            }
+                            None => {
+                                mism += 1;
+                                dg += 1.5;
+                                if mism > 1 || k == 0 || k + 1 == st {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if !ok {
+                        continue;
+                    }
+                    let loop_pen = if loop_len <= 4 { 4.5 } else { 4.0 + 0.3 * (loop_len as f32 - 4.0) };
+                    let total = dg + loop_pen;
+                    let t_after = w[r_end..(r_end + 8).min(n)].iter().filter(|&&b| b == b'T').count() as u32;
+                    if total <= -8.0 && t_after >= 4 && gc * 2 >= st - mism {
+                        let score = total - t_after as f32 * 0.6;
+                        if best.is_none_or(|b| score < b.6) {
+                            best = Some((left, st as u32, loop_len as u32, total, t_after, (r_end + 8).min(n) - left, score));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    best.map(|b| (b.0, b.1, b.2, b.3, b.4, b.5))
+}
+
+fn terminator_for(seq: &[u8], gene: &Gene, gi: usize, downstream_limit: i64) -> Option<Terminator> {
+    let strand = if gene.strand < 0 { Strand::Reverse } else { Strand::Forward };
+    let span = downstream_limit.clamp(30, 200);
+    let (lo, hi) = if strand == Strand::Forward {
+        (gene.end as i64 - 20, gene.end as i64 + span)
+    } else {
+        (gene.start as i64 - span, gene.start as i64 + 20)
+    };
+    let (w, wlo) = strand_seq(seq, lo, hi, strand);
+    let whi = wlo + w.len() as u64;
+    let (off, stem, loop_len, dg, tail_t, len) = find_terminator(&w)?;
+    let len = len.min(w.len() - off);
+    let (s, e) = to_fwd(wlo, whi, off, len, strand);
+    let mut structure = String::new();
+    for (k, &b) in w[off..off + len].iter().enumerate() {
+        let in_stem = k < stem as usize || (k >= (stem + loop_len) as usize && k < (2 * stem + loop_len) as usize);
+        structure.push(if in_stem { b as char } else { (b as char).to_ascii_lowercase() });
+    }
+    Some(Terminator {
+        gene: gi,
+        record: gene.record,
+        strand: gene.strand,
+        start: s,
+        end: e,
+        stem,
+        loop_len,
+        dg,
+        tail_t,
+        structure,
+        distance: off as i64 - 20,
+    })
+}
+
+/// Mean transcript-strand depth per million fragments over `lo..hi`, averaged over samples.
+fn depth(samples: &[SampleCov], record: usize, lo: u64, hi: u64, strand: i8) -> f64 {
+    if hi <= lo || samples.is_empty() {
+        return 0.0;
+    }
+    let (a, b) = ((lo / BIN) as usize, (hi.div_ceil(BIN)) as usize);
+    let mut tot = 0.0;
+    for s in samples {
+        let Some((fw, rv)) = s.coverage.get(record) else { continue };
+        let arr = match (s.library, strand) {
+            (Library::Reverse, 1) | (Library::Forward, -1) => Some(rv),
+            (Library::Reverse, -1) | (Library::Forward, 1) => Some(fw),
+            _ => None,
+        };
+        let mut sum = 0u64;
+        for i in a..b.min(fw.len()) {
+            sum += match arr {
+                Some(x) => x[i] as u64,
+                None => fw[i] as u64 + rv[i] as u64,
+            };
+        }
+        let bases = ((b.min(fw.len())).saturating_sub(a) as u64 * BIN).max(1) as f64;
+        tot += sum as f64 / bases * 1e6 / s.fragments.max(1) as f64;
+    }
+    tot / samples.len() as f64
+}
+
+pub fn predict(g: &Genome, model: &CountModel, samples: &[SampleCov]) -> Predictions {
+    let genes = genes_of(g, model);
+    let mut rbs = Vec::new();
+    let mut promoters = Vec::new();
+    let mut terminators = Vec::new();
+    let mut links = Vec::new();
+    let mut operons = Vec::new();
+    let n = genes.len();
+    for (gi, gene) in genes.iter().enumerate() {
+        let seq = &g.records[gene.record].sequence;
+        if seq.is_empty() {
+            continue;
+        }
+        // neighbours in genome order on the same record, to bound the searches
+        let prev_end = genes[..gi].iter().rev().find(|x| x.record == gene.record).map(|x| x.end as i64);
+        let next_start = genes[gi + 1..].iter().find(|x| x.record == gene.record).map(|x| x.start as i64);
+        let (up_room, down_room) = if gene.strand > 0 {
+            (prev_end.map(|p| gene.start as i64 - p).unwrap_or(300), next_start.map(|s| s - gene.end as i64).unwrap_or(200))
+        } else {
+            (next_start.map(|s| s - gene.end as i64).unwrap_or(300), prev_end.map(|p| gene.start as i64 - p).unwrap_or(200))
+        };
+        if gene.kind == "CDS" {
+            rbs.push(rbs_for(seq, gene, gi));
+        }
+        // promoters only where there is an intergenic region of reasonable size
+        if up_room >= 40 {
+            if let Some(p) = promoter_for(seq, gene, gi, up_room + 20) {
+                promoters.push(p);
+            }
+        }
+        if down_room >= 15 {
+            if let Some(t) = terminator_for(seq, gene, gi, down_room.min(200) + 10) {
+                terminators.push(t);
+            }
+        }
+    }
+    // operons: consecutive genes on the same strand with no gene between them
+    let used_rna = !samples.is_empty() && samples.iter().any(|s| s.library != Library::Unstranded);
+    let gene_depth: Vec<f64> = if used_rna {
+        genes.iter().map(|x| depth(samples, x.record, x.start, x.end, x.strand)).collect()
+    } else {
+        Vec::new()
+    };
+    let term_between = |a: &Gene, b: &Gene| -> bool {
+        let (lo, hi) = (a.end.min(b.end), b.start.max(a.start));
+        terminators.iter().any(|t| t.record == a.record && t.strand == a.strand && t.start >= lo.saturating_sub(10) && t.end <= hi + 10 && t.dg <= -10.0)
+    };
+    let mut current: Vec<usize> = Vec::new();
+    let mut all_rna = true;
+    for i in 0..n {
+        if i + 1 < n {
+            let (a, b) = (&genes[i], &genes[i + 1]);
+            if a.record == b.record && a.strand == b.strand {
+                let d = b.start as i64 - a.end as i64;
+                let ratio = if used_rna && d > 0 {
+                    // inner part of the gap: reads overhanging the gene ends do not count
+                    let trim = (d as u64 / 3).min(30);
+                    let gap = depth(samples, a.record, a.end + trim, b.start - trim, a.strand);
+                    let weaker = gene_depth[i].min(gene_depth[i + 1]);
+                    if weaker > 0.0 { Some(gap / weaker) } else { None }
+                } else if used_rna {
+                    Some(1.0)
+                } else {
+                    None
+                };
+                let term = term_between(a, b);
+                let (same, reason) = match ratio {
+                    Some(r) if r >= 0.3 && d <= 300 && !term => (true, format!("continuous RNA-seq coverage across the {} bp gap ({:.0}% of the weaker gene)", d.max(0), r * 100.0)),
+                    Some(r) if r < 0.1 => (false, format!("coverage drops in the gap ({:.0}% of the weaker gene)", r * 100.0)),
+                    _ if term => (false, "a strong terminator lies between the genes".into()),
+                    _ if d <= 40 => (true, format!("genes {} bp apart (operon genes are usually closer than 40 bp)", d)),
+                    _ => (false, format!("genes {} bp apart", d)),
+                };
+                links.push(Link { left: i, right: i + 1, distance: d, rna_ratio: ratio, terminator: term, same_operon: same, reason });
+                if same {
+                    if current.is_empty() {
+                        current.push(i);
+                    }
+                    current.push(i + 1);
+                    all_rna &= ratio.is_some_and(|r| r >= 0.3);
+                    continue;
+                }
+            }
+        }
+        if current.len() >= 2 {
+            let first = &genes[current[0]];
+            let last = &genes[*current.last().unwrap()];
+            operons.push(Operon {
+                record: first.record,
+                strand: first.strand,
+                start: first.start.min(last.start),
+                end: first.end.max(last.end),
+                genes: current.clone(),
+                evidence: if used_rna && all_rna { "rna-seq" } else { "distance" },
+            });
+        }
+        current.clear();
+        all_rna = true;
+    }
+    Predictions { genes, rbs, promoters, terminators, links, operons, used_rna_seq: used_rna }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotifHit {
+    pub record: usize,
+    pub start: u64,
+    pub end: u64,
+    pub strand: i8,
+    pub seq: String,
+    pub mismatches: u32,
+    /// nearest gene and position relative to it
+    pub context: String,
+}
+
+fn iupac(c: u8) -> &'static [u8] {
+    match c {
+        b'A' => b"A",
+        b'C' => b"C",
+        b'G' => b"G",
+        b'T' | b'U' => b"T",
+        b'R' => b"AG",
+        b'Y' => b"CT",
+        b'S' => b"CG",
+        b'W' => b"AT",
+        b'K' => b"GT",
+        b'M' => b"AC",
+        b'B' => b"CGT",
+        b'D' => b"AGT",
+        b'H' => b"ACT",
+        b'V' => b"ACG",
+        _ => b"ACGT",
+    }
+}
+
+/// Search an IUPAC pattern on both strands of every record.
+pub fn motif_search(g: &Genome, model: &CountModel, pattern: &str, max_mm: u32, limit: usize) -> Result<(Vec<MotifHit>, usize), String> {
+    let pat: Vec<u8> = pattern.trim().to_ascii_uppercase().bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if pat.len() < 4 || pat.len() > 60 {
+        return Err("the motif must be 4 to 60 letters long".into());
+    }
+    if pat.iter().any(|b| !b"ACGTURYSWKMBDHVN".contains(b)) {
+        return Err("use only IUPAC letters (A C G T R Y S W K M B D H V N)".into());
+    }
+    let sets: Vec<&[u8]> = pat.iter().map(|&c| iupac(c)).collect();
+    let rc_pat: Vec<u8> = pat
+        .iter()
+        .rev()
+        .map(|&c| match c {
+            b'A' => b'T',
+            b'T' | b'U' => b'A',
+            b'C' => b'G',
+            b'G' => b'C',
+            b'R' => b'Y',
+            b'Y' => b'R',
+            b'K' => b'M',
+            b'M' => b'K',
+            b'B' => b'V',
+            b'V' => b'B',
+            b'D' => b'H',
+            b'H' => b'D',
+            x => x,
+        })
+        .collect();
+    let rc_sets: Vec<&[u8]> = rc_pat.iter().map(|&c| iupac(c)).collect();
+    let palindrome = rc_pat == pat;
+    let genes = genes_of(g, model);
+    let mut hits = Vec::new();
+    let mut total = 0usize;
+    let k = pat.len();
+    for (ri, r) in g.records.iter().enumerate() {
+        let s = &r.sequence;
+        if s.len() < k {
+            continue;
+        }
+        for i in 0..=s.len() - k {
+            for (strand, sets) in [(1i8, &sets), (-1i8, &rc_sets)] {
+                if strand < 0 && palindrome {
+                    continue;
+                }
+                let mut mm = 0u32;
+                for j in 0..k {
+                    if !sets[j].contains(&s[i + j]) {
+                        mm += 1;
+                        if mm > max_mm {
+                            break;
+                        }
+                    }
+                }
+                if mm > max_mm {
+                    continue;
+                }
+                total += 1;
+                if hits.len() >= limit {
+                    continue;
+                }
+                let site = &s[i..i + k];
+                let seq_txt = if strand < 0 { reverse_complement(site) } else { site.to_vec() };
+                hits.push(MotifHit {
+                    record: ri,
+                    start: i as u64,
+                    end: (i + k) as u64,
+                    strand,
+                    seq: String::from_utf8_lossy(&seq_txt).to_string(),
+                    mismatches: mm,
+                    context: context(&genes, ri, i as u64, (i + k) as u64),
+                });
+            }
+        }
+    }
+    Ok((hits, total))
+}
+
+/// Where a position lies relative to the genes: inside, or upstream of the nearest start.
+fn context(genes: &[Gene], record: usize, s: u64, e: u64) -> String {
+    let mid = (s + e) / 2;
+    let mut inside = None;
+    let mut best_up: Option<(u64, &Gene)> = None;
+    for gn in genes.iter().filter(|x| x.record == record) {
+        if gn.start <= mid && mid < gn.end {
+            inside = Some(gn);
+        }
+        // upstream of the gene start, on either strand
+        if gn.strand > 0 && mid < gn.start {
+            let d = gn.start - mid;
+            if d <= 400 && best_up.is_none_or(|b| d < b.0) {
+                best_up = Some((d, gn));
+            }
+        } else if gn.strand < 0 && mid >= gn.end {
+            let d = mid - gn.end + 1;
+            if d <= 400 && best_up.is_none_or(|b| d < b.0) {
+                best_up = Some((d, gn));
+            }
+        }
+    }
+    match (inside, best_up) {
+        (Some(gn), _) => format!("inside {}", gn.label),
+        (None, Some((d, gn))) => format!("{} bp upstream of {}", d, gn.label),
+        _ => "intergenic".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminator_found() {
+        // stem GCCCGCC / GGCGGGC with a 4-base loop, then a U-tract
+        let w = b"AAACAGCCCGCCTTCGGGCGGGCTTTTTTTAACG";
+        let t = find_terminator(w).expect("terminator");
+        assert!(t.1 >= 6, "stem {}", t.1);
+        assert!(t.3 <= -10.0, "dg {}", t.3);
+        assert!(t.4 >= 5);
+        assert!(find_terminator(b"ATATATATATATATATATATATATATATATAT").is_none());
+    }
+
+    #[test]
+    fn iupac_sets() {
+        assert_eq!(iupac(b'R'), b"AG");
+        assert_eq!(iupac(b'N'), b"ACGT");
+    }
+}

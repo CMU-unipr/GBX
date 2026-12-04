@@ -343,6 +343,27 @@ struct PrimerArg {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct PredictArg {
+    genome_id: u32,
+    #[serde(default)]
+    sample_ids: Vec<u32>,
+    #[serde(default)]
+    library: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MotifArg {
+    genome_id: u32,
+    pattern: String,
+    #[serde(default)]
+    mismatches: Option<u32>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TranscriptsArg {
     genome_id: u32,
     sample_ids: Vec<u32>,
@@ -740,6 +761,29 @@ impl State {
                 }
                 let res = crate::de::run(&cols, &groups, a.fdr.unwrap_or(0.05))?;
                 Ok(json!({"featureIds": features, "result": res}))
+            }
+            "predict_elements" => {
+                let a: PredictArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let want = a.library.as_deref().unwrap_or("auto");
+                let held: Vec<_> = a.sample_ids.iter().filter_map(|id| self.sample(*id).ok()?.result()).collect();
+                let cols: Vec<crate::transcripts::SampleCov> = held
+                    .iter()
+                    .map(|r| crate::transcripts::SampleCov {
+                        coverage: &r.coverage,
+                        library: Library::parse(want).unwrap_or(r.inferred_library),
+                        fragments: r.fragments,
+                        group: 0,
+                    })
+                    .collect();
+                let p = crate::predict::predict(&g.genome, &g.count_model, &cols);
+                Ok(serde_json::to_value(p).map_err(|e| e.to_string())?)
+            }
+            "motif_search" => {
+                let a: MotifArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let (hits, total) = crate::predict::motif_search(&g.genome, &g.count_model, &a.pattern, a.mismatches.unwrap_or(0).min(4), a.limit.unwrap_or(2000))?;
+                Ok(json!({"hits": hits, "total": total}))
             }
             "r_status" => Ok(serde_json::to_value(crate::rbridge::status()).map_err(|e| e.to_string())?),
             "find_transcripts" => {

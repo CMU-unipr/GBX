@@ -15,6 +15,7 @@ pub mod index;
 pub mod io;
 pub mod location;
 pub mod model;
+pub mod predict;
 pub mod primer;
 pub mod rbridge;
 pub mod search;

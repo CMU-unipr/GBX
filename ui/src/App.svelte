@@ -13,6 +13,8 @@
   import SampleQC from './components/SampleQC.svelte';
   import ContigTable from './components/ContigTable.svelte';
   import NovelPanel from './components/NovelPanel.svelte';
+  import PredictPanel from './components/PredictPanel.svelte';
+  import { resetPredictions } from './lib/predict.svelte';
   import TracksMenu from './components/TracksMenu.svelte';
   import SequencePane from './components/SequencePane.svelte';
   import HelpCenter from './components/HelpCenter.svelte';
@@ -55,6 +57,7 @@
     { id: 'expression', label: 'Gene expression', desc: 'Reads per gene as counts, CPM, TPM or RPKM; antisense %' },
     { id: 'de', label: 'Differential expression', desc: 'Built-in test or DESeq2 (R); volcano, MA plot, heatmap' },
     { id: 'novel', label: 'Unannotated transcripts', desc: 'Small RNAs, antisense RNAs and UTRs outside the annotation' },
+    { id: 'regulation', label: 'Operons & regulation', desc: 'Operons (with RNA-seq), promoters, RBS, terminators, motif search' },
     { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples' },
     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
     { id: 'features', label: 'Feature table', desc: 'All annotated features: filter, sort, export' },
@@ -77,7 +80,7 @@
   let warningsOpen = $state(false);
   let tableH = $state(Math.round(Math.max(250, window.innerHeight * 0.33)));
   let railTab = $state<'contigs' | 'samples'>('contigs');
-  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'qc' | 'contigs';
+  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'qc' | 'contigs';
   let bottomTab = $state<BottomTab>('features');
   let tableMax = $state(false);
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
@@ -85,6 +88,7 @@
     { id: 'expression', label: 'Gene expression', help: 'normalization', tip: 'Reads per gene in each sample, as counts, CPM, TPM or RPKM' },
     { id: 'de', label: 'Differential expression', help: 'differential-expression', tip: 'Which genes change between two conditions' },
     { id: 'novel', label: 'Unannotated transcripts', help: 'unannotated', tip: 'RNA from regions without an annotated gene: small RNAs, antisense RNAs, UTRs' },
+    { id: 'regulation', label: 'Operons & regulation', help: 'operons', tip: 'Predicted operons, promoters, ribosome binding sites, terminators; motif search' },
     { id: 'qc', label: 'Sample QC', help: 'qc', tip: 'Are the libraries healthy? Do replicates agree?' },
     { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
   ];
@@ -107,6 +111,7 @@
   function loaded(g: GenomeInfo) {
     resetHistory();
     resetSamples();
+    resetPredictions();
     setGenome(g);
     refreshSamples().then(() => {
       if (rna.samples.length) {
@@ -474,6 +479,7 @@
             {:else if bottomTab === 'expression'}<CountsTable />
             {:else if bottomTab === 'de'}<DEPanel />
             {:else if bottomTab === 'novel'}<NovelPanel />
+            {:else if bottomTab === 'regulation'}<PredictPanel />
             {:else if bottomTab === 'qc'}<SampleQC />
             {:else}<ContigTable />{/if}
           </div>

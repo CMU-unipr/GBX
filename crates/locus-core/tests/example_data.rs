@@ -85,5 +85,19 @@ fn example_finds_the_simulated_signals() {
         }
     }
     assert!(found >= 4, "found {found} of 6 unannotated transcripts");
+
+    // predictions: operons supported by RNA-seq, and a motif search that finds an exact site
+    let p = st.dispatch("predict_elements", json!({ "genomeId": gid, "sampleIds": ids })).unwrap();
+    assert!(p["usedRnaSeq"].as_bool().unwrap());
+    assert!(!p["operons"].as_array().unwrap().is_empty());
+    assert_eq!(p["rbs"].as_array().unwrap().len(), p["genes"].as_array().unwrap().iter().filter(|g| g["kind"] == "CDS").count());
+    let m = st.dispatch("motif_search", json!({ "genomeId": gid, "pattern": "TTGACA", "mismatches": 0 })).unwrap();
+    let hit = &m["hits"][0];
+    let seq = st
+        .dispatch("get_sequence", json!({ "genomeId": gid, "record": hit["record"], "start": hit["start"], "end": hit["end"] }))
+        .unwrap();
+    let s = seq["seq"].as_str().unwrap().to_string();
+    let rc: String = s.chars().rev().map(|c| match c { 'A' => 'T', 'T' => 'A', 'C' => 'G', 'G' => 'C', x => x }).collect();
+    assert!(s == "TTGACA" || rc == "TTGACA", "{s}");
     assert!(regions.len() <= 10, "too many regions: {}", regions.len());
 }
