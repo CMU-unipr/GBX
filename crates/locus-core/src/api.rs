@@ -84,7 +84,7 @@ pub struct State {
 
 // ---------- JSON shapes ----------
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordInfo {
     pub index: u32,
@@ -98,7 +98,7 @@ pub struct RecordInfo {
     pub feature_count: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct GenomeInfo {
     pub id: u32,
