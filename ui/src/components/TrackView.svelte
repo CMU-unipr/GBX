@@ -754,9 +754,15 @@
     // scale, once, on the first track
     const unit = rna.normalize ? ' per million reads' : ' reads';
     ctx.font = `11px ${sans}`;
+    const scaleTxt = `${log ? 'log scale' : 'scale'} 0–${fmtDepth(covMax)}${unit}${!log && covMax < max ? ' (peaks cut)' : ''}`;
+    const sw = ctx.measureText(scaleTxt).width;
+    ctx.fillStyle = P.bg;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(width - sw - 12, covTracks[0].y - 1, sw + 10, 13);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = P.muted;
     ctx.textAlign = 'right';
-    ctx.fillText(`${log ? 'log scale' : 'scale'} 0–${fmtDepth(covMax)}${unit}${!log && covMax < max ? ' (peaks cut)' : ''}`, width - 6, covTracks[0].y + 8.5);
+    ctx.fillText(scaleTxt, width - 6, covTracks[0].y + 8.5);
     ctx.textAlign = 'left';
   }
 
