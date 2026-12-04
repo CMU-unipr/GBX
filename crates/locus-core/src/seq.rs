@@ -57,7 +57,7 @@ pub const GENETIC_CODES: &[(u8, &str, &str, &[&str])] = &[
     (11, "Bacterial, archaeal and plant plastid", "FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG", &["TTG", "CTG", "ATT", "ATC", "ATA", "ATG", "GTG"]),
 ];
 
-fn code(table: u8) -> &'static (u8, &'static str, &'static str, &'static [&'static str]) {
+pub(crate) fn code(table: u8) -> &'static (u8, &'static str, &'static str, &'static [&'static str]) {
     GENETIC_CODES
         .iter()
         .find(|c| c.0 == table)

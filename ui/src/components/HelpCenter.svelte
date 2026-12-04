@@ -11,7 +11,7 @@
     if (!s) return TOPICS;
     return TOPICS.filter((t) => (t.title + ' ' + t.summary + ' ' + t.sections.map((x) => x.body).join(' ')).toLowerCase().includes(s));
   });
-  const gloss = $derived(GLOSSARY.filter(([k, v]) => !q.trim() || (k + v).toLowerCase().includes(q.trim().toLowerCase())));
+  const gloss = $derived([...GLOSSARY].sort((a, b) => a[0].localeCompare(b[0], 'en', { sensitivity: 'base' })).filter(([k, v]) => !q.trim() || (k + v).toLowerCase().includes(q.trim().toLowerCase())));
   let body: HTMLElement;
 
   function onClick(e: MouseEvent) {

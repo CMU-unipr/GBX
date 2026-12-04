@@ -130,7 +130,7 @@ export async function runNovel(minDepth: number | null, minLen: number): Promise
   const done = rna.samples.filter((s) => s.status === 'done');
   if (!g || !done.length) return;
   const conds = conditions().filter((c) => done.some((s) => s.condition === c));
-  const key = `${g.id}:${rna.library}:${done.map((s) => s.id + s.condition).join(',')}:${minDepth}:${minLen}:${app.settings.geneticCode}`;
+  const key = `${g.id}:${app.version}:${rna.library}:${done.map((s) => s.id + s.condition).join(',')}:${minDepth}:${minLen}:${app.settings.geneticCode}`;
   if (rna.novel?.key === key) return;
   rna.novelBusy = true;
   try {
@@ -191,7 +191,7 @@ export async function runDe(): Promise<void> {
   const done = rna.samples.filter((s) => s.status === 'done');
   if (!g || !rna.deA || !rna.deB || rna.deA === rna.deB) return;
   const used = done.filter((s) => s.condition === rna.deA || s.condition === rna.deB);
-  const key = `${g.id}:${rna.library}:${used.map((s) => s.id + s.condition).join(',')}:${rna.deA}:${rna.deB}:${rna.fdr}:${rna.deMethod}`;
+  const key = `${g.id}:${app.version}:${rna.library}:${used.map((s) => s.id + s.condition).join(',')}:${rna.deA}:${rna.deB}:${rna.fdr}:${rna.deMethod}`;
   if (rna.de?.key === key || failedKey === key) return;
   rna.deBusy = true;
   try {

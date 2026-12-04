@@ -66,7 +66,7 @@ export const app = $state({
   end: 1,
   selected: null as number | null,
   /** region selected with Shift+drag, 0-based half-open */
-  region: null as { record: number; start: number; end: number } | null,
+  region: null as { record: number; start: number; end: number; kind?: string; strand?: number; regClass?: string } | null,
   detail: null as FeatureDetail | null,
   hoverPos: null as number | null,
   busy: false,
@@ -76,6 +76,8 @@ export const app = $state({
   tableOpen: true,
   detailOpen: true,
   settings: loadSettings(),
+  /** annotation changes not yet saved as GenBank */
+  edits: 0,
   /** guide drawer */
   help: { open: false, topic: 'getting-started' as string | null },
   /** centre of the sequence pane (0-based position) */
@@ -260,10 +262,10 @@ export function resetHistory() {
   last = null;
 }
 
-export function selectRegion(start: number, end: number) {
+export function selectRegion(start: number, end: number, hint?: { kind?: string; strand?: number; regClass?: string }) {
   app.selected = null;
   app.detail = null;
-  app.region = { record: app.record, start: Math.max(0, Math.floor(start)), end: Math.ceil(end) };
+  app.region = { record: app.record, start: Math.max(0, Math.floor(start)), end: Math.ceil(end), ...(hint ?? {}) };
   app.detailOpen = true;
 }
 

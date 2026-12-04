@@ -173,7 +173,7 @@ fn genes_of(g: &Genome, model: &CountModel) -> Vec<Gene> {
 
 const SD: &[u8] = b"AGGAGG";
 
-fn rbs_for(seq: &[u8], gene: &Gene, gi: usize) -> Rbs {
+pub(crate) fn rbs_for(seq: &[u8], gene: &Gene, gi: usize) -> Rbs {
     let strand = if gene.strand < 0 { Strand::Reverse } else { Strand::Forward };
     // window from -21 to -4 relative to the start codon, on the gene strand
     let (lo, hi) = if strand == Strand::Forward {
@@ -377,7 +377,7 @@ fn terminator_for(seq: &[u8], gene: &Gene, gi: usize, downstream_limit: i64) -> 
 }
 
 /// Mean transcript-strand depth per million fragments over `lo..hi`, averaged over samples.
-fn depth(samples: &[SampleCov], record: usize, lo: u64, hi: u64, strand: i8) -> f64 {
+pub(crate) fn depth(samples: &[SampleCov], record: usize, lo: u64, hi: u64, strand: i8) -> f64 {
     if hi <= lo || samples.is_empty() {
         return 0.0;
     }

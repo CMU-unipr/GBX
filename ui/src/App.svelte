@@ -14,6 +14,8 @@
   import ContigTable from './components/ContigTable.svelte';
   import NovelPanel from './components/NovelPanel.svelte';
   import PredictPanel from './components/PredictPanel.svelte';
+  import CodonPanel from './components/CodonPanel.svelte';
+  import MapPanel from './components/MapPanel.svelte';
   import { resetPredictions } from './lib/predict.svelte';
   import TracksMenu from './components/TracksMenu.svelte';
   import SequencePane from './components/SequencePane.svelte';
@@ -23,6 +25,7 @@
   import { call, chooseFile, exampleDir, isDesktop, openFileObject, openPath, GENOME_EXTENSIONS, PROJECT_EXTENSIONS } from './lib/api';
   import { loadProject, saveProject } from './lib/project';
   import { saveBinary, slug } from './lib/figure';
+  import { exportGenbank } from './lib/edit';
   import {
     app,
     currentRecord,
@@ -53,16 +56,19 @@
   let settingsOpen = $state(false);
   let tracksOpen = $state(false);
   let analysisOpen = $state(false);
-  const ANALYSES: { id: BottomTab | 'primers' | 'image'; label: string; desc: string }[] = [
+  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank'; label: string; desc: string }[] = [
     { id: 'expression', label: 'Gene expression', desc: 'Reads per gene as counts, CPM, TPM or RPKM; antisense %' },
     { id: 'de', label: 'Differential expression', desc: 'Built-in test or DESeq2 (R); volcano, MA plot, heatmap' },
     { id: 'novel', label: 'Unannotated transcripts', desc: 'Small RNAs, antisense RNAs and UTRs outside the annotation' },
+    { id: 'map', label: 'Genome map', desc: 'Circular map with genes, GC content, GC skew, fold changes' },
+    { id: 'codons', label: 'Codon usage & ORFs', desc: 'CAI, ENC, GC3, atypical genes; ORFs not in the annotation' },
     { id: 'regulation', label: 'Operons & regulation', desc: 'Operons (with RNA-seq), promoters, RBS, terminators, motif search' },
     { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples' },
     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
     { id: 'features', label: 'Feature table', desc: 'All annotated features: filter, sort, export' },
     { id: 'primers', label: 'qPCR primers', desc: 'Select a gene or a region: primers appear in the right panel' },
     { id: 'image', label: 'Save image of the view', desc: 'PNG at 3× resolution; plots have their own SVG/PNG buttons' },
+    { id: 'genbank', label: 'Save annotation (GenBank)', desc: 'Write all records with your added or edited features to a GenBank file' },
   ];
   function runAnalysis(id: (typeof ANALYSES)[number]['id']) {
     analysisOpen = false;
@@ -74,13 +80,17 @@
       saveViewImage();
       return;
     }
+    if (id === 'genbank') {
+      exportGenbank();
+      return;
+    }
     app.tableOpen = true;
     bottomTab = id;
   }
   let warningsOpen = $state(false);
   let tableH = $state(Math.round(Math.max(250, window.innerHeight * 0.33)));
   let railTab = $state<'contigs' | 'samples'>('contigs');
-  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'qc' | 'contigs';
+  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'qc' | 'contigs';
   let bottomTab = $state<BottomTab>('features');
   let tableMax = $state(false);
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
@@ -88,6 +98,8 @@
     { id: 'expression', label: 'Gene expression', help: 'normalization', tip: 'Reads per gene in each sample, as counts, CPM, TPM or RPKM' },
     { id: 'de', label: 'Differential expression', help: 'differential-expression', tip: 'Which genes change between two conditions' },
     { id: 'novel', label: 'Unannotated transcripts', help: 'unannotated', tip: 'RNA from regions without an annotated gene: small RNAs, antisense RNAs, UTRs' },
+    { id: 'map', label: 'Genome map', help: 'genome-map', tip: 'Circular map: genes, GC content and GC skew; genes coloured by fold change' },
+    { id: 'codons', label: 'Codons & ORFs', help: 'codon-usage', tip: 'Codon usage (CAI, ENC, GC3), atypical genes, open reading frames missing from the annotation' },
     { id: 'regulation', label: 'Operons & regulation', help: 'operons', tip: 'Predicted operons, promoters, ribosome binding sites, terminators; motif search' },
     { id: 'qc', label: 'Sample QC', help: 'qc', tip: 'Are the libraries healthy? Do replicates agree?' },
     { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
@@ -480,6 +492,8 @@
             {:else if bottomTab === 'de'}<DEPanel />
             {:else if bottomTab === 'novel'}<NovelPanel />
             {:else if bottomTab === 'regulation'}<PredictPanel />
+            {:else if bottomTab === 'codons'}<CodonPanel />
+            {:else if bottomTab === 'map'}<MapPanel />
             {:else if bottomTab === 'qc'}<SampleQC />
             {:else}<ContigTable />{/if}
           </div>
@@ -524,6 +538,9 @@
       {#if rec}
         <span class="num">View {num(app.start + 1)}–{num(app.end)} ({bp(app.end - app.start)})</span>
         {#if app.hoverPos !== null}<span class="num">Cursor {rec.name}:{num(Math.floor(app.hoverPos) + 1)}</span>{/if}
+      {/if}
+      {#if app.edits}
+        <button class="warnbtn" onclick={exportGenbank} title="The annotation has changes not yet saved">{app.edits} unsaved annotation change{app.edits === 1 ? '' : 's'}: save GenBank</button>
       {/if}
       {#if app.genome.warnings.length}
         <button class="warnbtn" onclick={() => (warningsOpen = !warningsOpen)}>{app.genome.warnings.length} warnings</button>

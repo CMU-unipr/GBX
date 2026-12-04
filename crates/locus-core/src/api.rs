@@ -353,6 +353,42 @@ struct PredictArg {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct EditArg {
+    genome_id: u32,
+    #[serde(default)]
+    feature_id: Option<u32>,
+    #[serde(default)]
+    record: Option<u32>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    start: Option<u64>,
+    #[serde(default)]
+    end: Option<u64>,
+    #[serde(default)]
+    strand: Option<i8>,
+    #[serde(default)]
+    qualifiers: Option<Vec<(String, String)>>,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CodonArg {
+    genome_id: u32,
+    #[serde(default)]
+    genetic_code: Option<u8>,
+    #[serde(default)]
+    min_aa: Option<u32>,
+    #[serde(default)]
+    sample_ids: Vec<u32>,
+    #[serde(default)]
+    library: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct MotifArg {
     genome_id: u32,
     pattern: String,
@@ -778,6 +814,72 @@ impl State {
                     .collect();
                 let p = crate::predict::predict(&g.genome, &g.count_model, &cols);
                 Ok(serde_json::to_value(p).map_err(|e| e.to_string())?)
+            }
+            "add_feature" | "update_feature" | "delete_feature" => {
+                let a: EditArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let (ng, fid) = match cmd {
+                    "add_feature" => {
+                        let (ng, id) = crate::edit::add_feature(
+                            &g.genome,
+                            a.record.ok_or("record missing")? as usize,
+                            a.kind.as_deref().unwrap_or("misc_feature"),
+                            a.start.ok_or("start missing")?,
+                            a.end.ok_or("end missing")?,
+                            a.strand.unwrap_or(1),
+                            a.qualifiers.unwrap_or_default(),
+                        )?;
+                        (ng, Some(id))
+                    }
+                    "update_feature" => {
+                        let range = match (a.start, a.end) {
+                            (Some(s), Some(e)) => Some((s, e, a.strand.unwrap_or(1))),
+                            _ => None,
+                        };
+                        let (ng, id) = crate::edit::update_feature(&g.genome, a.feature_id.ok_or("feature missing")?, a.kind.as_deref(), range, a.qualifiers)?;
+                        (ng, Some(id))
+                    }
+                    _ => (crate::edit::delete_feature(&g.genome, a.feature_id.ok_or("feature missing")?)?, None),
+                };
+                let lg = Arc::new(LoadedGenome::new(a.genome_id, ng));
+                self.genomes.lock().unwrap().insert(a.genome_id, lg.clone());
+                // counts follow the features: read the BAM files again with their settings
+                let list: Vec<Arc<Sample>> = self.samples.lock().unwrap().values().filter(|s| s.genome_id == a.genome_id).cloned().collect();
+                for smp in list {
+                    *smp.state.lock().unwrap() = bam::ScanState::Running;
+                    bam::spawn_scan(smp, lg.clone());
+                }
+                Ok(json!({"genome": genome_info(&lg), "featureId": fid}))
+            }
+            "export_genbank" => {
+                let a: EditArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let text = crate::edit::genbank(&g.genome, today());
+                match a.path {
+                    Some(p) if !p.is_empty() => {
+                        std::fs::write(&p, text).map_err(|e| format!("cannot write '{}': {}", p, e))?;
+                        Ok(Value::Null)
+                    }
+                    _ => Ok(Value::String(text)),
+                }
+            }
+            "codon_usage" => {
+                let a: CodonArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                Ok(serde_json::to_value(crate::codons::codon_usage(&g.genome, &g.count_model, a.genetic_code.unwrap_or(11))).map_err(|e| e.to_string())?)
+            }
+            "find_orfs" => {
+                let a: CodonArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let want = a.library.as_deref().unwrap_or("auto");
+                let held: Vec<_> = a.sample_ids.iter().filter_map(|id| self.sample(*id).ok()?.result()).collect();
+                let cols: Vec<crate::transcripts::SampleCov> = held
+                    .iter()
+                    .map(|r| crate::transcripts::SampleCov { coverage: &r.coverage, library: Library::parse(want).unwrap_or(r.inferred_library), fragments: r.fragments, group: 0 })
+                    .filter(|c| c.library != Library::Unstranded)
+                    .collect();
+                let r = crate::codons::find_orfs(&g.genome, &g.count_model, a.genetic_code.unwrap_or(11), a.min_aa.unwrap_or(80).max(20), &cols, 3000);
+                Ok(serde_json::to_value(r).map_err(|e| e.to_string())?)
             }
             "motif_search" => {
                 let a: MotifArg = parse(args)?;
@@ -1219,4 +1321,20 @@ mod b64_tests {
         assert_eq!(super::decode_base64("aGVsbG8gd29ybGQ").unwrap(), b"hello world");
         assert!(super::decode_base64("a$==").is_none());
     }
+}
+
+/// Today's date (UTC) as (year, month, day).
+fn today() -> (u32, u32, u32) {
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86_400).unwrap_or(0) as i64;
+    // civil date from days since 1970-01-01 (H. Hinnant)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    (y as u32, m as u32, d as u32)
 }

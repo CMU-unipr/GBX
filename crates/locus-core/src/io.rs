@@ -165,7 +165,7 @@ pub fn build_genome(
 /// A `gene` feature "has a child" when a CDS / RNA / other feature in the
 /// same record shares its locus_tag (or gene name) and overlaps it. The
 /// interface can then hide such genes to avoid drawing every gene twice.
-fn mark_gene_children(feats: &mut [Feature]) {
+pub(crate) fn mark_gene_children(feats: &mut [Feature]) {
     let mut by_key: HashMap<(u8, String), Vec<usize>> = HashMap::new();
     for (i, f) in feats.iter().enumerate() {
         if f.kind == "gene" {

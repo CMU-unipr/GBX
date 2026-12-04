@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "gbx"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "locus-core",
  "serde_json",
@@ -1921,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "locus-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "noodles",
@@ -1931,7 +1931,7 @@ dependencies = [
 
 [[package]]
 name = "locus-dev"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "locus-core",
  "serde_json",

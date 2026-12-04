@@ -690,6 +690,72 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
     ],
   },
   {
+    id: 'genome-map',
+    group: 'Genome',
+    title: 'Circular genome map',
+    summary: 'The whole chromosome or plasmid at a glance: genes on both strands, GC content and GC skew.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `- **Outer scale**: position along the sequence, starting at the top and going clockwise. The highlighted arc is the region shown in the main view; click anywhere on the map to move there.
+- **Two gene rings**: + strand outside, − strand inside, coloured by feature type, or by fold change (red higher, blue lower, grey not significant) once the Differential expression test has been run.
+- **GC content**: bars outward where GC is above the average of the sequence, inward where it is below. Long stretches with unusual GC are often genomic islands, prophages or other acquired DNA.
+- **GC skew**: green outward = more G than C on the + strand, pink inward = more C. In many bacteria the skew changes sign at the **origin** (oriC) and at the **terminus** of replication, splitting the chromosome into two halves; genes tend to be on the leading strand.`,
+      },
+      {
+        heading: 'Tips',
+        body: `Linear contigs of a draft assembly are drawn as circles too: the ends then meet at the top without being joined. Save the map as SVG to edit it for a figure.`,
+      },
+    ],
+  },
+  {
+    id: 'codon-usage',
+    group: 'Genome',
+    title: 'Codon usage: RSCU, CAI, ENC, GC3',
+    summary: 'Which synonymous codons a genome prefers, and how much each gene follows that preference.',
+    sections: [
+      {
+        heading: 'Why it matters',
+        body: `Most amino acids are encoded by several codons. Genomes do not use them equally: the choice reflects the GC content of the genome (mutation bias) and, in highly expressed genes, selection for codons read by abundant tRNAs. Codon usage helps to recognise highly expressed genes, genes acquired from other organisms (horizontal transfer), and to choose codons when expressing a gene in another host.`,
+      },
+      {
+        heading: 'The measures',
+        body: `- **GC3**: GC content at the third codon position, the most free to vary. It follows the genome GC content closely; a gene with a very different GC3 may come from another organism.
+- **RSCU** (relative synonymous codon usage): how often a codon is used compared with its synonyms. 1 = used as expected if all synonyms were equal; 2 = twice as often; 0 = never used.
+- **CAI** (codon adaptation index, Sharp & Li 1987): from 0 to 1, how similar a gene's codons are to those of highly expressed genes. GBX uses the ribosomal proteins as the reference set when the genome has at least 10, otherwise all genes. High CAI suggests high expression.
+- **ENC** (effective number of codons, Wright 1990): from 20 (one codon per amino acid, extreme bias) to 61 (all codons used equally). Short genes give unreliable values.`,
+      },
+      {
+        heading: 'Reading the results',
+        body: `- **Atypical** genes have GC3 more than 2 standard deviations from the mean, or CAI more than 2 SD below it. Together with an unusual GC content, a mobile element nearby or a tRNA at one end, this points to horizontal gene transfer (genomic islands, prophages). Very lowly expressed genes can also look atypical.
+- **Wright plot** (ENC vs GC3): the curve is the ENC expected from GC content alone. Genes far below the curve have a codon bias beyond mutation pressure, typical of highly expressed genes.
+- **CAI vs GC3**: ribosomal proteins (orange) sit at the top; outliers (red) are the atypical genes.`,
+      },
+    ],
+  },
+  {
+    id: 'orfs',
+    group: 'Genome',
+    title: 'Open reading frames (ORFs) missing from the annotation',
+    summary: 'Long stretches from a start codon to a stop codon that the annotation does not include: candidates for missed genes.',
+    sections: [
+      {
+        heading: 'How GBX finds them',
+        body: `On both strands and in all six frames, GBX looks for stretches that begin with ATG, GTG or TTG and end at the first stop codon, at least the chosen number of codons long (100 by default). ORFs ending at the stop codon of an annotated CDS are left out (they are the gene itself, possibly with another start). Each remaining ORF is described by its relation to annotated genes, its Shine–Dalgarno site, its GC3 and, with stranded RNA-seq, the coverage on its strand.`,
+      },
+      {
+        heading: 'How to judge a candidate',
+        body: `- **Coding score**: GBX compares the ORF's codons with the codon usage of this genome's annotated genes and with what base composition alone would give (the average log-likelihood ratio per codon). It is shown as a percentile of the annotated genes: around 50% the ORF "speaks" like a typical gene of this genome, below 5% it does not. The summary gives the score's accuracy on your genome (AUC: how often an annotated gene scores higher than an ORF hidden in another frame of a gene); on a real 175 kb bacterial contig annotated with Prokka it was 0.91. Highly expressed and horizontally acquired genes can score low because their codon usage differs.
+- **Length**: in random sequence, ORFs longer than about 100 codons are uncommon (rarer still in AT-rich genomes, where stop codons are frequent; more frequent in GC-rich ones).
+- **RBS**: a Shine–Dalgarno site 5–9 bases before the start supports translation.
+- **GC3** close to the genome's genes suggests a real coding sequence.
+- **RNA-seq coverage** on the ORF strand shows that the region is transcribed.
+- **Relation**: ORFs inside a gene on the same strand in another frame are usually "shadow" ORFs created by the real gene; antisense ORFs are often shadows too. Intergenic ORFs with an RBS and coverage are the best candidates.
+- Confirm by comparing the protein with databases (BLASTP at NCBI): click the row, copy the region's translation from the side panel.`,
+      },
+    ],
+  },
+  {
     id: 'primers',
     group: 'Tools',
     title: 'Designing qPCR primers',
@@ -731,6 +797,30 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
     ],
   },
   {
+    id: 'editing',
+    group: 'Tools',
+    title: 'Editing the annotation',
+    summary: 'Add new features (for example a small RNA or a promoter you found), correct existing ones, and save everything as a GenBank file.',
+    sections: [
+      {
+        heading: 'Adding a feature',
+        body: `Select the region (Shift+drag in the view, or click a row in the Unannotated transcripts, ORF or Operons & regulation tables), then **Add feature here** in the side panel. Choose the type (CDS, ncRNA, regulatory, misc_feature…), the strand, and add qualifiers. Promoters, terminators and ribosome binding sites are written as **regulatory** features with a /regulatory_class (promoter, terminator, ribosome_binding_site), as the INSDC rules require; GBX fills this in when you start from the Operons & regulation tables. Useful qualifiers: **locus_tag** (a unique name), **product** or **note**, and **inference** to say how you found it (for example "RNA-seq coverage, GBX").`,
+      },
+      {
+        heading: 'Changing or deleting',
+        body: `Select a gene and press **Edit** in the side panel: you can change its type, coordinates, strand and qualifiers, or delete it. Coordinates are 1-based and inclusive, as in GenBank. Saving new coordinates for a joined (multi-part) feature replaces it with a simple location. A CDS whose length is not a multiple of 3 is allowed but flagged.`,
+      },
+      {
+        heading: 'Saving',
+        body: `Changes are kept in memory and shown at once in every panel; RNA-seq counts are recomputed in the background. The status bar shows how many changes are not saved yet. **Save annotation (GenBank)** (Analysis menu, or the status bar) writes all records, with sequences and every feature and qualifier, to a new GenBank file; the original file is never overwritten. GBX's writer was checked by writing and reading back real GenBank files, including joined locations, with identical features.`,
+      },
+      {
+        heading: 'Good practice',
+        body: `Keep the original file, give new features unique locus tags (for example your strain prefix plus a number), and record the evidence in /inference or /note so that colleagues know which features were predicted and which were confirmed.`,
+      },
+    ],
+  },
+  {
     id: 'projects',
     group: 'Tools',
     title: 'Projects',
@@ -749,11 +839,13 @@ export const GLOSSARY: [string, string][] = [
   ['BAM / BAI', 'Binary file of aligned reads, and its index for fast access.'],
   ['Base mean', 'Average normalised count of a gene across samples.'],
   ['CDS', 'Coding sequence: the part of a gene translated into protein.'],
+  ['CAI', 'Codon adaptation index: similarity of a gene\u2019s codons to those of highly expressed genes (0–1).'],
   ['Codon', 'Three bases that encode one amino acid or a stop.'],
   ['Contig', 'A continuous assembled sequence.'],
   ['Coverage / depth', 'Number of reads covering a base.'],
   ['CPM', 'Counts per million counted reads.'],
   ['Dispersion', 'How much a gene’s expression varies between replicates beyond chance sampling.'],
+  ['ENC', 'Effective number of codons: 20 = strong codon bias, 61 = none.'],
   ['FDR', 'False discovery rate: expected share of false positives among called genes.'],
   ['Fragment', 'The piece of RNA/DNA sequenced; in paired-end data both reads come from one fragment.'],
   ['Frameshift', 'A shift of the reading frame inside a gene.'],
@@ -765,6 +857,7 @@ export const GLOSSARY: [string, string][] = [
   ['ORF', 'Open reading frame: a stretch without stop codons in one frame.'],
   ['padj', 'P-value adjusted for testing many genes.'],
   ['Operon', 'Neighbouring genes transcribed together into one mRNA.'],
+  ['RSCU', 'Relative synonymous codon usage: 1 = a codon used as often as its synonyms.'],
   ['Paired-end', 'Sequencing both ends of each fragment.'],
   ['Promoter', 'DNA region where RNA polymerase binds to start transcription (−35 and −10 boxes in bacteria).'],
   ['RBS', 'Ribosome binding site (Shine–Dalgarno sequence) before the start codon.'],

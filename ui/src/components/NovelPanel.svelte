@@ -66,7 +66,7 @@
     const pad = Math.max(300, (r.end - r.start) * 2);
     if (app.record !== r.record) showRecord(r.record, Math.max(0, r.start - pad), r.end + pad);
     else setView(r.start - pad, r.end + pad);
-    selectRegion(r.start, r.end);
+    selectRegion(r.start, r.end, { kind: r.class === 'intergenic' || r.class === 'antisense' ? 'ncRNA' : 'misc_feature', strand: r.strand || 1 });
     app.lensCenter = Math.floor((r.start + r.end) / 2);
     recordPlace();
   }

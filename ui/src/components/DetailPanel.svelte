@@ -7,6 +7,15 @@
   import { kindStyle } from '../lib/colors';
   import { num, strandSymbol, wrap } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
+  import FeatureEditor from './FeatureEditor.svelte';
+  let editing = $state(false);
+  let editingId = -1;
+  $effect(() => {
+    if (d && d.feature.id !== editingId) {
+      editing = false;
+      editingId = d.feature.id;
+    }
+  });
 
   const d = $derived(app.detail);
   const quals = $derived((d?.qualifiers ?? []).filter(([k]) => k !== 'translation'));
@@ -76,6 +85,7 @@
 
     <div class="actions">
       <button onclick={() => focusFeature(f)}>Centre</button>
+      <button onclick={() => (editing = !editing)} class:on={editing} title="Change type, position or qualifiers, or delete this feature">Edit</button>
       {#if d.nucleotides}
         <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.nucleotides)}\n`, 'DNA sequence (FASTA)')}>Copy DNA</button>
       {/if}
@@ -83,6 +93,10 @@
         <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.protein)}\n`, 'Protein sequence (FASTA)')}>Copy protein</button>
       {/if}
     </div>
+
+    {#if editing}
+      <FeatureEditor mode="edit" featureId={f.id} record={f.record} start={f.start} end={f.end} strand={f.strand || 1} kind={f.kind} qualifiers={d.qualifiers} onclose={() => (editing = false)} />
+    {/if}
 
     <ExpressionChart featureId={f.id} />
 

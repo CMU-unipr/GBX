@@ -1,6 +1,16 @@
 <script lang="ts">
   import HelpButton from './HelpButton.svelte';
   import PrimerPanel from './PrimerPanel.svelte';
+  import FeatureEditor from './FeatureEditor.svelte';
+  let adding = $state(false);
+  let addKey = '';
+  $effect(() => {
+    const k = app.region ? `${app.region.record}:${app.region.start}:${app.region.end}` : '';
+    if (k !== addKey) {
+      adding = false;
+      addKey = k;
+    }
+  });
   import { app, notify, setView, recordPlace } from '../lib/store.svelte';
   import { call, copyText } from '../lib/api';
   import { codeById, codonAA, complement } from '../lib/seq';
@@ -89,10 +99,14 @@
   {:else}
     <div class="actions">
       <button onclick={() => { setView(r.start, r.end); recordPlace(); }}>Zoom to the region</button>
+      <button onclick={() => (adding = !adding)} title="Annotate this region as a new feature (gene, ncRNA, promoter…)">Add feature here</button>
       <button onclick={() => copy(`>${header}\n${wrap(seq)}\n`, 'Sequence (FASTA)')} disabled={!seq}>Copy sequence</button>
       <button onclick={() => copy(`>${header} reverse complement\n${wrap(revcomp(seq))}\n`, 'Reverse complement')} disabled={!seq}>Copy reverse complement</button>
     </div>
 
+    {#if adding}
+      <FeatureEditor mode="add" record={r.record} start={r.start} end={r.end} kind={r.kind ?? 'misc_feature'} strand={r.strand ?? 1} regClass={r.regClass ?? ''} onclose={() => (adding = false)} />
+    {/if}
     <section>
       <h3>Translation <HelpButton id="reading-frames" /></h3>
       <div class="frames" role="group" aria-label="Reading frame">

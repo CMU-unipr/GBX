@@ -35,11 +35,11 @@
     app.lensCenter = Math.floor((start + end) / 2);
     recordPlace();
   }
-  function goRegion(record: number, start: number, end: number) {
+  function goRegion(record: number, start: number, end: number, hint?: { kind?: string; strand?: number; regClass?: string }) {
     const pad = Math.max(150, (end - start) * 3);
     if (app.record !== record) showRecord(record, Math.max(0, start - pad), end + pad);
     else setView(start - pad, end + pad);
-    selectRegion(start, end);
+    selectRegion(start, end, hint);
     app.lensCenter = Math.floor((start + end) / 2);
     recordPlace();
   }
@@ -66,7 +66,7 @@
       const lo = Math.min(p.box35, p.box10), hi = Math.max(p.box35, p.box10) + 6;
       L.push(`${rec(p.record)}\tGBX\tpromoter\t${lo + 1}\t${hi}\t${p.score}\t${st(p.strand)}\t.\tID=gbx_promoter_${i + 1};box35=${p.seq35};box10=${p.seq10};spacer=${p.spacer};gene=${G[p.gene].label}`);
     });
-    d.rbs.filter((r) => r.strength !== 'none').forEach((r, i) => L.push(`${rec(G[r.gene].record)}\tGBX\tRBS\t${r.start + 1}\t${r.end}\t${r.score}\t${st(G[r.gene].strand)}\t.\tID=gbx_rbs_${i + 1};site=${r.site};spacing=${r.spacing};gene=${G[r.gene].label}`));
+    d.rbs.filter((r) => r.strength !== 'none').forEach((r, i) => L.push(`${rec(G[r.gene].record)}\tGBX\tShine_Dalgarno_sequence\t${r.start + 1}\t${r.end}\t${r.score}\t${st(G[r.gene].strand)}\t.\tID=gbx_rbs_${i + 1};site=${r.site};spacing=${r.spacing};gene=${G[r.gene].label}`));
     d.terminators.forEach((t, i) => L.push(`${rec(t.record)}\tGBX\tterminator\t${t.start + 1}\t${t.end}\t${t.dg.toFixed(1)}\t${st(t.strand)}\t.\tID=gbx_terminator_${i + 1};dG=${t.dg.toFixed(1)};gene=${G[t.gene].label}`));
     if (await saveText(`${base()}_predicted_elements.gff3`, L.join('\n') + '\n', 'gff3', 'GFF3')) notify(`Exported ${L.length - 1} predicted elements`);
   }
@@ -152,7 +152,7 @@
           <thead><tr><th class="l">Gene</th><th class="l">−35</th><th>Spacer</th><th class="l">−10</th><th>Score</th><th title="Bases from the end of the −10 box to the start codon">To start</th><th class="l">Location</th></tr></thead>
           <tbody>
             {#each promoters as p, i (i)}
-              <tr onclick={() => goRegion(p.record, Math.min(p.box35, p.box10), Math.max(p.box35, p.box10) + 6)}>
+              <tr onclick={() => goRegion(p.record, Math.min(p.box35, p.box10), Math.max(p.box35, p.box10) + 6, { kind: 'regulatory', strand: p.strand, regClass: 'promoter' })}>
                 <td class="l"><b>{G[p.gene].label}</b></td>
                 <td class="l mono">{p.seq35}</td>
                 <td>{p.spacer}</td>
@@ -173,7 +173,7 @@
           <tbody>
             {#each rbs as r, i (i)}
               {@const gn = G[r.gene]}
-              <tr onclick={() => (r.strength !== 'none' ? goRegion(gn.record, Math.min(r.start, gn.strand > 0 ? gn.start + 3 : gn.end - 3), Math.max(r.end, gn.strand > 0 ? gn.start + 3 : gn.end)) : go(gn.record, gn.start, gn.end, gn))}>
+              <tr onclick={() => (r.strength !== 'none' ? goRegion(gn.record, r.start, r.end, { kind: 'regulatory', strand: gn.strand, regClass: 'ribosome_binding_site' }) : go(gn.record, gn.start, gn.end, gn))}>
                 <td class="l"><b>{gn.label}</b></td>
                 <td class="l mono">{r.site || '—'}</td>
                 <td>{r.score}/6</td>
@@ -192,7 +192,7 @@
           <thead><tr><th class="l">After gene</th><th title="Estimated hairpin free energy, kcal/mol">ΔG</th><th>Stem</th><th>Loop</th><th>U-tract</th><th title="From the gene end">Distance</th><th class="l">Structure (stem uppercase)</th></tr></thead>
           <tbody>
             {#each terms as t, i (i)}
-              <tr onclick={() => goRegion(t.record, t.start, t.end)}>
+              <tr onclick={() => goRegion(t.record, t.start, t.end, { kind: 'regulatory', strand: t.strand, regClass: 'terminator' })}>
                 <td class="l"><b>{G[t.gene].label}</b></td>
                 <td>{dec(t.dg, 1)}</td>
                 <td>{t.stem}</td>

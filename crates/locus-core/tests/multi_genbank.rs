@@ -161,3 +161,47 @@ fn qpcr_primers_for_a_gene() {
         assert_eq!(p["amplicons"], 1, "synthetic random genome: amplicon must be unique");
     }
 }
+
+#[test]
+fn edit_and_genbank_round_trip() {
+    use locus_core::State;
+    use serde_json::json;
+    let st = State::new();
+    let p = format!("{}/../../testdata/small_multi.gbk", env!("CARGO_MANIFEST_DIR"));
+    let info = st.dispatch("open_path", json!({ "path": p })).unwrap();
+    let gid = info["id"].as_u64().unwrap();
+    let n0 = info["featureCount"].as_u64().unwrap();
+    // add a feature, then change it, then write GenBank and read it back
+    let r = st
+        .dispatch("add_feature", json!({ "genomeId": gid, "record": 0, "kind": "ncRNA", "start": 1000, "end": 1150, "strand": -1,
+            "qualifiers": [["locus_tag", "NEW_0001"], ["product", "small RNA \"test\""], ["note", "added in GBX"]] }))
+        .unwrap();
+    let fid = r["featureId"].as_u64().unwrap();
+    assert_eq!(r["genome"]["featureCount"].as_u64().unwrap(), n0 + 1);
+    st.dispatch("update_feature", json!({ "genomeId": gid, "featureId": fid, "qualifiers": [["locus_tag", "NEW_0001"], ["product", "sRNA X"]] })).unwrap();
+    let text = st.dispatch("export_genbank", json!({ "genomeId": gid })).unwrap();
+    let text = text.as_str().unwrap();
+    assert!(text.contains("complement(1001..1150)"), "location written");
+    assert!(text.contains("/product=\"sRNA X\""));
+    let dir = std::env::temp_dir().join(format!("gbx_rt_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("edited.gbk");
+    std::fs::write(&out, text).unwrap();
+    let back = st.dispatch("open_path", json!({ "path": out.to_str().unwrap() })).unwrap();
+    assert_eq!(back["featureCount"].as_u64().unwrap(), n0 + 1);
+    assert_eq!(back["records"].as_array().unwrap().len(), info["records"].as_array().unwrap().len());
+    for (a, b) in back["records"].as_array().unwrap().iter().zip(info["records"].as_array().unwrap()) {
+        assert_eq!(a["length"], b["length"]);
+        assert_eq!(a["name"], b["name"]);
+    }
+    let hits = st.dispatch("search", json!({ "genomeId": back["id"], "query": "NEW_0001", "limit": 5 })).unwrap();
+    assert_eq!(hits[0]["feature"]["start"].as_u64().unwrap(), 1000);
+    // sequences identical
+    let s1 = st.dispatch("get_sequence", json!({ "genomeId": gid, "record": 1, "start": 0, "end": 5000 })).unwrap();
+    let s2 = st.dispatch("get_sequence", json!({ "genomeId": back["id"], "record": 1, "start": 0, "end": 5000 })).unwrap();
+    assert_eq!(s1["seq"], s2["seq"]);
+    // delete
+    let d = st.dispatch("delete_feature", json!({ "genomeId": gid, "featureId": fid })).unwrap();
+    assert_eq!(d["genome"]["featureCount"].as_u64().unwrap(), n0);
+    let _ = std::fs::remove_dir_all(dir);
+}
