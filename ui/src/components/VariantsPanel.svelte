@@ -4,16 +4,21 @@
   import { call, saveText } from '../lib/api';
   import { num, dec } from '../lib/format';
   import { tracks, chooseTracks, EFFECT_COLORS, type Variant } from '../lib/tracks.svelte';
+  import PanelEmpty from './PanelEmpty.svelte';
   import HelpButton from './HelpButton.svelte';
 
   const vcfs = $derived(tracks.list.filter((t) => t.kind === 'variants'));
   let trackId = $state<number | null>(null);
   let all = $state<Variant[]>([]);
   let total = $state(0);
-  let loadedKey = '';
+  let request = 0;
+  let loading = $state(false);
+  let error = $state('');
+  let revision = $state(0);
   let effFilter = $state('');
   let text = $state('');
   let minFreq = $state(0);
+  let includeUnknown = $state(false);
   let onlyPass = $state(false);
 
   $effect(() => {
@@ -23,13 +28,23 @@
   $effect(() => {
     const id = trackId;
     void app.version;
-    const key = `${id}:${app.version}`;
-    if (id === null || key === loadedKey) return;
-    loadedKey = key;
-    call<{ items: Variant[]; total: number }>('list_variants', { trackId: id }).then((r) => {
-      all = r.items;
-      total = r.total;
+    void revision;
+    const pending = ++request;
+    all = [];
+    total = 0;
+    error = '';
+    loading = id !== null;
+    if (id === null) return;
+    call<{ items: Variant[]; total: number }>('list_variants', { trackId: id }).then((result) => {
+      if (request !== pending) return;
+      all = result.items;
+      total = result.total;
+    }).catch((failure) => {
+      if (request === pending) error = failure instanceof Error ? failure.message : String(failure);
+    }).finally(() => {
+      if (request === pending) loading = false;
     });
+    return () => { request++; };
   });
 
   const ORDER = ['nonsense', 'frameshift', 'start lost', 'stop lost', 'start changed', 'missense', 'in-frame deletion', 'in-frame insertion', 'synonymous', 'upstream', 'non-coding gene', 'intergenic'];
@@ -43,8 +58,8 @@
     return all.filter(
       (v) =>
         (!effFilter || (effFilter === 'protein' ? ['nonsense', 'frameshift', 'start lost', 'stop lost', 'start changed', 'missense', 'in-frame deletion', 'in-frame insertion'].includes(v.effect) : v.effect === effFilter)) &&
-        (!onlyPass || v.filter === 'PASS' || v.filter === '.') &&
-        (v.freq === null || v.freq >= minFreq / 100) &&
+        (!onlyPass || v.filter === 'PASS') &&
+        ((minFreq || 0) <= 0 || (v.freq === null ? includeUnknown : v.freq >= minFreq / 100)) &&
         (!q || (v.gene ?? '').toLowerCase().includes(q) || v.change.toLowerCase().includes(q) || String(v.pos + 1).includes(q)),
     );
   });
@@ -73,11 +88,15 @@
 
 <section class="vp" aria-label="Variants">
   {#if !vcfs.length}
-    <p class="none">
-      Load a VCF file (from a variant caller such as Snippy, breseq, bcftools or GATK, made against this genome) to see each mutation in the view and its effect on the genes: synonymous, missense, nonsense, frameshift or upstream of a gene.
-      <button class="primary" onclick={chooseTracks}>Load a VCF file</button>
-      <HelpButton id="variants" label="What is a VCF?" />
-    </p>
+    <div class="empty-variants">
+      <PanelEmpty panel="variants" title="Load variants from VCF"
+        description="Load a VCF file from a variant caller (Snippy, breseq, bcftools, GATK) made against this genome. GBX shows each mutation in the view and computes its effect on the gene: silent, amino-acid change (e.g. p.Glu70Lys), premature stop, frameshift, or upstream of a gene where the promoter and RBS are. Then filter, click to inspect, and export the table.">
+        {#snippet actions()}
+          <button class="primary" onclick={chooseTracks}>Load a VCF file</button>
+          <HelpButton id="variants" label="What is a VCF?" />
+        {/snippet}
+      </PanelEmpty>
+    </div>
   {:else}
     <div class="toolbar">
       {#if vcfs.length > 1}
@@ -90,14 +109,19 @@
       </select>
       <input type="search" placeholder="Gene, change or position" bind:value={text} aria-label="Filter variants" />
       <label title="Hide variants found in less than this share of the reads">Min frequency <input type="number" min="0" max="100" step="5" bind:value={minFreq} />%</label>
+      {#if minFreq > 0}<label class="check"><input type="checkbox" bind:checked={includeUnknown} /> Include unknown frequency</label>{/if}
       <label class="check"><input type="checkbox" bind:checked={onlyPass} /> Only PASS</label>
       <span class="sp"></span>
       <button onclick={chooseTracks}>Load another file</button>
       <button onclick={exportCsv} disabled={!shown.length}>Export CSV</button>
       <HelpButton id="variants" label="How to read this" />
     </div>
+    {#if loading}<p class="summary" role="status">Reading variant annotations…</p>
+    {:else if error}<p class="summary" role="status">{error} <button onclick={() => revision++}>Retry</button></p>
+    {:else}
     <p class="summary">
       <strong>{num(total)}</strong> variants{impactful ? `; ${impactful} probably disrupt a protein (nonsense, frameshift, start or stop lost)` : ''}{counts.missense ? `; ${counts.missense} change one amino acid` : ''}{counts.synonymous ? `; ${counts.synonymous} are silent` : ''}{counts.upstream ? `; ${counts.upstream} lie just upstream of a gene (possible promoter or RBS changes)` : ''}.
+      {#if total > all.length}The engine returned {num(all.length)} rows. Filters and export apply to that subset.{/if}
       Effects are computed from the annotation with the genome's genetic code; click a row to see the variant and the gene.
     </p>
     <div class="scroll">
@@ -123,6 +147,7 @@
       </table>
       {#if shown.length > 3000}<p class="hint">First 3,000 of {num(shown.length)} shown: use the filters or export the table.</p>{/if}
     </div>
+    {/if}
   {/if}
 </section>
 
@@ -217,17 +242,7 @@
     font-weight: 600;
     border: 1px solid;
   }
-  .none {
-    padding: 18px;
-    color: var(--ink-muted);
-    font-size: 13px;
-    line-height: 1.6;
-    max-width: 90ch;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    align-items: center;
-  }
+  .empty-variants { overflow: auto; padding: 9px; }
   .hint {
     font-size: 11.5px;
     color: var(--ink-muted);

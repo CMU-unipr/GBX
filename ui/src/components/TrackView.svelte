@@ -9,7 +9,8 @@
   import { rna, conditionColor, libraryOf, type Sample } from '../lib/samples.svelte';
   import { CoverageData, READS_MAX_SPAN, type ReadView } from '../lib/covdata';
   import { canvasPng } from '../lib/figure';
-  import { pred } from '../lib/predict.svelte';
+  import { currentPredictions } from '../lib/predict.svelte';
+  import type { Predictions } from '../lib/predict.svelte';
   import { tracks, loadTrackRegions, EFFECT_COLORS, type TrackInfo } from '../lib/tracks.svelte';
 
   // ---- layout (CSS pixels) ----
@@ -591,10 +592,11 @@
       const cy = revY + p.lane * laneH + laneH / 2;
       drawFeature(ctx, P, p, cy, glyphH, rec.length);
     }
-    if (pred.data && app.settings.showPredictions && bpPerPx() < 400) {
+    const predictions = currentPredictions();
+    if (predictions && app.settings.showPredictions && bpPerPx() < 400) {
       const yPlus = fwdY + (fwd.lanes - 1) * laneH + laneH / 2;
       const yMinus = revY + laneH / 2;
-      drawPredictions(ctx, P, yPlus, yMinus, glyphH);
+      drawPredictions(ctx, P, yPlus, yMinus, glyphH, predictions);
     }
     if (covTracks.length) drawCoverage(ctx, P, ppb);
     if (userRows.length) drawUserTracks(ctx, P);
@@ -1262,8 +1264,7 @@
   }
 
   /** Predicted elements next to the gene rows: operon brackets, promoters, RBS, terminators. */
-  function drawPredictions(ctx: CanvasRenderingContext2D, P: Pal, yPlus: number, yMinus: number, glyphH: number) {
-    const d = pred.data!;
+  function drawPredictions(ctx: CanvasRenderingContext2D, P: Pal, yPlus: number, yMinus: number, glyphH: number, d: Predictions) {
     const a = app.start, b = app.end;
     const yOf = (strand: number) => (strand > 0 ? yPlus : yMinus);
     const toward = (strand: number) => (strand > 0 ? 1 : -1); // direction from the gene row toward the DNA
@@ -1600,7 +1601,7 @@
     const rec = currentRecord();
     const { start, end, record, version } = app;
     const s = app.settings;
-    void s.theme; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
+    void s.theme; void s.appearance; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
     void app.selected; void app.region; void app.primerMarks; void tick; void width;
     if (!g || !rec) return;
     if (g.id !== lastGenome) {
@@ -1610,7 +1611,7 @@
     }
     data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc || s.showGcSkew);
     const ids = rna.samples.filter((x) => x.status === 'done').map((x) => x.id);
-    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void pred.data; void tracks.version; void tracks.hidden.length; void app.settings.showPredictions; void rna.groupTracks; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
+    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void currentPredictions(); void tracks.version; void tracks.hidden.length; void app.settings.showPredictions; void rna.groupTracks; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
     cov.ensure(ids, rna.version, record, start, end, width, rna.expanded);
     schedule();
   });

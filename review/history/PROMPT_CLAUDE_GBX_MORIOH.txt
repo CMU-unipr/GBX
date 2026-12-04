@@ -1,0 +1,71 @@
+GBX 0.8.0 — MORIOH EDITION
+PROMPT PER CLAUDE / IDE
+
+Ti allego GBX_0.8.0_Morioh_Edition_per_Claude.zip, sorgenti completi di
+Genome Browser X. Decomprimilo e usa GBX/ come root di lavoro. Leggi
+review/MORIOH_HANDOFF.md per capire cosa è cambiato e perché.
+La base è GBX_0.8.0_Stand_Edition_per_Claude.zip. Per integrare le
+modifiche su un ramo esistente, leggi review/CHANGESET_MORIOH.tsv
+e review/morioh-source.patch. Il diff testuale è stato verificato
+con patch --dry-run -p1 sulla baseline. La nuova immagine WebP va
+copiata dal sorgente completo. Se il ramo diverge, integra
+selettivamente e preserva le modifiche intervenute sul ramo.
+
+OBIETTIVO
+Rendere verificata e pronta all'uso questa revisione, preservando
+compatibilità dei progetti .gbx, il flusso di lavoro genomico e la
+modalità Manga selezionabile. Mantieni i controlli scientifici con
+nomi chiari, e lascia le gag in illustrazioni, didascalie e messaggi
+facoltativi. Manga, illustrazioni, battute e lingua delle battute
+sono preferenze indipendenti; controlla i toggle e Classic.
+
+1. ESEGUI DALLA ROOT GBX/
+   node review/test-morioh-workflows.mjs
+   node review/test-workspace.mjs
+   node review/test-notebook-session.mjs
+   node review/test-ui-state.mjs
+   node review/test-locus-compare.mjs
+   node review/test-regulatory-evidence.mjs
+   python3 review/verify-demo-bam.py
+
+   npm ci
+   npm ci --prefix ui
+   npm --prefix ui run check
+   npm --prefix ui run build
+   cargo test --locked -p locus-core -p locus-dev
+   npm run dev
+
+2. TESTA LA GUI A 960×600 E 1440×900
+   a) Apri demo → Case Board. Verifica contatori, campioni, collegamenti
+      ad analisi e salvataggio. Apri un bookmark o una nota follow-up e
+      controlla contig e coordinate. Classic mostra Overview.
+   b) Apri Samples → Sample sheet. Esporta JSON, cambia display name
+      e gruppo, ricaricalo, controlla il preview, annulla e poi applica.
+      Prova un nome BAM duplicato o mancante: nessuna modifica deve
+      essere applicata. Controlla che il contrasto DE rifletta i nuovi
+      gruppi e che il semplice rename aggiorni le etichette.
+   c) In Notebook, filtra la finestra visibile ed esporta JSON. Importa
+      nello stesso assembly due volte; controlla duplicati e conflitti.
+      Prova nomi/accession/lunghezze diversi e un file con una riga
+      invalida. Verifica che il testo multilinea sopravviva nel JSON.
+   d) Ctrl/⌘+K: prova qualità, taccuino, confronta loci, copy e compare.
+      Premi frecce, Invio, Esc, Tab; controlla focus e azioni recenti.
+      Verifica Copy locus coordinates su una selezione e su un range.
+   e) Cambia feature rapidamente, naviga coordinate, cambia assembly
+      con una richiesta pendente. Il vecchio dettaglio non deve
+      ricomparire e il pannello deve mostrare il caricamento.
+   f) Prova Manga chiaro/scuro, artwork disattivato, Stand banter
+      disattivato, dialoghi in italiano e inglese. A 960×600 controlla
+      che testo, filtri e pulsanti rimangano raggiungibili.
+   g) Riapri progetti .gbx vecchi e nuovi. Conferma tracce, note,
+      evidenze, campioni, ordine e preferenze locali.
+   h) Ripeti i controlli BAM/reference audit, Compare loci e notebook
+      documentati negli handoff precedenti.
+
+3. CONSEGNA
+   Riporta versione, OS, comandi eseguiti ed esiti. Includi screenshot
+   delle dimensioni testate se hai accesso alla GUI e registra gli
+   eventuali problemi prima di creare installer. Qui sono passate
+   le prove logiche e statiche. Il typecheck/build desktop è ancora
+   aperto: npm restituisce HTTP 403, Cargo e Chromium eseguibile
+   sono assenti nell'ambiente di preparazione.

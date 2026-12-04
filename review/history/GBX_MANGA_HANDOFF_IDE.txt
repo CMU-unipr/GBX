@@ -1,0 +1,96 @@
+GBX 0.8.0 — WORKSPACE MANGA / HANDOFF PER L'IDE
+4 dicembre 2026
+
+Apri GBX/ come root nell'IDE. Questo archivio include la revisione
+regolatoria precedente e i suoi test. La versione applicativa resta
+0.8.0; il nome dello ZIP distingue questo pacchetto di revisione.
+
+ASPETTO GRAFICO
+- Settings → Appearance propone Manga e Classic. Manga è l'aspetto
+  iniziale. Il colore di sistema, chiaro o scuro, resta un controllo
+  separato. Il cambio di tema del sistema viene recepito in sessione.
+- Nuova illustrazione fan art nella schermata iniziale con Rohan Kishibe
+  e Heaven’s Door, i personaggi di JoJo’s Bizarre Adventure richiesti.
+  L'immagine è un asset locale in ui/src/assets/gbx-manga-cover.png.
+  Classic nasconde l'illustrazione. Le tavole dati conservano le
+  etichette funzionali. I colori per segnali, categorie e condizioni
+  conservano il significato in entrambi gli aspetti.
+- Heaven’s Door compare nel messaggio di conferma di un nuovo bookmark
+  in Manga. L'azione resta etichettata Bookmarks / Pin selection / Pin view.
+
+FUNZIONI E USABILITÀ
+- Bookmarks nella toolbar. Memorizza la regione selezionata oppure la
+  finestra corrente, con nome facoltativo. Un clic riporta a contig
+  e coordinate. I segnalibri si salvano dentro il progetto .gbx.
+  Sono opzionali nello schema esistente, quindi i progetti precedenti
+  si aprono con una lista vuota. Il ripristino richiede un nome di contig
+  non ambiguo e la lunghezza attesa.
+- Tracks offre quattro preset, Browse, Sequence, RNA-seq e Regulation.
+  RNA-seq raggruppa le tracce per condizione; Regulation visualizza
+  i marcatori già calcolati dal pannello di regolazione. Undo preset
+  ripristina i toggle prima dell'ultimo preset in quella sessione.
+  I preset non cambiano la selezione di campioni visibili, la libreria,
+  il modello statistico, gli input o i risultati delle analisi.
+- Il separatore delle analisi può essere trascinato con mouse o touch.
+  Da tastiera, dopo avergli dato il focus, usare ↑, ↓, Home o End.
+  L'altezza viene limitata quando si rimpicciolisce la finestra.
+- Path principali: ui/src/App.svelte, ui/src/app.css,
+  ui/src/components/BookmarksMenu.svelte, Settings.svelte,
+  TracksMenu.svelte, ui/src/lib/bookmarks.ts, track-presets.ts,
+  store.svelte.ts, project.ts, review/test-workspace.mjs.
+
+VERIFICA DEL PACCHETTO
+Passano la logica di salvataggio e ripristino dei bookmark su progetto
+corrente e legacy, i preset, il rapporto di contrasto >= 4,5:1 per le
+quattro coppie testo/sfondo selezionate in entrambe le palette Manga e
+la logica del ridimensionamento a puntatore e tastiera. Passano i test
+regolatori, DE e demo, e la verifica indipendente dei BAM e indici.
+Sono stati controllati gli script TS estratti dai componenti e la
+struttura dei blocchi template. Non è stato eseguito il rendering
+dell'applicazione compilata. npm ci ha restituito HTTP 403 e Cargo
+non era disponibile. Il test di contrasto non è un audit generale
+di accessibilità.
+
+COMANDI DALLA ROOT GBX/
+  node review/test-workspace.mjs
+  node review/test-regulatory-evidence.mjs
+  node review/test-ui-state.mjs
+  python3 review/verify-demo-bam.py
+
+  npm ci
+  npm ci --prefix ui
+  npm --prefix ui run check
+  npm --prefix ui run build
+  cargo test --locked -p locus-core -p locus-dev
+  npm run dev
+
+TEST MANUALE PRIORITARIO
+1. Avvia la modalità Manga. Verifica asset, contrasto, layout e guida in
+   luce e buio. Passa a Classic e torna a Manga.
+2. Usa la demo e prova 960×600 e 1440×900. In una finestra stretta
+   controlla navigazione, bookmark, gruppi nella toolbar, pannelli
+   analisi e controlli app.
+3. Salva due loci su contig diversi, di cui uno dalla selezione con
+   Shift+drag. Salva il .gbx, riaprilo e verifica il ritorno alle coordinate.
+   Prova anche un progetto precedente privo di bookmark.
+4. Applica tutti i preset con BAM ed evidenze caricati. Prova undo dopo
+   aver chiuso il menu. Trascina il separatore e ripeti con Tab e frecce.
+5. Esegui lo smoke test del pannello di regolazione indicato in
+   GBX_REGOLAZIONE_HANDOFF_IDE.txt.
+
+PROSSIME FUNZIONI DA VALUTARE
+- Confronto affiancato di due locus o due condizioni con scala e unità
+  esplicite, esportabile come pannello.
+- Checklist per controllare identità della reference BAM (nome,
+  lunghezza, digest quando presente) e riepilogo di provenienza per
+  analisi e export. Questo ha priorità scientifica.
+- Report di locus che incorpori bookmark, figure, note e fonti
+  delle evidenze, con stato candidato/osservato visibile.
+
+PROMPT PER PROSEGUIRE
+Integra questa revisione GBX conservando gli eventuali cambi successivi
+del ramo. Compila il frontend e Tauri ed esegui i test e lo smoke test
+sopra. Parti dalle regressioni verificabili. Riporta versione, OS e
+risoluzione. La prima estensione scientifica da affrontare è l'audit
+di identità della reference BAM. La prima nuova vista da prototipare è
+il confronto affiancato di loci o condizioni.

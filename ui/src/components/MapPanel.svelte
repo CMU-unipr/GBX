@@ -5,7 +5,7 @@
   import { call } from '../lib/api';
   import { kindStyle } from '../lib/colors';
   import { bp, num, dec } from '../lib/format';
-  import { rna } from '../lib/samples.svelte';
+  import { currentDe, rna } from '../lib/samples.svelte';
   import { exportPlot, slug } from '../lib/figure';
   import type { TableRow } from '../lib/types';
   import HelpButton from './HelpButton.svelte';
@@ -17,6 +17,7 @@
   let colorBy = $state<'type' | 'lfc'>('type');
   let svgEl = $state<SVGSVGElement>();
   let hover = $state<{ x: number; y: number; text: string } | null>(null);
+  const contrast = $derived(currentDe());
   const BINS = 720;
 
   const rec = $derived(app.genome?.records[app.record]);
@@ -57,7 +58,7 @@
   // fold change of each gene from the Differential expression tab
   const lfcOf = $derived.by(() => {
     const m = new Map<number, number>();
-    const d = rna.de;
+    const d = contrast;
     if (!d) return m;
     d.featureIds.forEach((id, i) => {
       const g = d.genes[i];
@@ -154,7 +155,7 @@
     <label>Colour genes by
       <select bind:value={colorBy}>
         <option value="type">feature type</option>
-        <option value="lfc" disabled={!rna.de}>fold change{rna.de ? ` (${rna.de.b} vs ${rna.de.a})` : ' (run the test first)'}</option>
+        <option value="lfc" disabled={!contrast}>fold change{contrast ? ` (${contrast.b} vs ${contrast.a})` : ' (run the test first)'}</option>
       </select>
     </label>
     <span class="sp"></span>
@@ -207,7 +208,7 @@
         <li>GC content: outward (purple) above the average, inward below it.</li>
         <li>GC skew (G−C)/(G+C): green outward = more G, pink inward = more C. On many bacterial chromosomes it changes sign at the origin and at the terminus of replication.</li>
       </ol>
-      {#if colorBy === 'lfc'}<p>Genes are coloured by log2 fold change of significant genes: red higher, blue lower in {rna.de?.b}; grey = not significant.</p>{/if}
+      {#if colorBy === 'lfc'}<p>Genes are coloured by log2 fold change of significant genes: red higher, blue lower in {contrast?.b}; grey = not significant.</p>{/if}
     </div>
   </div>
 </section>

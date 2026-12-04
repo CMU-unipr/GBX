@@ -8,6 +8,7 @@
   import { num, strandSymbol, wrap } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
   import FeatureEditor from './FeatureEditor.svelte';
+  let { onregulation, onnote }: { onregulation?: () => void; onnote?: () => void } = $props();
   let editing = $state(false);
   let editingId = -1;
   $effect(() => {
@@ -85,6 +86,8 @@
 
     <div class="actions">
       <button onclick={() => focusFeature(f)}>Centre</button>
+      {#if onregulation}<button onclick={onregulation}>Regulation</button>{/if}
+      {#if onnote}<button onclick={onnote}>Note at locus</button>{/if}
       <button onclick={() => (editing = !editing)} class:on={editing} title="Change type, position or qualifiers, or delete this feature">Edit</button>
       {#if d.nucleotides}
         <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.nucleotides)}\n`, 'DNA sequence (FASTA)')}>Copy DNA</button>
@@ -138,7 +141,10 @@
         {/if}
       </section>
     {/if}
+  {:else if app.selected !== null}
+    <p role="status">Loading feature details…</p>
   {:else if app.region}
+    {#if onnote}<div class="actions"><button onclick={onnote}>Note at selection</button></div>{/if}
     <RegionPanel />
   {/if}
 </aside>

@@ -14,6 +14,7 @@
   let seq = 0;
   /** query whose results are in `hits` */
   let hitsFor = '';
+  let hitsGenome: number | undefined;
 
   export function focus() {
     input?.focus();
@@ -24,34 +25,40 @@
 
   function onInput() {
     clearTimeout(timer);
+    seq++;
+    hitsFor = '';
+    hits = [];
+    active = -1;
+    open = false;
     const q = query.trim();
-    if (!q || !app.genome) {
-      hits = [];
-      open = false;
-      return;
-    }
+    if (!q || !app.genome) return;
     timer = setTimeout(() => runSearch(q), 90);
   }
 
   async function runSearch(q: string): Promise<boolean> {
+    const genomeId = app.genome?.id;
+    if (genomeId === undefined || !q) return false;
     const my = ++seq;
+    const current = () => my === seq && app.genome?.id === genomeId && query.trim() === q;
     try {
-      const r = await call<SearchHit[]>('search', { genomeId: app.genome!.id, query: q, limit: 40 });
-      if (my !== seq) return false;
+      const r = await call<SearchHit[]>('search', { genomeId, query: q, limit: 40 });
+      if (!current()) return false;
       // a gene drawn by its CDS would appear twice: keep the CDS
       hits = app.settings.mergeGenes ? r.filter((h) => !(h.feature?.kind === 'gene' && h.feature.hasChild)) : r;
       hitsFor = q;
+      hitsGenome = genomeId;
       active = hits.length ? 0 : -1;
       open = true;
       return true;
     } catch {
-      hits = [];
+      if (current()) hits = [];
       return false;
     }
   }
 
   function choose(h: SearchHit) {
     open = false;
+    if (hitsGenome !== app.genome?.id || hitsFor !== query.trim()) return;
     if (h.feature) focusFeature(h.feature);
     else showRecord(h.record);
     recordPlace();
@@ -70,7 +77,13 @@
       e.preventDefault();
       clearTimeout(timer);
       // Enter pressed before the results arrived: search now, then choose
-      if (!looksLikeCoords && app.genome && hitsFor !== query.trim()) await runSearch(query.trim());
+      const q = query.trim();
+      const genomeId = app.genome?.id;
+      if (!q || genomeId === undefined) return;
+      if (!looksLikeCoords && (hitsFor !== q || hitsGenome !== genomeId)) {
+        const found = await runSearch(q);
+        if (!found || query.trim() !== q || app.genome?.id !== genomeId) return;
+      }
       seq++;
       if (looksLikeCoords || active < 0 || !hits[active]) {
         open = false;
@@ -82,6 +95,8 @@
         choose(hits[active]);
       }
     } else if (e.key === 'Escape') {
+      clearTimeout(timer);
+      seq++;
       open = false;
       input.blur();
     }
@@ -95,7 +110,7 @@
     bind:value={query}
     oninput={onInput}
     onkeydown={onKey}
-    onfocus={() => hits.length && (open = true)}
+    onfocus={() => hits.length && hitsGenome === app.genome?.id && (open = true)}
     onblur={() => setTimeout(() => (open = false), 150)}
     type="search"
     placeholder={(app.genome?.records.length ?? 0) > 1 ? `Search all ${app.genome?.records.length} contigs: gene, locus_tag, product, or contig:1000-2000` : 'Search gene, locus_tag, product, or a position like 1000-2000'}
@@ -154,7 +169,7 @@
     position: relative;
     flex: 1;
     max-width: 620px;
-    min-width: 200px;
+    min-width: 170px;
   }
   .icon {
     position: absolute;

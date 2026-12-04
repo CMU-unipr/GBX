@@ -1,12 +1,22 @@
 // Application state (Svelte 5 runes) and navigation actions.
 
 import { call } from './api';
+import { bookmarkRecord, makeBookmark, type Bookmark } from './bookmarks';
+import type { LocusNote, NoteDraft } from './notebook';
+import type { TrackViewConfig } from './track-presets';
 import type { FeatureDetail, FeatureLite, GenomeInfo, GotoResult, RecordInfo } from './types';
 
+import type { StandLanguage } from './stand-copy';
+
+export type Appearance = 'classic' | 'manga';
 export type Theme = 'system' | 'light' | 'dark';
 
 export interface Settings {
   theme: Theme;
+  appearance: Appearance;
+  showArtwork: boolean;
+  standBanter: boolean;
+  standLanguage: StandLanguage;
   /** hide gene features already drawn by their CDS / RNA */
   mergeGenes: boolean;
   showGc: boolean;
@@ -27,6 +37,10 @@ export interface Settings {
 
 const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
+  appearance: 'classic',
+  showArtwork: true,
+  standBanter: true,
+  standLanguage: 'it',
   mergeGenes: true,
   showGc: true,
   showGcSkew: false,
@@ -66,6 +80,11 @@ export const app = $state({
   end: 1,
   selected: null as number | null,
   /** region selected with Shift+drag, 0-based half-open */
+  bookmarks: [] as Bookmark[],
+  notes: [] as LocusNote[],
+  noteDraft: null as NoteDraft | null,
+  notesDirty: false,
+  previousTrackView: null as TrackViewConfig | null,
   region: null as { record: number; start: number; end: number; kind?: string; strand?: number; regClass?: string } | null,
   detail: null as FeatureDetail | null,
   hoverPos: null as number | null,
@@ -110,6 +129,12 @@ const INITIAL_SPAN = 20_000;
 
 export function setGenome(g: GenomeInfo) {
   app.genome = g;
+  app.bookmarks = [];
+  app.notes = [];
+  app.noteDraft = null;
+  app.notesDirty = false;
+  app.edits = 0;
+  app.previousTrackView = null;
   app.selected = null;
   app.detail = null;
   app.region = null;
@@ -126,6 +151,22 @@ export function setGenome(g: GenomeInfo) {
   if (g.warnings.length) {
     notify(`${g.warnings.length} warnings while reading the file: see the bar at the bottom`, 'info', 6000);
   }
+}
+
+export function startLocusNote() {
+  const record = currentRecord();
+  if (!record || app.noteDraft) return;
+  const region = app.region?.record === app.record ? app.region : null;
+  const feature = app.detail?.feature.record === app.record ? app.detail.feature : null;
+  const locus = makeBookmark('Locus note', record, region?.start ?? feature?.start ?? app.start, region?.end ?? feature?.end ?? app.end);
+  if (!locus || bookmarkRecord(locus, app.genome?.records ?? []) < 0) {
+    notify('A locus note needs a valid interval on a uniquely named contig.', 'error');
+    return;
+  }
+  app.noteDraft = {
+    editing: null, locus, label: feature?.locusTag || feature?.name || `${record.name}:${locus.start + 1}–${locus.end}`,
+    body: '', tags: '', status: 'candidate',
+  };
 }
 
 export function showRecord(index: number, start?: number, end?: number) {
@@ -158,18 +199,23 @@ export function pan(deltaBp: number) {
   setView(app.start + deltaBp, app.end + deltaBp);
 }
 
+let detailRequest = 0;
+
 export async function selectFeature(id: number | null) {
+  const request = ++detailRequest;
+  const genomeId = app.genome?.id;
   app.selected = id;
+  app.detail = null;
   if (id !== null) app.region = null;
-  if (id === null || !app.genome) {
-    app.detail = null;
-    return;
-  }
+  if (id === null || genomeId === undefined) return;
+  app.detailOpen = true;
+  const isCurrent = () => detailRequest === request && app.genome?.id === genomeId && app.selected === id;
   try {
-    app.detail = await call<FeatureDetail>('get_feature', { genomeId: app.genome.id, featureId: id });
-    app.detailOpen = true;
+    const detail = await call<FeatureDetail>('get_feature', { genomeId, featureId: id });
+    if (!isCurrent()) return;
+    app.detail = detail;
   } catch (e) {
-    notify(String(e), 'error');
+    if (isCurrent()) { app.selected = null; notify(String(e), 'error'); }
   }
 }
 
@@ -192,20 +238,32 @@ export function focusFeature(f: Pick<FeatureLite, 'id' | 'record' | 'start' | 'e
   app.lensCenter = (f as FeatureLite).strand < 0 ? f.end - 30 : f.start + 30;
 }
 
+let gotoRequest = 0;
+
 export async function goto(query: string): Promise<boolean> {
   const g = app.genome;
   if (!g || !query.trim()) return false;
-  const r = await call<GotoResult | null>('goto', { genomeId: g.id, query, currentRecord: app.record });
-  if (!r) {
-    notify(`No result for “${query.trim()}”`, 'error');
+  const request = ++gotoRequest;
+  const isCurrent = () => gotoRequest === request && app.genome?.id === g.id;
+  try {
+    const r = await call<GotoResult | null>('goto', { genomeId: g.id, query, currentRecord: app.record });
+    if (!isCurrent()) return false;
+    if (!r) {
+      notify(`No result for “${query.trim()}”`, 'error');
+      return false;
+    }
+    if (r.type === 'feature' && r.featureId !== undefined) {
+      focusFeature({ id: r.featureId, record: r.record, start: r.start, end: r.end });
+    } else {
+      void selectFeature(null);
+      app.region = null;
+      showRecord(r.record, r.start, r.end);
+    }
+    return true;
+  } catch (e) {
+    if (isCurrent()) notify(`Could not navigate to the locus: ${e instanceof Error ? e.message : e}`, 'error');
     return false;
   }
-  if (r.type === 'feature' && r.featureId !== undefined) {
-    focusFeature({ id: r.featureId, record: r.record, start: r.start, end: r.end });
-  } else {
-    showRecord(r.record, r.start, r.end);
-  }
-  return true;
 }
 
 /** Resolved theme for drawing. */
@@ -257,6 +315,7 @@ export function historyForward() {
 }
 
 export function resetHistory() {
+  clearTimeout(historyTimer);
   back.length = 0;
   fwd.length = 0;
   last = null;

@@ -1,0 +1,100 @@
+GBX 0.8.0 — HANDOFF DELLA REVISIONE REGOLATORIA
+4 dicembre 2026
+
+Apri GBX/ come root nell'IDE. Questa revisione parte dal pacchetto
+GBX_0.8.0_revisione.zip e comprende già quelle modifiche. I numeri di
+versione di rilascio sono 0.8.0. Il nome dello ZIP distingue la revisione.
+
+FLUSSO DA PROVARE
+1. Avvia GBX e apri il genoma dimostrativo.
+2. Vai in Analysis → Operons & regulation → Locus evidence. Puoi arrivarci
+   anche dal pulsante Regulation nei dettagli di una feature selezionata.
+3. Importa testdata/example/regulatory_evidence_demo.tsv. Contiene cinque
+   righe illustrative su tre contig, incluse coordinate sul filamento
+   inverso. Scegli Whole assembly e Imported only per vederle tutte.
+4. Filtra TFBS e cerca Demo factor B. Clicca la coordinata per aprire il
+   contig e selezionare il sito. Il modello fattore e i punteggi sono
+   illustrativi. La fixture non rappresenta dati sperimentali.
+5. Con Show as track ottieni una traccia BED del dataset importato. Il
+   pulsante è riutilizzabile per aggiungere una nuova istantanea. Con
+   Save imported TSV conservi i campi completi e puoi importarli di nuovo.
+   L'import nel pannello vale per l'assembly aperto e si azzera cambiandolo.
+   Per riprendere la stessa sessione regolatoria salva e ricarica il TSV.
+6. Apri le schede Promoters, Ribosome binding sites, Terminators, Operons
+   e Motif search per le tabelle complete. La vista Locus evidence mette
+   in relazione visiva le coordinate, lasciando distinti i tipi di evidenza.
+
+IMPLEMENTATO
+- ui/src/components/RegulationLocus.svelte: nuova interfaccia. Filtri per
+  regione visibile o intero assembly, tipo, provenienza e testo. Paginazione
+  a 50 righe, link al locus, import, template, export TSV/BED e visualizzazione
+  degli elementi importati sulla traccia BED nativa.
+- ui/src/lib/regulation.ts: schema TSV. I primi dieci campi sono obbligatori
+  come colonne; factor, score, p_value e q_value costituiscono un'estensione
+  con celle facoltative. I valori importati sono riportati come tali. Il
+  parser verifica contig o accesso non ambiguo, lunghezza, coordinate
+  1-based inclusive, strand, tipo, stato e provenienza. Per TSS accetta
+  una sola base con strand noto. Il BED usa coordinate 0-based half-open.
+  La verifica del nome e della lunghezza non sostituisce un digest di
+  sequenza. L'import è atomico per file e deduplica righe identiche.
+- ui/src/lib/predict.svelte.ts e TrackView.svelte: i risultati appartengono
+  all'identità del genoma, alla versione delle annotazioni, ai BAM pronti,
+  alla revisione dei conteggi e alla libreria. Ignorano risposte tardive e
+  invalidano i marcatori se il contesto cambia. È possibile riprovare
+  dopo un errore delle predizioni.
+- PredictPanel.svelte: il pannello apre sulla vista locus, la ricerca IUPAC
+  resta accessibile durante la scansione delle predizioni. I testi
+  distinguono il box −10 di Pribnow dal TSS e il TSS dall'inizio della
+  traduzione. Export GFF3 con escaping dei campi, CSV dei motivi con
+  corretta gestione di virgole e virgolette.
+- App.svelte, DetailPanel.svelte, tracks.svelte.ts e help.ts: accesso
+  diretto dai dettagli, integrazione con le tracce esistenti, protezione
+  della lista tracce contro risposte dal genoma precedente e guida.
+- review/test-regulatory-evidence.mjs e TSV demo riproducibili.
+
+INTERPRETAZIONE ED ESTENSIONI
+Il pannello riusa le predizioni Rust della 0.8.0. Il TSS viene mostrato
+quando è importato, il pannello non gli assegna una coordinata deducendola
+dal box −10. Il motivo o picco importato è una pista su un fattore. La
+direzione attivazione/repressione richiede evidenza funzionale sul
+bersaglio. Lo stato «Reported experimental» descrive quanto dichiara il
+file. GBX non verifica autonomamente il metodo o la qualità dell'esperimento.
+
+Le idee di assegnazione TSS–promotore, arricchimento per promotore nelle
+liste DE, benchmark esterno e bundle di modelli per taxon restano future
+estensioni. Per un benchmark partire da una reference di ceppo dichiarata,
+fissare coordinate e fonti e misurare separatamente performance su siti
+e promotori con evidenza indipendente. La fixture inclusa verifica l'UI
+e il formato e non costituisce un benchmark biologico.
+
+VERIFICHE EFFETTUATE
+PASS  Import, rifiuto delle coordinate fuori limite, strand dei TSS,
+      disambiguazione, lunghezze, provenienza e statistiche opzionali.
+PASS  Conversione BED, deduplicazione e reimport TSV da export.
+PASS  Concorrenza simulata di predizioni e motivi, cambio assembly e
+      libreria, retry, reset della sessione e regressioni DE e demo.
+PASS  Controlli di sintassi degli script TypeScript nei 27 componenti,
+      controllo dei blocchi template e verifica dei sei BAM/BAI.
+PENDING  Compilazione Svelte/Tauri e test end-to-end con l'engine Rust.
+         npm ci ha restituito HTTP 403 (zimmerframe) e Cargo era assente.
+         Node verifica sintassi e logica estratta, non il typecheck Svelte.
+
+COMANDI PER L'IDE DALLA ROOT GBX/
+  node review/test-regulatory-evidence.mjs
+  node review/test-ui-state.mjs
+  python3 review/verify-demo-bam.py
+  npm ci
+  npm ci --prefix ui
+  npm --prefix ui run check
+  npm --prefix ui run build
+  cargo test --locked -p locus-core -p locus-dev
+  npm run dev
+
+PROMPT DA INCOLLARE NELL'IDE
+Integra questa revisione regolatoria nel ramo GBX corrente preservando
+le modifiche successive. Leggi il README e questo handoff, esegui
+prima typecheck, build e test, poi apri GBX e completa il flusso di prova.
+Verifica sia il tema chiaro sia il tema scuro, la finestra 960×600,
+l'import da un'altra assembly, l'export e il passaggio da un genoma
+all'altro durante una richiesta in corso. Riporta la piattaforma
+e le versioni usate, gli esiti e le eventuali regressioni.

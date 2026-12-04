@@ -4,7 +4,7 @@
   import { kindStyle } from '../lib/colors';
   import { num, dec } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
-  import { rna, conditionColor, conditions, normalized, UNIT_LABEL, type Unit } from '../lib/samples.svelte';
+  import { rna, currentDe, conditionColor, conditions, normalized, UNIT_LABEL, type Unit } from '../lib/samples.svelte';
 
   const ROW_H = 27;
   let text = $state('');
@@ -20,7 +20,8 @@
   const numCond = $derived(rna.deB);
   const denCond = $derived(rna.deA);
   const hasAnti = $derived(!!rna.counts?.antisense?.some((a) => a));
-  const de = $derived(rna.de && rna.de.a === denCond && rna.de.b === numCond ? rna.de : null);
+  const contrast = $derived(currentDe());
+  const de = $derived(contrast && contrast.a === denCond && contrast.b === numCond ? contrast : null);
   const UNIT_HINT: Record<Unit, string> = {
     cpm: 'CPM = reads per million counted reads. Corrects for sequencing depth: compare the same gene between samples.',
     tpm: 'TPM = length-corrected, each sample sums to one million. Compare different genes within a sample.',

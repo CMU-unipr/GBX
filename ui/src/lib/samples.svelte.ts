@@ -27,6 +27,14 @@ export interface ScanResult {
   byKind: [string, number][];
 }
 
+export interface ReferenceAudit {
+  reference: string;
+  length: number;
+  contig: string | null;
+  contigLength: number | null;
+  status: 'exact' | 'unversioned' | 'unmatched' | 'ambiguous' | 'length_mismatch' | 'duplicate_mapping';
+}
+
 export interface SampleInfo {
   id: number;
   genomeId: number;
@@ -34,6 +42,7 @@ export interface SampleInfo {
   path: string;
   matchedRecords: number;
   unmatchedReferences: string[];
+  referenceAudit?: ReferenceAudit[];
   status: 'running' | 'done' | 'failed';
   progress: number;
   error: string | null;
@@ -72,6 +81,7 @@ export const rna = $state({
   /** sample whose reads are drawn */
   expanded: null as number | null,
   counts: null as CountsData | null,
+  countRevision: 0,
   /** bumps when coverage must be re-fetched */
   version: 0,
   /** one coverage track per condition (mean of replicates) instead of one per sample */
@@ -86,6 +96,7 @@ export const rna = $state({
   /** differential expression */
   de: null as DeData | null,
   deBusy: false,
+  deError: null as { key: string; message: string } | null,
   /** test used: built-in DESeq2-like method or real DESeq2 through R */
   deMethod: 'builtin' as 'builtin' | 'deseq2',
   rStatus: null as null | { rscript: string | null; rVersion: string | null; deseq2: string | null; apeglm: boolean; message: string },
@@ -176,64 +187,90 @@ export interface DeData {
   note: string;
   method: string;
   filterThreshold: number;
-  sizeFactors: { name: string; condition: string; factor: number }[];
+  sizeFactors: { sampleId: number; name: string; condition: string; factor: number }[];
   featureIds: number[];
   genes: DeGene[];
   /** feature id -> row */
   row: Map<number, number>;
 }
 
-let failedKey = '';
+function deInputs() {
+  const { deA: a, deB: b, fdr, deMethod: method, library } = rna;
+  const genomeId = app.genome?.id;
+  if (genomeId === undefined || !a || !b || a === b) return null;
+  const used = rna.samples.filter((s) => s.condition === a || s.condition === b);
+  if (used.some((s) => s.status !== 'done')) return null;
+  const groups = used.map((s) => (s.condition === a ? 0 : 1));
+  if (!groups.includes(0) || !groups.includes(1)) return null;
+  const sampleIds = used.map((s) => s.id);
+  const key = JSON.stringify([genomeId, app.version, rna.countRevision, library, sampleIds, groups, a, b, fdr, method]);
+  return { key, a, b, used, args: { genomeId, sampleIds, groups, library, fdr, method } };
+}
 
-/** Run the differential expression test between rna.deB and rna.deA. */
-export async function runDe(): Promise<void> {
-  const g = app.genome;
-  const done = rna.samples.filter((s) => s.status === 'done');
-  if (!g || !rna.deA || !rna.deB || rna.deA === rna.deB) return;
-  const used = done.filter((s) => s.condition === rna.deA || s.condition === rna.deB);
-  const key = `${g.id}:${app.version}:${rna.library}:${used.map((s) => s.id + s.condition).join(',')}:${rna.deA}:${rna.deB}:${rna.fdr}:${rna.deMethod}`;
-  if (rna.de?.key === key || failedKey === key) return;
+/** A result is usable only for the current inputs, including the sample scan. */
+export function currentDe(): DeData | null {
+  const result = rna.de;
+  if (!result || result.key !== deInputs()?.key) return null;
+  const labels = new Map(rna.samples.map((sample) => [sample.id, sample.name]));
+  if (!result.sizeFactors.some((factor) => labels.has(factor.sampleId) && labels.get(factor.sampleId) !== factor.name)) return result;
+  return { ...result, sizeFactors: result.sizeFactors.map((factor) => ({ ...factor, name: labels.get(factor.sampleId) ?? factor.name })) };
+}
+
+export function currentDeError(): string | null {
+  return rna.deError?.key === deInputs()?.key ? rna.deError?.message ?? null : null;
+}
+
+let pendingDeKey = '';
+let deRequest = 0;
+
+/** Run the current contrast; discard results from superseded requests. */
+export async function runDe(retry = false): Promise<void> {
+  const input = deInputs();
+  if (!input || input.key === pendingDeKey || currentDe() || (!retry && currentDeError())) return;
+  const { key, a, b, used, args } = input;
+  const request = ++deRequest;
+  pendingDeKey = key;
+  rna.de = null;
+  rna.deError = null;
   rna.deBusy = true;
   try {
     const r = await call<{ featureIds: number[]; result: { sizeFactors: number[]; genes: DeGene[]; tested: boolean; filterThreshold: number; note: string; method?: string } }>(
       'differential_expression',
-      {
-        genomeId: g.id,
-        sampleIds: used.map((s) => s.id),
-        groups: used.map((s) => (s.condition === rna.deA ? 0 : 1)),
-        library: rna.library,
-        fdr: rna.fdr,
-        method: rna.deMethod,
-      },
+      args,
     );
+    if (request !== deRequest || deInputs()?.key !== key) return;
     const row = new Map<number, number>();
     r.featureIds.forEach((id, i) => row.set(id, i));
     rna.de = {
       key,
-      a: rna.deA,
-      b: rna.deB,
-      nA: used.filter((s) => s.condition === rna.deA).length,
-      nB: used.filter((s) => s.condition === rna.deB).length,
+      a,
+      b,
+      nA: args.groups.filter((group) => group === 0).length,
+      nB: args.groups.filter((group) => group === 1).length,
       tested: r.result.tested,
       note: r.result.note,
       method: r.result.method ?? 'GBX built-in (DESeq2-like)',
       filterThreshold: r.result.filterThreshold,
-      sizeFactors: used.map((s, k) => ({ name: s.name, condition: s.condition, factor: r.result.sizeFactors[k] })),
+      sizeFactors: used.map((s, k) => ({ sampleId: s.id, name: s.name, condition: s.condition, factor: r.result.sizeFactors[k] })),
       featureIds: r.featureIds,
       genes: r.result.genes,
       row,
     };
   } catch (e) {
-    failedKey = key;
-    notify(`Differential expression: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+    if (request === deRequest && deInputs()?.key === key) {
+      rna.deError = { key, message: e instanceof Error ? e.message : String(e) };
+    }
   } finally {
-    rna.deBusy = false;
+    if (request === deRequest) {
+      pendingDeKey = '';
+      rna.deBusy = false;
+    }
   }
 }
 
 /** Is R with DESeq2 available? Asked once. */
-export async function checkR(): Promise<void> {
-  if (rna.rStatus) return;
+export async function checkR(force = false): Promise<void> {
+  if (rna.rStatus && !force) return;
   try {
     rna.rStatus = await call('r_status');
   } catch {
@@ -415,16 +452,16 @@ export async function refreshSamples() {
   const g = app.genome;
   if (!g) return;
   const list = await call<SampleInfo[]>('list_samples', { genomeId: g.id });
+  if (app.genome?.id !== g.id) return;
   const prev = new Map(rna.samples.map((s) => [s.id, s]));
-  let finished = false;
+  const previousDone = rna.samples.filter((s) => s.status === 'done').map((s) => s.id).join(',');
   rna.samples = list.map((s) => {
     const p = prev.get(s.id);
-    if (p && p.status !== 'done' && s.status === 'done') finished = true;
-    if (p && p.status !== 'failed' && s.status === 'failed') notify(`${s.name}: ${s.error}`, 'error', 9000);
+    if (p?.status !== 'failed' && s.status === 'failed') notify(`${s.name}: ${s.error}`, 'error', 9000);
     return { ...s, name: p?.name ?? s.name, condition: p?.condition ?? guessCondition(s.name) };
   });
   const doneKey = rna.samples.filter((s) => s.status === 'done').map((s) => s.id).join(',');
-  if (finished || (doneKey && (!rna.counts || !rna.counts.key.endsWith(`:${doneKey}`)))) {
+  if (previousDone !== doneKey) {
     rna.version++;
     loadCounts();
   }
@@ -479,11 +516,22 @@ export async function rescan() {
   const g = app.genome;
   if (!g || !rna.samples.length) return;
   await call('rescan_samples', { genomeId: g.id, minMapq: rna.minMapq, countMultimapping: rna.countMultimapping });
+  countRequest++;
+  rna.countRevision++;
   rna.counts = null;
+  rna.samples = rna.samples.map((sample) => ({ ...sample, status: 'running' }));
+  rna.version++;
   await refreshSamples();
 }
 
 export function resetSamples() {
+  clearInterval(polling);
+  polling = undefined;
+  deRequest++;
+  countRequest++;
+  pendingDeKey = '';
+  rna.deBusy = false;
+  rna.deError = null;
   rna.samples = [];
   rna.counts = null;
   rna.de = null;
@@ -492,7 +540,10 @@ export function resetSamples() {
   rna.version++;
 }
 
+let countRequest = 0;
+
 export async function loadCounts() {
+  const request = ++countRequest;
   const g = app.genome;
   const done = rna.samples.filter((s) => s.status === 'done');
   if (!g || !done.length) {
@@ -506,6 +557,7 @@ export async function loadCounts() {
     sampleIds: done.map((s) => s.id),
     library: lib,
   });
+  if (request !== countRequest || app.genome?.id !== g.id || rna.library !== lib) return;
   const row = new Map<number, number>();
   c.features.forEach((f, i) => row.set(f.id, i));
   rna.counts = { ...c, key, row };

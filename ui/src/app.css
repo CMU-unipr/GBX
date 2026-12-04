@@ -174,3 +174,63 @@ kbd {
     animation: none !important;
   }
 }
+
+/* The manga palette is applied to the interface shell. Scientific colors keep their existing meanings. */
+:root[data-appearance='manga'] {
+  --surface: #fffaf3;
+  --panel: #f5ecf2;
+  --track-bg: #fffcf8;
+  --ink: #271a2c;
+  --ink-muted: #634d66;
+  --line: #d7c6d6;
+  --line-soft: #eee5ee;
+  --band: #f6edf4;
+  --hover: #efe1ed;
+  --selected-bg: #eddcf1;
+  --accent: #6a2774;
+  --accent-ink: #fffaf3;
+  --manga-gold: #e69b43;
+}
+
+:root[data-appearance='manga'][data-theme='dark'] {
+  --surface: #211726;
+  --panel: #2d2034;
+  --track-bg: #1d1622;
+  --ink: #f6eafa;
+  --ink-muted: #c3aec9;
+  --line: #4a3850;
+  --line-soft: #35273b;
+  --band: #271d2d;
+  --hover: #3a2842;
+  --selected-bg: #4c2b54;
+  --accent: #e0a7eb;
+  --accent-ink: #2a1430;
+}
+
+:root[data-appearance='manga'] :is(.top, .status) {
+  border-color: var(--line);
+}
+
+:root[data-appearance='manga'] .top {
+  box-shadow: inset 0 3px 0 var(--manga-gold);
+}
+
+:root[data-appearance='manga'] .brand {
+  font-weight: 900;
+  font-style: italic;
+  color: var(--accent);
+}
+
+:root[data-appearance='manga'] .welcome .drop {
+  box-shadow: 5px 5px 0 var(--line);
+  border-top: 5px solid var(--accent);
+}
+
+:root[data-appearance='manga'] .welcome h1 {
+  font-weight: 900;
+  letter-spacing: -0.045em;
+}
+
+:root[data-appearance='manga'] .onboarding {
+  box-shadow: 5px 5px 0 var(--line);
+}

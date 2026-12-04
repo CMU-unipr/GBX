@@ -28,7 +28,7 @@ use noodles::sam::alignment::record::data::field::Tag;
 use serde::Serialize;
 
 use crate::index::IntervalIndex;
-use crate::model::{Genome, Strand};
+use crate::model::{Genome, Record, Strand};
 
 /// Size of a coverage summary bin, in bp.
 pub const BIN: u64 = 32;
@@ -150,6 +150,7 @@ pub struct SampleInfo {
     pub path: String,
     pub matched_records: usize,
     pub unmatched_references: Vec<String>,
+    pub reference_audit: Vec<ReferenceAudit>,
     pub status: String,
     pub progress: f64,
     pub error: Option<String>,
@@ -169,6 +170,7 @@ pub struct Sample {
     /// BAM reference id -> genome record
     pub ref_to_record: Vec<Option<usize>>,
     pub unmatched: Vec<String>,
+    reference_audit: Vec<ReferenceAudit>,
     pub settings: Mutex<ScanSettings>,
     progress: AtomicU32, // per mille
     cancel: AtomicBool,
@@ -181,11 +183,90 @@ pub enum ScanState {
     Failed(String),
 }
 
-fn strip_version(s: &str) -> &str {
-    match s.rfind('.') {
-        Some(i) if s[i + 1..].chars().all(|c| c.is_ascii_digit()) && i > 0 => &s[..i],
-        _ => s,
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceAudit {
+    pub reference: String,
+    pub length: u64,
+    pub contig: Option<String>,
+    pub contig_length: Option<u64>,
+    pub status: &'static str,
+}
+
+fn version_base(name: &str) -> Option<&str> {
+    let (base, suffix) = name.rsplit_once('.')?;
+    (!base.is_empty() && !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_digit()))
+        .then_some(base)
+}
+
+fn match_references(
+    records: &[Record],
+    refs: &[(String, u64)],
+) -> (Vec<Option<usize>>, Vec<ReferenceAudit>) {
+    let mut exact: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut versionless: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, record) in records.iter().enumerate() {
+        for alias in [&record.name, &record.accession, &record.version]
+            .into_iter()
+            .map(String::as_str)
+            .filter(|alias| !alias.is_empty())
+        {
+            let at = exact.entry(alias).or_default();
+            if at.last() != Some(&i) {
+                at.push(i);
+            }
+            if let Some(base) = version_base(alias) {
+                let at = versionless.entry(base).or_default();
+                if at.last() != Some(&i) {
+                    at.push(i);
+                }
+            }
+        }
     }
+
+    let mut hits = vec![None; refs.len()];
+    let mut audit = Vec::with_capacity(refs.len());
+    let mut count = vec![0; records.len()];
+    for (ri, (reference, length)) in refs.iter().enumerate() {
+        let name = reference.as_str();
+        let same = exact.get(name).map(Vec::as_slice).unwrap_or_default();
+        let aliases = versionless.get(name).map(Vec::as_slice).unwrap_or_default();
+        let mut row = ReferenceAudit {
+            reference: reference.clone(),
+            length: *length,
+            contig: None,
+            contig_length: None,
+            status: "unmatched",
+        };
+        // A bare accession must be unique across both explicit and versioned aliases.
+        let candidate = match (same, aliases) {
+            ([one], []) => Some((*one, "exact")),
+            ([one], [two]) if one == two => Some((*one, "exact")),
+            ([], [one]) => Some((*one, "unversioned")),
+            ([], []) => None,
+            _ => { row.status = "ambiguous"; None }
+        };
+        if let Some((i, status)) = candidate {
+            let record = &records[i];
+            row.contig = Some(record.name.clone());
+            row.contig_length = Some(record.length);
+            if *length == record.length {
+                row.status = status;
+                hits[ri] = Some(i);
+                count[i] += 1;
+            } else {
+                row.status = "length_mismatch";
+            }
+        }
+        audit.push(row);
+    }
+    for (hit, row) in hits.iter_mut().zip(&mut audit) {
+        if hit.is_some_and(|i| count[i] > 1) {
+            *hit = None;
+            row.status = "duplicate_mapping";
+        }
+    }
+    (hits, audit)
 }
 
 impl Sample {
@@ -202,60 +283,24 @@ impl Sample {
                 path
             )
         })?;
-        // match BAM references to genome records by name, accession or version
-        let mut by_key: HashMap<String, usize> = HashMap::new();
-        for (i, r) in g.records.iter().enumerate() {
-            for k in [&r.name, &r.accession, &r.version] {
-                if !k.is_empty() {
-                    by_key.entry(k.to_lowercase()).or_insert(i);
-                    by_key.entry(strip_version(k).to_lowercase()).or_insert(i);
-                }
-            }
-        }
-        let refs = header.reference_sequences();
-        let mut ref_to_record = vec![None; refs.len()];
+        let refs: Vec<_> = header.reference_sequences().iter().map(|(name, rs)| {
+            (String::from_utf8_lossy(name).into_owned(), rs.length().get() as u64)
+        }).collect();
+        let (ref_to_record, reference_audit) = match_references(&g.records, &refs);
         let mut record_to_ref = vec![None; g.records.len()];
         let mut unmatched = Vec::new();
-        for (ri, (name, rs)) in refs.iter().enumerate() {
-            let name = String::from_utf8_lossy(name).into_owned();
-            let key = name.to_lowercase();
-            let hit = by_key
-                .get(&key)
-                .or_else(|| by_key.get(&strip_version(&key).to_string()))
-                .copied()
-                .or_else(|| {
-                    // unique length match as a last resort
-                    let len = rs.length().get() as u64;
-                    let same: Vec<usize> = g
-                        .records
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, r)| r.length == len)
-                        .map(|(i, _)| i)
-                        .collect();
-                    if same.len() == 1 && record_to_ref[same[0]].is_none() {
-                        Some(same[0])
-                    } else {
-                        None
-                    }
-                });
-            match hit {
-                Some(gi) if record_to_ref[gi].is_none() => {
-                    ref_to_record[ri] = Some(gi);
-                    record_to_ref[gi] = Some(ri);
-                }
-                _ => unmatched.push(name),
+        for (ri, (hit, row)) in ref_to_record.iter().zip(&reference_audit).enumerate() {
+            if let Some(gi) = *hit {
+                record_to_ref[gi] = Some(ri);
+            } else {
+                unmatched.push(row.reference.clone());
             }
         }
-        if record_to_ref.iter().all(|r| r.is_none()) {
-            return Err(format!(
-                "no sequence of the BAM matches the open genome (the BAM has: {})",
-                refs.keys()
-                    .take(3)
-                    .map(|k| String::from_utf8_lossy(k).into_owned())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
+        if record_to_ref.iter().all(Option::is_none) {
+            let examples = reference_audit.iter().take(3)
+                .map(|r| format!("{}: {}", r.reference, r.status.replace('_', " ")))
+                .collect::<Vec<_>>().join(", ");
+            return Err(format!("no BAM reference matches the assembly by name/accession and length ({})", examples));
         }
         let name = std::path::Path::new(path)
             .file_name()
@@ -271,6 +316,7 @@ impl Sample {
             record_to_ref,
             ref_to_record,
             unmatched,
+            reference_audit,
             settings: Mutex::new(ScanSettings::default()),
             progress: AtomicU32::new(0),
             cancel: AtomicBool::new(false),
@@ -291,6 +337,7 @@ impl Sample {
             path: self.path.clone(),
             matched_records: self.record_to_ref.iter().filter(|r| r.is_some()).count(),
             unmatched_references: self.unmatched.clone(),
+            reference_audit: self.reference_audit.clone(),
             status: status.into(),
             progress: self.progress.load(Ordering::Relaxed) as f64 / 1000.0,
             error,
@@ -831,4 +878,39 @@ pub fn spawn_scan(sample: Arc<Sample>, genome: Arc<crate::api::LoadedGenome>) {
             Err(e) => ScanState::Failed(e),
         };
     });
+}
+
+#[cfg(test)]
+mod reference_audit_tests {
+    use super::*;
+
+    fn record(name: &str, accession: &str, version: &str, length: u64) -> Record {
+        Record { name: name.into(), accession: accession.into(), version: version.into(), length, ..Record::default() }
+    }
+
+    #[test]
+    fn exact_match_checks_length_without_guessing_by_length() {
+        let genome = [record("contig", "ACC", "ACC.2", 500), record("elsewhere", "", "", 400)];
+        let refs = [("contig".into(), 400), ("unknown".into(), 500), ("ACC.1".into(), 500), ("ACC.2".into(), 500)];
+        let (hits, audit) = match_references(&genome, &refs);
+        assert_eq!(hits, [None, None, None, Some(0)]);
+        assert_eq!(audit[0].status, "length_mismatch");
+        assert_eq!(audit[0].contig_length, Some(500));
+        assert_eq!(audit[1].status, "unmatched");
+        assert_eq!(audit[2].status, "unmatched");
+        assert_eq!(audit[3].status, "exact");
+    }
+
+    #[test]
+    fn bare_alias_must_be_unique_and_duplicate_bam_refs_are_excluded() {
+        let genome = [record("ctg1", "ACC", "ACC.1", 500), record("ctg2", "ACC", "ACC.2", 500),
+            record("ctg3", "", "HIT.1", 100), record("ctg4", "DUP", "DUP.1", 150)];
+        let refs = [("ACC".into(), 500), ("HIT".into(), 100), ("DUP".into(), 150), ("ctg4".into(), 150)];
+        let (hits, audit) = match_references(&genome, &refs);
+        assert_eq!(hits, [None, Some(2), None, None]);
+        assert_eq!(audit[0].status, "ambiguous");
+        assert_eq!(audit[1].status, "unversioned");
+        assert_eq!(audit[2].status, "duplicate_mapping");
+        assert_eq!(audit[3].status, "duplicate_mapping");
+    }
 }

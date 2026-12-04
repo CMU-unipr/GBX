@@ -1,0 +1,15 @@
+Pacchetto illustrazioni facoltativo della modalità Manga
+========================================================
+
+Questa cartella può contenere le illustrazioni a tema JoJo della modalità
+Manga (gbx-manga-cover.png, gbx-case-board.webp, gbx-notebook.webp,
+gbx-echoes-qc.webp, gbx-heavens-door-regulation.webp,
+gbx-crazy-diamond-variants.webp).
+
+Ritraggono personaggi protetti da diritto d'autore (Hirohiko Araki /
+Shueisha), quindi NON sono nel repository pubblico né negli installer:
+sono escluse da .gitignore. Se i file sono presenti al momento della
+compilazione, la modalità Manga li mostra; altrimenti usa la mascotte
+originale di GBX (il batterio detective).
+
+Le funzioni del programma sono identiche con o senza illustrazioni.

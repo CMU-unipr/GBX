@@ -2,8 +2,11 @@
   // Sample quality: per-sample metrics with traffic lights, PCA and correlation.
   import { num, dec } from '../lib/format';
   import { rna, conditionColor, libIndex, libraryOf, pca, correlations, type Sample } from '../lib/samples.svelte';
+  import PanelEmpty from './PanelEmpty.svelte';
+  import ReferenceAudit from './ReferenceAudit.svelte';
   import HelpButton from './HelpButton.svelte';
   import { exportPlot } from '../lib/figure';
+  let { onSamples }: { onSamples: () => void } = $props();
   let pcaEl = $state<SVGSVGElement>();
   let heatEl = $state<SVGSVGElement>();
 
@@ -166,13 +169,22 @@
 </script>
 
 <section class="qc" aria-label="Sample quality">
-  {#if !done.length}
-    <p class="none">
-      Quality metrics appear here once BAM files are added and read in the Samples tab.
-      <HelpButton id="qc" label="What is checked?" />
-    </p>
-  {:else}
-    <div class="scroll">
+  <div class="scroll">
+    {#if !rna.samples.length}
+      <PanelEmpty panel="qc" title="Add RNA-seq samples"
+        description="Load your BAM files in the Samples tab (left). After scanning, this page checks every library (reads assigned to genes, rRNA share, strandedness, antisense signal) with a green, amber or red mark, and shows how similar the replicates are (correlation heatmap and PCA), so you can spot a bad sample before comparing conditions.">
+        {#snippet actions()}
+          <button class="primary" onclick={onSamples}>Open Samples</button>
+          <HelpButton id="qc" label="What is checked?" />
+        {/snippet}
+      </PanelEmpty>
+    {:else}
+      <ReferenceAudit />
+      {#if !done.length}
+        <p class="none" role="status">{rna.samples.some((s) => s.status === 'running') ? 'Waiting for the BAM scans to complete…' : 'The scans failed. Open Samples to review errors.'}
+          <button onclick={onSamples}>Open Samples</button>
+        </p>
+      {:else}
       <div class="block">
         <h3>Library metrics <HelpButton id="qc" label="What the numbers mean" /></h3>
         <p class="verdict">{verdict}</p>
@@ -247,8 +259,9 @@
           {/if}
         </div>
       </div>
-    </div>
-  {/if}
+      {/if}
+    {/if}
+  </div>
 </section>
 
 <style>

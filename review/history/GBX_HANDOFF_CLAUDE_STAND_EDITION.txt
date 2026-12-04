@@ -1,0 +1,151 @@
+GBX 0.8.0 — STAND EDITION
+Handoff per Claude e per l’IDE
+Data 4 dicembre 2026
+
+Apri GBX/ come root. Questo pacchetto contiene i sorgenti completi e
+include le revisioni precedenti Regolazione, Manga e Workspace Anime.
+La versione dichiarata resta 0.8.0. Stand Edition identifica lo ZIP
+di revisione e le opzioni grafiche, non un rilascio binario.
+
+BASELINE E TRACCIABILITÀ
+Baseline: GBX_0.8.0_revisione_workspace_anime.zip
+SHA-256: c26126514f4b7c0c04b2829306dcc3688142efc3c3df33d8f84a6f77dfdaa349
+
+- review/CHANGESET_STAND.tsv elenca i file aggiunti/modificati rispetto
+  a quella base, con hash SHA-256 prima e dopo.
+- review/stand-source.patch è il diff testuale della revisione.
+  È applicabile dalla root GBX della baseline con patch -p1.
+  La nuova tavola binaria è già inclusa nel progetto aggiornato.
+- I precedenti documenti di handoff restano nella root per seguire
+  la storia delle revisioni. Per lo stato finale usa questo documento.
+
+COSA È STATO AGGIUNTO, E PERCHÉ
+
+1. TACCUINO PER LOCUS
+   Dove: Analysis → Locus notebook; Note at locus nei dettagli di una
+   feature o Note at selection nei dettagli di una regione.
+   Azione: registrare osservazione, titolo, tag e stato candidate /
+   reviewed / follow-up. Ogni riga conserva contig, lunghezza,
+   coordinate, data di creazione e modifica. Il pannello permette
+   filtro testuale e per stato, riapertura del locus, modifica,
+   rimozione con undo e TSV del sottoinsieme filtrato.
+   Perché: consente di riprendere un'ispezione e ritrovare sull'assembly
+   ciò che è stato osservato. Reviewed è uno stato del workflow.
+   Le coordinate del TSV sono 1-based inclusive. Il progetto conserva
+   il testo originale, inclusi a capo. L'export TSV appiattisce a capo
+   e tabulazioni e protegge le celle di testo che iniziano come formule.
+   I draft restano disponibili tra pannelli. Record note aggiunge il
+   draft al taccuino, Save project registra le note nel file .gbx.
+
+2. RIPRISTINO SESSIONE PIÙ FEDELE
+   Le tracce caricate da percorso (BED, bedGraph, WIG e VCF, compresse
+   comprese) si salvano nel .gbx con la loro visibilità. Si tenta il
+   percorso originale e poi un file con lo stesso nome accanto al
+   progetto. Le tracce mancanti o rifiutate sono riepilogate.
+   Restano ripristinabili il motore DE, le evidenze e le note.
+   Perché: riaprire un progetto deve ritrovare la configurazione usata
+   per interpretare il locus. Le tracce importate come testo e le copie
+   BED generate restano di sessione. Le evidenze regolatorie restano
+   nel .gbx, quindi la relativa traccia BED può essere rigenerata.
+   Il progetto serializzato rispetta il limite del lettore da 20 MB.
+   Il progetto precedente, senza questi campi, è ancora apribile.
+
+3. PROVENIENZA ESPORTABILE
+   Dove: Analysis → Export session provenance.
+   Il JSON riporta assembly e contig, configurazione dei campioni,
+   strand richiesto e risolto, audit BAM, parametri di quantificazione,
+   contrasto/FDR/metodo DE, metadati del risultato corrente e inventario
+   delle tracce. Per facilitare la condivisione usa nomi file senza i
+   percorsi assoluti. Nel JSON compaiono solo le numerosità delle note
+   e delle evidenze. I dati e le matrici restano negli export dedicati.
+   Perché: separa un riepilogo riproducibile dalle impostazioni locali.
+
+4. RISPOSTE TARDIVE E TUTELA DEL LAVORO
+   Le richieste per dati di traccia vengono deduplicate. Il risultato
+   è accettato se appartiene ancora alla richiesta della vista corrente.
+   Un import di traccia concluso dopo un cambio assembly viene scartato
+   dall'interfaccia. Il reset del cache delle feature invalida anche
+   richieste già partite. Cambio assembly: richiesta di conferma in
+   presenza di annotazioni o note non salvate, inclusi i draft
+   compilati. Ctrl/⌘+S salva il progetto, Save annotation scrive
+   GenBank separatamente. Non è stato aggiunto un blocco alla chiusura
+   della finestra desktop. Le preferenze di aspetto restano locali.
+
+5. JOJO E GRAFICA
+   Settings → Appearance. Manga e Classic; illustrazioni e Stand banter
+   controllabili separatamente all'interno di Manga. Nuova tavola
+   nel notebook vuoto con Rohan, Heaven’s Door e un batterio detective.
+   Le nuove battute accompagnano avvio, segnalibri, salvataggio note
+   e schermate vuote di QC, Variants e Regolazione. Sono testi
+   giocosi originali. Stati scientifici, nomi delle azioni ed export
+   restano funzionali. I colori sono quelli della palette Manga
+   revisionata in precedenza. Il cambio palette ridisegna il canvas.
+
+FILE DA LEGGERE PER PRIMI
+  ui/src/components/LocusNotebook.svelte
+  ui/src/lib/notebook.ts
+  ui/src/lib/session-report.ts
+  ui/src/lib/project.ts
+  ui/src/lib/tracks.svelte.ts
+  ui/src/lib/viewdata.ts
+  review/test-notebook-session.mjs
+  review/test-workspace.mjs
+
+VERIFICATO
+Passano la validazione note/coordinate, filtri, TSV, serializzazione .gbx
+con note e tracce, compatibilità legacy, inventario del JSON, esclusione
+di risposte tardive e controlli precedenti sui BAM/BAI sintetici. Sono
+controllati anche decodifica delle tavole, coppie testo/sfondo selezionate
+e sintassi degli script TypeScript nei componenti. I test delle API
+desktop usano risposte simulate.
+
+PENDENTE
+Build completa e collaudo desktop. npm ci è respinto con HTTP 403;
+Cargo e l'eseguibile Chromium sono assenti in questo ambiente.
+Questo include il test compilato del matcher BAM aggiunto nella
+revisione precedente. Non trattare le prove simulate come test E2E.
+
+COMANDI DALLA ROOT GBX/
+  node review/test-notebook-session.mjs
+  node review/test-workspace.mjs
+  node review/test-ui-state.mjs
+  node review/test-locus-compare.mjs
+  node review/test-regulatory-evidence.mjs
+  python3 review/verify-demo-bam.py
+
+  npm ci
+  npm ci --prefix ui
+  npm --prefix ui run check
+  npm --prefix ui run build
+  cargo test --locked -p locus-core -p locus-dev
+  npm run dev
+
+CHECKLIST DI ACCETTAZIONE
+1. Avvia la demo. Apri una feature e Note at locus. Compila un draft,
+   passa ad Analysis e rientra. Registra la nota, cambia stato, esporta
+   il filtro, elimina e ripristina. Salva il .gbx e riaprilo.
+2. Carica un VCF e un BED da percorso reale. Nascondi il BED, salva
+   e riapri. Controlla contenuto e visibilità. Ripeti su una copia con
+   un file mancante. Prova anche una traccia su file accanto al progetto.
+3. Conferma che un progetto vecchio si riapra e che DESeq2 rimanga
+   selezionato se richiesto dal nuovo .gbx. Prova i casi no-R e BAM
+   con reference incompatibile.
+4. Muoviti rapidamente tra contig e zoom. Verifica che annotazioni
+   e tracce non riappaiano da finestre vecchie. Carica una seconda
+   assembly durante una query e controlla che non contamini la vista.
+5. Con note o annotazioni non salvate, prova un cambio assembly e
+   annulla. Verifica che la sessione corrente resti aperta. Registra
+   il draft, salva il progetto o esporta GenBank dove appropriato.
+6. Esporta session provenance e verifica assembly, campioni, audit e
+   metodo. Controlla che non contenga i testi delle note.
+7. Prova 960×600 e 1440×900, chiaro/scuro, Classic, Manga senza
+   grafica e Manga senza banter. Controlla keyboard-only, focus,
+   filtri, contrasto delle tabelle e altezza del pannello.
+
+PROMPT DA INCOLLARE IN CLAUDE
+Leggi questo file e confronta GBX/ con il ramo attuale. Se il ramo
+è identico alla baseline, usa il diff testuale o copia i file dal
+pacchetto. Se diverge, integra selettivamente usando CHANGESET_STAND.tsv.
+Conserva anche la tavola gbx-notebook.webp. Esegui i test e la checklist
+e correggi regressioni prima di creare installer. Documenta risultati,
+versioni, sistemi operativi ed eventuali limiti di visualizzazione.

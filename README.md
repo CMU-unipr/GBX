@@ -69,12 +69,127 @@ testdata            test files; testdata/example is the example bundled with the
 
 The interface talks to the engine through a single command (`api_call` in Tauri, `POST /api/<command>` in the development server), so everything can be tried without building the desktop app.
 
+## Regulatory evidence by locus
+
+Open **Analysis → Operons & regulation → Locus evidence** or use
+**Regulation** in the feature details sidebar. The panel combines GBX's
+candidate calls for promoters, ribosome binding sites, terminators and
+operons with observations imported for the current assembly. Use the
+scope and evidence filters to inspect one locus or the whole assembly.
+An observation is only as reliable as its source and coordinate mapping.
+Promoter boxes and translation-start spacing are displayed separately.
+
+To try the workflow, open the example assembly, then import
+`testdata/example/regulatory_evidence_demo.tsv` from the panel. This fixture
+contains illustrative sites and scores. The template accepts exact record
+names or unambiguous accessions, matching contig length and 1-based
+inclusive coordinates. TSS rows require a single position and strand.
+Each row has a status, method and source. Optional fields carry a factor
+name, score, p-value and q-value from the input. GBX displays imported
+statistics as supplied. A site or peak does not assign a target or
+indicate whether a factor is an activator or repressor.
+
+**Show as track** creates a BED snapshot of the imported data on the
+existing Tracks system. Save the original TSV to reopen the evidence
+after switching genomes. A BED export preserves coordinates and a
+display label. Use TSV as the full-fidelity interchange format.
+
+## Workspace and appearance
+
+Use **Bookmarks** to pin the visible range or the current selection. Save
+the .gbx project to keep bookmarks and restore them with the same assembly.
+Under **Tracks**, switch between Browse, Sequence, RNA-seq and Regulation
+presets. **Undo preset** restores the previous track layout. Presets do
+not change library orientation, hidden samples, imported tracks or analysis
+settings. The analysis pane can be resized with a pointer or by focusing
+its separator and pressing Up, Down, Home or End.
+
+**Analysis** opens a searchable list of tools with Ctrl/⌘+K. Use
+**Focus** to expand the main genome browser and **Restore panels** to
+return to the previous panel layout. **Compare loci** places two
+bookmarked or captured windows from the open assembly on the same
+base-pair scale. It displays annotation segments, strand and local GC,
+and exports the returned annotations as TSV. It is a visual comparison
+of coordinates and annotations.
+
+**Sample QC → BAM reference audit** lists the BAM references, resolved
+contigs, lengths and matching outcomes. Matching uses case-sensitive
+names or accessions plus length. Unversioned aliases must be unique.
+Ambiguous, length-mismatched and duplicate mappings are excluded.
+A name and length match does not establish sequence identity. Check
+the mapping results before interpreting RNA-seq.
+
+Imported regulatory evidence now restores from the .gbx project. Save
+the original TSV to share or transfer it to another project.
+
+**Settings → Appearance** switches between **Classic** (the default) and
+**Manga**, an optional fun mode with comic colours, light and dark. Every
+analysis, button and export is identical in the two modes; the choice is
+a preference of the computer and is not stored in projects. In Manga mode
+an illustration appears on the welcome screen, the project overview and
+some empty panels, and **Stand banter** adds short jokes (Italian or
+English); both can be switched off separately. The artwork never appears
+in saved images or exports.
+
+The default Manga illustration is GBX's own mascot, a detective bacterium
+drawn in SVG. An optional pack of JoJo-themed pictures can be placed in
+`ui/src/assets/manga/` for local builds (see the LEGGIMI.txt there): it
+portrays third-party characters, so it is excluded from the repository
+and from the official installers.
+
+### Locus notebook and session provenance
+
+Use **Note at locus** from the detail sidebar, or open **Analysis → Locus
+notebook**. Notes attach to the chosen selection, feature or visible
+window. Add tags and workflow status, filter and export TSV. Save the
+.gbx project to persist notes. Drafts remain available while switching
+panels, and must be recorded before they are included in a saved project.
+
+A .gbx project also restores file-backed tracks and their visibility,
+regulatory evidence and the selected DE engine. Text-uploaded and
+generated tracks are session-bound. Recreate a regulatory evidence BED
+track from the evidence saved in the project. GenBank annotation edits
+use **Save annotation (GenBank)** separately.
+
+**Analysis → Export session provenance** writes a local JSON manifest
+with reference identifiers, BAM audit results, requested and resolved
+library settings, the current DE contrast and track inventory. It uses
+file basenames and keeps notebook text in the project. Use analysis
+exports for result matrices and count tables.
+
+### Project overview
+
+**Overview** gives quick access to sample quality, regulatory evidence,
+project saving, recent bookmarks and notes marked for follow-up. In
+Manga with Stand banter enabled it is called **Case Board** (same content). The Stand
+dialogue has separate Italian and English settings. The command palette
+shows recent tools first and recognizes selected Italian aliases.
+
+Use **Notebook → Share filtered JSON** to exchange a subset of notes.
+**Import notebook JSON** checks contig names, accessions and lengths
+against the open assembly. Imports add valid notes, skip existing IDs
+and report conflicts without overwriting local edits. These reference
+fields are compatibility checks, rather than sequence checksums.
+
+Under **Samples → Sample sheet**, export a JSON containing BAM basenames,
+display names and conditions. Import shows a preview. **Apply labels**
+validates filenames against the loaded BAMs and updates their metadata
+as one batch. Ambiguous basenames must be resolved first. Save the
+project to keep the new labels. Use **Copy locus coordinates** in the
+command palette for a 1-based inclusive interval.
+
 ## Development
 
-Requirements: stable [Rust](https://rustup.rs) and Node.js 20 or later. On Linux, Tauri's system libraries (`libwebkit2gtk-4.1-dev` and similar).
+The sample workflow opens Sample QC after loading the example genome and six
+simulated RNA-seq BAMs. Use **Analysis → Differential expression** after checking
+the sample status and conditions. When the example BAMs are missing, GBX opens
+the example genome and explains that the RNA-seq walkthrough requires them.
+
+
+Requirements: stable [Rust](https://rustup.rs) and Node.js 22.12 or later (22 LTS recommended). On Linux, Tauri's system libraries (`libwebkit2gtk-4.1-dev` and similar).
 
 ```bash
-npm install && npm --prefix ui install
+npm ci && npm ci --prefix ui
 
 npm run dev                      # desktop app with live reload
 npm run build                    # installer for this system (target/release/bundle/)

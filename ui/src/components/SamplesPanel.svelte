@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { isDesktop } from '../lib/api';
+  import { isDesktop, saveText } from '../lib/api';
+  import { app, notify } from '../lib/store.svelte';
+  import { parseSampleSheet, sampleSheetJson, type SampleSheetRow } from '../lib/sample-sheet';
   import { num } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
   import {
@@ -17,6 +19,63 @@
   } from '../lib/samples.svelte';
 
   let pathInput = $state('');
+  let fileInput = $state<HTMLInputElement>();
+  let sheetRequest = 0;
+  let sheet = $state<{ genomeId: number; contents: string; rows: SampleSheetRow[] } | null>(null);
+  const currentSheet = $derived(sheet?.genomeId === app.genome?.id ? sheet : null);
+
+  async function exportSheet() {
+    try {
+      await saveText('GBX_sample_sheet.json', sampleSheetJson(rna.samples), 'json', 'GBX sample sheet');
+    } catch (e) {
+      notify(`Could not export sample sheet: ${e instanceof Error ? e.message : e}`, 'error');
+    }
+  }
+
+  async function readSheet(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    sheet = null;
+    const id = ++sheetRequest;
+    const genomeId = app.genome?.id;
+    if (!file || genomeId === undefined) return;
+    if (file.size > 20_000_000) {
+      notify('Sample sheet exceeds the 20 MB project limit.', 'error');
+      return;
+    }
+    try {
+      const contents = await file.text();
+      if (app.genome?.id !== genomeId || id !== sheetRequest) return;
+      sheet = { genomeId, contents, rows: parseSampleSheet(contents, rna.samples) };
+    } catch (e) {
+      if (id !== sheetRequest || app.genome?.id !== genomeId) return;
+      notify(`Could not read sample sheet: ${e instanceof Error ? e.message : e}`, 'error');
+    }
+  }
+
+  function applySheet() {
+    if (!currentSheet) return;
+    try {
+      const rows = parseSampleSheet(currentSheet.contents, rna.samples);
+      const baseline = new Set(currentSheet.rows.map((row) => row.id));
+      if (rows.some((row) => !baseline.has(row.id))) {
+        throw new Error('The sample list changed. Reopen this sheet to review it again.');
+      }
+      const changes = new Map(rows.map((row) => [row.id, row]));
+      for (const sample of rna.samples) {
+        const replacement = changes.get(sample.id);
+        if (!replacement) continue;
+        sample.name = replacement.name;
+        sample.condition = replacement.condition;
+      }
+      if (rows.length) rna.version++;
+      sheet = null;
+      notify(`Updated ${rows.length} sample labels. Save the project to keep them.`);
+    } catch (e) {
+      notify(`Sample sheet was not applied: ${e instanceof Error ? e.message : e}`, 'error');
+    }
+  }
   let mapq = $state(rna.minMapq);
   let multi = $state(rna.countMultimapping);
   const changed = $derived(mapq !== rna.minMapq || multi !== rna.countMultimapping);
@@ -87,10 +146,34 @@
         <button onclick={addFromInput} disabled={!pathInput.trim()}>Add</button>
       </div>
     {/if}
-    <p class="hint">Each BAM needs its index next to it (.bai or .csi, made by <code>samtools index</code>). BAM sequences are matched to the genome by name.</p>
+    <p class="hint">Each BAM needs its index next to it (.bai or .csi, made by <code>samtools index</code>). BAM references are checked against the assembly by name or accession and length.</p>
   </div>
 
   {#if rna.samples.length}
+    <details class="sheet">
+      <summary>Sample sheet <HelpButton id="sample-sheet" /></summary>
+      <p class="hint">Rename all samples and set their conditions in one step: export the list, edit names and conditions in a text editor, then import it. Nothing changes until you press Apply.</p>
+      <div class="sheet-actions">
+        <button onclick={exportSheet}>Export JSON</button>
+        <button onclick={() => fileInput?.click()}>Preview import</button>
+        <input type="file" accept=".json,application/json" hidden bind:this={fileInput} onchange={readSheet} />
+      </div>
+      {#if currentSheet}
+        <p>{currentSheet.rows.length} samples in the file. Changing a condition changes the groups compared in Differential expression.</p>
+        <ul class="sheet-rows">
+          {#each currentSheet.rows as row (row.id)}
+            {@const old = rna.samples.find((x) => x.id === row.id)}
+            <li><strong>{row.file}</strong>:
+              {#if old && old.name === row.name && old.condition === row.condition}<span class="same">no change</span>
+              {:else}
+                {#if old && old.name !== row.name}name {old.name} → <b>{row.name}</b>{/if}{#if old && old.name !== row.name && old.condition !== row.condition}; {/if}{#if old && old.condition !== row.condition}condition {old.condition} → <b>{row.condition}</b>{/if}
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        <div class="sheet-actions"><button class="primary" onclick={applySheet} disabled={!currentSheet.rows.length}>Apply labels</button><button onclick={() => (sheet = null)}>Cancel</button></div>
+      {/if}
+    </details>
     <ul>
       {#each rna.samples as s (s.id)}
         <li class:expanded={rna.expanded === s.id}>
@@ -183,6 +266,10 @@
     flex: 1;
     min-height: 0;
   }
+  .sheet { margin-block: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+  .sheet summary { cursor: pointer; font-weight: 600; }
+  .sheet-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+  .sheet-rows { max-height: 150px; overflow: auto; overflow-wrap: anywhere; }
   .add {
     display: grid;
     gap: 8px;
@@ -357,4 +444,5 @@
   select {
     width: 100%;
   }
+  .same { color: var(--ink-muted); }
 </style>

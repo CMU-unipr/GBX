@@ -1,0 +1,126 @@
+GBX 0.8.0 — HANDOFF PER L'IDE
+Revisione del 4 dicembre 2026
+
+OBIETTIVO
+Ripartire dal pacchetto GBX_0.8.0_revisione.zip e verificare la patch nel
+repository di sviluppo. Apri GBX/ come root dell'IDE. Tratta i sorgenti
+come una revisione della 0.8.0. Il pacchetto contiene i sorgenti completi,
+lockfile, risorse Tauri, workflow, dataset e test. Gli installer sono
+da compilare dopo la verifica.
+
+1. INTERVENTI
+
+- App.svelte — schermata iniziale più semplice, con import, esempio e
+  collegamenti alla guida. La barra del workspace appare a genoma aperto.
+  L'esempio porta a Sample QC, prima del confronto. Verifica la presenza
+  dei sei BAM. Se mancano, apre il genoma con un messaggio persistente.
+  Gestisce anche il doppio avvio durante il caricamento. Le schede inferiori
+  scorrono orizzontalmente con Guida e Ingrandisci sempre fuori dallo scroll.
+  Le larghezze dei pannelli laterali si adattano alla finestra.
+- samples.svelte.ts — chiave del contrasto comprensiva di campioni,
+  condizioni, metodo, FDR, libreria, versione dell'annotazione e revisione
+  dei conteggi. Un risultato tardivo viene ignorato. Le chiamate identiche
+  in corso sono deduplicate. Un nuovo tentativo è disponibile dopo errore.
+  Campioni in scansione o falliti bloccano il contrasto che li include.
+  I conteggi e le liste che arrivano da un genoma precedente sono ignorati.
+- DEPanel, CountsTable, ExpressionChart e MapPanel — visualizzano solo
+  un risultato per il contrasto corrente. Il CSV della DE include soglia
+  FDR, numerosità, condizioni e stato del test. I conteggi descrittivi
+  rimangono disponibili dai pannelli dedicati. Il calcolo Rust è quello
+  della 0.8.0.
+- SearchBox.svelte — una risposta di ricerca superata non riapre il menu
+  dopo cancellazione, cambio query o cambio genoma.
+- VariantsPanel.svelte e help.ts — Only PASS accetta l'esplicito PASS.
+  Guida aggiornata per FDR, padj mancante e interpretazione di CAI.
+- package.json, package-lock.json e README.md — metadati root coerenti
+  con GBX 0.8.0 e comandi di installazione da lockfile.
+- testdata/example — sei BAM e sei BAI ricostruiti dal simulatore incluso
+  con seed 5 e parametri documentati. Sono fixture sintetiche didattiche.
+- review/GBX_review.md — revisione scientifica e UX in inglese, sezioni A–I,
+  feedback sulle 17 schermate, 10 priorità e riepilogo JSON.
+- review/GBX_workspace_concept.png — mockup per una futura evoluzione
+  del workspace. Dati illustrativi e layout proposto.
+
+2. ESITO DELLE VERIFICHE
+
+PASS  Logica TypeScript con Node 24, usando richieste e stato simulati.
+      Casi: deduplicazione, modifica simultanea di metodo e FDR, risultato
+      tardivo, cambio scansione, errore e retry, scansione in corso,
+      campione fallito, cambio genoma, conteggi e liste tardivi.
+PASS  Logica di avvio esempio con API simulate. Path Windows, doppio clic,
+      presenza di sei BAM, apertura QC, file mancanti e fallimento import.
+PASS  Sintassi degli script TypeScript estratti dai componenti Svelte.
+PASS  292.134 record BAM rigenerati: checksum CRC dei blocchi BGZF,
+      quattro record di riferimento per campione, ordine, limiti,
+      consumo CIGAR e indici BAI verificati con un lettore Python.
+PASS  Le righe di entrambe le truth table coincidono con quelle fornite.
+      Le sole differenze nelle tabelle rigenerate sono le intestazioni.
+DA FARE  svelte-check e compilazione Vite. npm ci ha restituito HTTP 403
+         sul download di dipendenze in questo ambiente.
+DA FARE  Suite Rust, DESeq2/R, app desktop Tauri e smoke test dei pacchetti.
+         Cargo e R non erano disponibili. Il lanciatore Chromium locale
+         puntava a un eseguibile assente. I test su Node simulano le API
+         e non misurano il comportamento end-to-end.
+DA FARE  Convalida BAM/BAI con samtools e noodles. Per produrre le fixture
+         in questo ambiente ho usato il simulatore del progetto con un
+         adattatore temporaneo Python per lettura GenBank e scrittura
+         BAM/BGZF/BAI. È possibile rigenerarle con Biopython e samtools
+         seguendo le istruzioni nel README della cartella example.
+
+3. COMANDI DALLA ROOT GBX/
+
+  node review/test-ui-state.mjs
+  python3 review/verify-demo-bam.py
+
+  npm ci
+  npm ci --prefix ui
+  npm --prefix ui run check
+  npm --prefix ui run build
+  cargo test --locked -p locus-core -p locus-dev
+
+  samtools quickcheck -v testdata/example/*.bam
+  samtools idxstats testdata/example/control_1.bam
+  samtools view -c testdata/example/control_1.bam NZ_TSY010000001:1000-2500
+
+  npm run web
+  npm run dev
+
+Per la modalità web aprire http://127.0.0.1:7878. Per npm run dev servono
+anche i prerequisiti Tauri della piattaforma. Se rigeneri le fixture con
+il toolchain standard, usa una cartella temporanea, confronta le righe
+delle truth table e poi copia i BAM e i rispettivi BAI in testdata/example.
+
+4. TEST MANUALE DI ACCETTAZIONE
+
+1) Apri lo ZIP su una macchina con dipendenze disponibili. Esegui i test
+   sopra e apri GBX con un profilo pulito a 960×600 e 1440×900.
+2) In luce e buio prova Tab, Invio, Guide, drop di un GenBank multi-record,
+   ricerca tra contig, sequenza e dettagli. Apri Analysis e verifica
+   scorrimento delle schede, accesso alla guida e ingrandimento.
+3) In una nuova sessione scegli Try the example. Verifica quattro record,
+   sei campioni, orientamento, indicizzazione e apertura di Sample QC.
+   Ripeti su una copia con un BAM spostato temporaneamente fuori dalla
+   cartella. Deve aprirsi il genoma e comparire l'avviso persistente.
+4) In Differential expression scegli heat contro control. Cambia FDR e
+   motore velocemente e controlla che risultati ed export si riferiscano
+   ai parametri attivi. Prova errore di R, Retry comparison, rimozione e
+   ricaricamento dei campioni, 1 vs 1 e un nuovo genoma durante il calcolo.
+5) Apri un VCF con record PASS e record con FILTER=. Verifica che solo l'esplicito
+   PASS deve passare quando spunti Only PASS. Prova export e progetto.
+6) Ispeziona un contig circolare e uno lineare, seleziona un locus, esporta
+   una figura e prova il round trip di un GenBank aggiornato su una copia.
+
+5. PROMPT DA INCOLLARE NELL'IDE
+
+Leggi questo handoff, review/GBX_review.md e i risultati delle verifiche.
+Confronta il pacchetto con il ramo che contiene la versione 0.8.0 e importa
+la patch conservando eventuali modifiche successive. Esegui la build
+frontend, la suite Rust e lo smoke test Tauri con i BAM inclusi; documenta
+esito e versioni. Correggi le regressioni di compilazione o runtime prima
+di cambiare gli algoritmi scientifici. Poi affronta la verifica
+dell'identità della reference BAM (nome, lunghezza, digest se disponibile,
+alias espliciti) con fixture positive e negative. In seguito prepara
+provenienza della DE, benchmark di calibrazione e correzione AF/AD per
+allele VCF. Le proposte UI nel mockup sono da valutare con le attività
+d'uso elencate sopra. Consegna un diff leggibile, esiti dei test e lista
+delle decisioni aperte.

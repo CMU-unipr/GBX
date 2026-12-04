@@ -1,0 +1,1347 @@
+--- /dev/null
++++ b/GBX_HANDOFF_CLAUDE_STAND_EDITION.txt
+@@ -0,0 +1,151 @@
++GBX 0.8.0 — STAND EDITION
++Handoff per Claude e per l’IDE
++Data 4 dicembre 2026
++
++Apri GBX/ come root. Questo pacchetto contiene i sorgenti completi e
++include le revisioni precedenti Regolazione, Manga e Workspace Anime.
++La versione dichiarata resta 0.8.0. Stand Edition identifica lo ZIP
++di revisione e le opzioni grafiche, non un rilascio binario.
++
++BASELINE E TRACCIABILITÀ
++Baseline: GBX_0.8.0_revisione_workspace_anime.zip
++SHA-256: c26126514f4b7c0c04b2829306dcc3688142efc3c3df33d8f84a6f77dfdaa349
++
++- review/CHANGESET_STAND.tsv elenca i file aggiunti/modificati rispetto
++  a quella base, con hash SHA-256 prima e dopo.
++- review/stand-source.patch è il diff testuale della revisione.
++  È applicabile dalla root GBX della baseline con patch -p1.
++  La nuova tavola binaria è già inclusa nel progetto aggiornato.
++- I precedenti documenti di handoff restano nella root per seguire
++  la storia delle revisioni. Per lo stato finale usa questo documento.
++
++COSA È STATO AGGIUNTO, E PERCHÉ
++
++1. TACCUINO PER LOCUS
++   Dove: Analysis → Locus notebook; Note at locus nei dettagli di una
++   feature o Note at selection nei dettagli di una regione.
++   Azione: registrare osservazione, titolo, tag e stato candidate /
++   reviewed / follow-up. Ogni riga conserva contig, lunghezza,
++   coordinate, data di creazione e modifica. Il pannello permette
++   filtro testuale e per stato, riapertura del locus, modifica,
++   rimozione con undo e TSV del sottoinsieme filtrato.
++   Perché: consente di riprendere un'ispezione e ritrovare sull'assembly
++   ciò che è stato osservato. Reviewed è uno stato del workflow.
++   Le coordinate del TSV sono 1-based inclusive. Il progetto conserva
++   il testo originale, inclusi a capo. L'export TSV appiattisce a capo
++   e tabulazioni e protegge le celle di testo che iniziano come formule.
++   I draft restano disponibili tra pannelli. Record note aggiunge il
++   draft al taccuino, Save project registra le note nel file .gbx.
++
++2. RIPRISTINO SESSIONE PIÙ FEDELE
++   Le tracce caricate da percorso (BED, bedGraph, WIG e VCF, compresse
++   comprese) si salvano nel .gbx con la loro visibilità. Si tenta il
++   percorso originale e poi un file con lo stesso nome accanto al
++   progetto. Le tracce mancanti o rifiutate sono riepilogate.
++   Restano ripristinabili il motore DE, le evidenze e le note.
++   Perché: riaprire un progetto deve ritrovare la configurazione usata
++   per interpretare il locus. Le tracce importate come testo e le copie
++   BED generate restano di sessione. Le evidenze regolatorie restano
++   nel .gbx, quindi la relativa traccia BED può essere rigenerata.
++   Il progetto serializzato rispetta il limite del lettore da 20 MB.
++   Il progetto precedente, senza questi campi, è ancora apribile.
++
++3. PROVENIENZA ESPORTABILE
++   Dove: Analysis → Export session provenance.
++   Il JSON riporta assembly e contig, configurazione dei campioni,
++   strand richiesto e risolto, audit BAM, parametri di quantificazione,
++   contrasto/FDR/metodo DE, metadati del risultato corrente e inventario
++   delle tracce. Per facilitare la condivisione usa nomi file senza i
++   percorsi assoluti. Nel JSON compaiono solo le numerosità delle note
++   e delle evidenze. I dati e le matrici restano negli export dedicati.
++   Perché: separa un riepilogo riproducibile dalle impostazioni locali.
++
++4. RISPOSTE TARDIVE E TUTELA DEL LAVORO
++   Le richieste per dati di traccia vengono deduplicate. Il risultato
++   è accettato se appartiene ancora alla richiesta della vista corrente.
++   Un import di traccia concluso dopo un cambio assembly viene scartato
++   dall'interfaccia. Il reset del cache delle feature invalida anche
++   richieste già partite. Cambio assembly: richiesta di conferma in
++   presenza di annotazioni o note non salvate, inclusi i draft
++   compilati. Ctrl/⌘+S salva il progetto, Save annotation scrive
++   GenBank separatamente. Non è stato aggiunto un blocco alla chiusura
++   della finestra desktop. Le preferenze di aspetto restano locali.
++
++5. JOJO E GRAFICA
++   Settings → Appearance. Manga e Classic; illustrazioni e Stand banter
++   controllabili separatamente all'interno di Manga. Nuova tavola
++   nel notebook vuoto con Rohan, Heaven’s Door e un batterio detective.
++   Le nuove battute accompagnano avvio, segnalibri, salvataggio note
++   e schermate vuote di QC, Variants e Regolazione. Sono testi
++   giocosi originali. Stati scientifici, nomi delle azioni ed export
++   restano funzionali. I colori sono quelli della palette Manga
++   revisionata in precedenza. Il cambio palette ridisegna il canvas.
++
++FILE DA LEGGERE PER PRIMI
++  ui/src/components/LocusNotebook.svelte
++  ui/src/lib/notebook.ts
++  ui/src/lib/session-report.ts
++  ui/src/lib/project.ts
++  ui/src/lib/tracks.svelte.ts
++  ui/src/lib/viewdata.ts
++  review/test-notebook-session.mjs
++  review/test-workspace.mjs
++
++VERIFICATO
++Passano la validazione note/coordinate, filtri, TSV, serializzazione .gbx
++con note e tracce, compatibilità legacy, inventario del JSON, esclusione
++di risposte tardive e controlli precedenti sui BAM/BAI sintetici. Sono
++controllati anche decodifica delle tavole, coppie testo/sfondo selezionate
++e sintassi degli script TypeScript nei componenti. I test delle API
++desktop usano risposte simulate.
++
++PENDENTE
++Build completa e collaudo desktop. npm ci è respinto con HTTP 403;
++Cargo e l'eseguibile Chromium sono assenti in questo ambiente.
++Questo include il test compilato del matcher BAM aggiunto nella
++revisione precedente. Non trattare le prove simulate come test E2E.
++
++COMANDI DALLA ROOT GBX/
++  node review/test-notebook-session.mjs
++  node review/test-workspace.mjs
++  node review/test-ui-state.mjs
++  node review/test-locus-compare.mjs
++  node review/test-regulatory-evidence.mjs
++  python3 review/verify-demo-bam.py
++
++  npm ci
++  npm ci --prefix ui
++  npm --prefix ui run check
++  npm --prefix ui run build
++  cargo test --locked -p locus-core -p locus-dev
++  npm run dev
++
++CHECKLIST DI ACCETTAZIONE
++1. Avvia la demo. Apri una feature e Note at locus. Compila un draft,
++   passa ad Analysis e rientra. Registra la nota, cambia stato, esporta
++   il filtro, elimina e ripristina. Salva il .gbx e riaprilo.
++2. Carica un VCF e un BED da percorso reale. Nascondi il BED, salva
++   e riapri. Controlla contenuto e visibilità. Ripeti su una copia con
++   un file mancante. Prova anche una traccia su file accanto al progetto.
++3. Conferma che un progetto vecchio si riapra e che DESeq2 rimanga
++   selezionato se richiesto dal nuovo .gbx. Prova i casi no-R e BAM
++   con reference incompatibile.
++4. Muoviti rapidamente tra contig e zoom. Verifica che annotazioni
++   e tracce non riappaiano da finestre vecchie. Carica una seconda
++   assembly durante una query e controlla che non contamini la vista.
++5. Con note o annotazioni non salvate, prova un cambio assembly e
++   annulla. Verifica che la sessione corrente resti aperta. Registra
++   il draft, salva il progetto o esporta GenBank dove appropriato.
++6. Esporta session provenance e verifica assembly, campioni, audit e
++   metodo. Controlla che non contenga i testi delle note.
++7. Prova 960×600 e 1440×900, chiaro/scuro, Classic, Manga senza
++   grafica e Manga senza banter. Controlla keyboard-only, focus,
++   filtri, contrasto delle tabelle e altezza del pannello.
++
++PROMPT DA INCOLLARE IN CLAUDE
++Leggi questo file e confronta GBX/ con il ramo attuale. Se il ramo
++è identico alla baseline, usa il diff testuale o copia i file dal
++pacchetto. Se diverge, integra selettivamente usando CHANGESET_STAND.tsv.
++Conserva anche la tavola gbx-notebook.webp. Esegui i test e la checklist
++e correggi regressioni prima di creare installer. Documenta risultati,
++versioni, sistemi operativi ed eventuali limiti di visualizzazione.
+--- a/README.md
++++ b/README.md
+@@ -129,6 +129,30 @@
+ regulation and variants empty states use local WebP illustrations.
+ The artwork is decorative and stays out of analysis exports.
+ 
++### Locus notebook and session provenance
++
++Use **Note at locus** from the detail sidebar, or open **Analysis → Locus
++notebook**. Notes attach to the chosen selection, feature or visible
++window. Add tags and workflow status, filter and export TSV. Save the
++.gbx project to persist notes. Drafts remain available while switching
++panels, and must be recorded before they are included in a saved project.
++
++A .gbx project also restores file-backed tracks and their visibility,
++regulatory evidence and the selected DE engine. Text-uploaded and
++generated tracks are session-bound. Recreate a regulatory evidence BED
++track from the evidence saved in the project. GenBank annotation edits
++use **Save annotation (GenBank)** separately.
++
++**Analysis → Export session provenance** writes a local JSON manifest
++with reference identifiers, BAM audit results, requested and resolved
++library settings, the current DE contrast and track inventory. It uses
++file basenames and keeps notebook text in the project. Use analysis
++exports for result matrices and count tables.
++
++**Settings → Appearance → Stand banter** separately controls the Manga
++one-liners. The Locus notebook illustration features Rohan and Heaven’s
++Door with an unusually inquisitive bacterium.
++
+ ## Development
+ 
+ The sample workflow opens Sample QC after loading the example genome and six
+--- /dev/null
++++ b/review/test-notebook-session.mjs
+@@ -0,0 +1,96 @@
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++import { stripTypeScriptTypes } from 'node:module';
++import vm from 'node:vm';
++import { readBookmarks } from '../ui/src/lib/bookmarks.ts';
++
++const noteModule = await readFile('ui/src/lib/notebook.ts', 'utf8');
++const noteContext = vm.createContext({ readBookmarks });
++vm.runInContext(stripTypeScriptTypes(noteModule.replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
++  '\nObject.assign(globalThis, { findNotes, readNotes, notebookTsv, noteTags });', noteContext);
++const { findNotes, readNotes, notebookTsv, noteTags } = noteContext;
++
++const record = { index: 0, name: 'ctg-1', accession: 'ACC', length: 864, circular: true };
++const locus = { label: 'Promoter window', record: 'ctg-1', recordLength: 864, start: 5, end: 15 };
++const note = { id: 'one', locus, text: 'Possible peak\nReview replicates', tags: ['peak'],
++  status: 'candidate', createdAt: '2026-12-04T20:00:00Z', updatedAt: '2026-12-04T20:00:00Z' };
++const plain = (value) => JSON.parse(JSON.stringify(value));
++assert.deepEqual(plain(noteTags('RNA, coverage, RNA, , Peak')), ['rna','coverage','peak']);
++assert.deepEqual(plain(readNotes([note, note, {...note,id: 'bad', status: 'fixed'}], [record])), [note]);
++assert.equal(readNotes([note], [{...record, length: 150}]).length, 0);
++assert.deepEqual(plain(findNotes([note], 'promoter replicates', 'candidate')), [note]);
++assert.deepEqual(plain(findNotes([note], 'promoter', 'reviewed')), []);
++assert.match(notebookTsv([note]), /\t6\t15\tcandidate\tpeak\tPossible peak Review replicates\t/);
++assert.match(notebookTsv([{...note, text: '=1+2'}]), /\t'=1\+2\t/);
++console.log('PASS: notebook coordinate validation, deduplication, tags, search and safe TSV formatting.');
++
++async function loadVm(file, exports, context) {
++  const source = await readFile(file, 'utf8');
++  const code = source.replace(/^import .*$/gm, '').replace(/^export /gm, '');
++  vm.createContext(context);
++  const externalClass = exports.includes('ViewData') ? 'ViewData' : '';
++  vm.runInContext(stripTypeScriptTypes(code, { mode: externalClass ? 'transform' : 'strip' }) + `\nObject.assign(globalThis, { ${exports} });`, context);
++  return context;
++}
++
++const session = await loadVm('ui/src/lib/session-report.ts', 'buildSessionReport', {
++  app: { genome: { name: 'x', path: 'C:\\private\\unit.gbk', format: 'genbank', records: [record] }, start: 5.2, end: 15.1, edits: 2, notes: [note], bookmarks: [locus] },
++  rna: { library: 'auto', minMapq: 10, countMultimapping: false, normalize: true, unit: 'tpm',
++    deA: 'control', deB: 'treated', deMethod: 'deseq2', fdr: 0.05, samples: [
++      { path: '/private/sample.bam', name: 'a', condition: 'control', status: 'done', matchedRecords: 1, unmatchedReferences: [], result: {} }
++    ] },
++  pred: {evidence: [{}]}, tracks: {list: [{id: 1, name: 'x.vcf'}], filePaths: {1:'/private/x.vcf'}, hidden: [1]},
++  libraryOf: () => 'reverse', currentDe: () => null, currentRecord: () => record,
++});
++const manifest = session.buildSessionReport();
++const json = JSON.stringify(manifest);
++assert.equal(manifest.assembly.filename, 'unit.gbk');
++assert.equal(manifest.assembly.unsavedAnnotationEdits, 2);
++assert.equal(manifest.view.start, 6);
++assert.equal(manifest.view.end, 16);
++assert.equal(manifest.samples[0].resolvedLibrary, 'reverse');
++assert.equal(manifest.differentialExpression.currentResult, null);
++assert.equal(manifest.tracks[0].visible, false);
++assert.ok(!json.includes('private'));
++assert.ok(!json.includes(note.text));
++console.log('PASS: provenance captures the current context without full paths or note contents.');
++
++const requests = [];
++const call = (command, args) => new Promise((resolve, reject) => requests.push({ command, args, resolve, reject }));
++const contexts = await loadVm('ui/src/lib/tracks.svelte.ts', 'tracks, addTrackPaths, loadTrackRegions, resetTracks', {
++  app: {genome: {id: 1}, record: 0, version: 1, start: 0, end: 100},
++  call, notify() {}, $state: (value) => value,
++});
++const importOld = contexts.addTrackPaths(['/test/old.vcf']);
++contexts.app.genome = {id: 2};
++contexts.resetTracks();
++requests.shift().resolve({id: 9, name:'old.vcf', unmatched:[], count:1, kind:'variants'});
++await importOld;
++assert.equal(contexts.tracks.list.length, 0);
++const importing = contexts.addTrackPaths(['/test/current.vcf']);
++requests.shift().resolve({id: 10, name:'current.vcf', unmatched:[], count:1, kind:'variants'});
++await importing;
++assert.equal(contexts.tracks.filePaths[10], '/test/current.vcf');
++const oldRegion = contexts.loadTrackRegions(350);
++contexts.app.record = 1;
++const newRegion = contexts.loadTrackRegions(350);
++const first = requests.shift(), second = requests.shift();
++second.resolve({kind: 'variants', items: [{label: 'new'}]});
++await newRegion;
++first.resolve({kind: 'variants', items: [{label: 'old'}]});
++await oldRegion;
++assert.equal(contexts.tracks.region[10].data.items[0].label, 'new');
++console.log('PASS: delayed track import and region data cannot overwrite the current assembly or contig.');
++
++const view = await loadVm('ui/src/lib/viewdata.ts', 'ViewData', {call, setTimeout, clearTimeout});
++const v = new view.ViewData(() => {});
++v.ensure(1, 0, 0, 1000, 0, 100, false, 11, 350, false);
++v.reset();
++v.ensure(1, 0, 0, 1000, 0, 100, false, 11, 350, false);
++const old = requests.shift(), fresh = requests.shift();
++old.resolve({features: [{id: 1}], truncated: true});
++fresh.resolve({features: [{id: 2}], truncated: false});
++await Promise.resolve();
++assert.equal(v.features[0].id, 2);
++assert.equal(v.truncated, false);
++console.log('PASS: reset invalidates in-flight annotation responses even with the same window.');
+--- a/review/test-ui-state.mjs
++++ b/review/test-ui-state.mjs
+@@ -86,6 +86,7 @@
+   railTab: 'contigs', bottomTab: 'features', tableH: 250,
+   rna: {samples: []}, opens: [], bamImports: [], allPresent: true, rejectOpen: false,
+ };
++example.canReplaceGenome = () => true;
+ example.exampleDir = async () => 'C:\\example';
+ example.call = async (command) => command === 'file_exists' ? example.allPresent : null;
+ example.openPath = async (path) => {
+--- a/review/test-workspace.mjs
++++ b/review/test-workspace.mjs
+@@ -5,6 +5,12 @@
+ import { makeBookmark, bookmarkRecord, readBookmarks } from '../ui/src/lib/bookmarks.ts';
+ import { evidenceTsv, parseRegulatoryEvidence } from '../ui/src/lib/regulation.ts';
+ import { presetConfig, TRACK_PRESETS } from '../ui/src/lib/track-presets.ts';
++
++const noteModule = await readFile('ui/src/lib/notebook.ts', 'utf8');
++const noteContext = vm.createContext({ readBookmarks });
++vm.runInContext(stripTypeScriptTypes(noteModule.replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
++  '\nObject.assign(globalThis, { readNotes });', noteContext);
++const { readNotes } = noteContext;
+ 
+ const record = { index: 0, name: 'ctg-1', length: 864 };
+ const other = { index: 1, name: 'ctg-2', length: 301 };
+@@ -32,13 +38,25 @@
+ const importedEvidence = parseRegulatoryEvidence(
+   'contig\tcontig_length\tstart\tend\tstrand\tkind\tstatus\tlabel\tmethod\tsource\n' +
+   'ctg-1\t864\t8\t8\t+\tTSS\tcandidate\tExample\tFixture\tTest\n', [record]);
++const exampleNote = {
++  id: 'n1', locus: bookmark, text: 'Peak overlaps the candidate region', tags: ['peak'],
++  status: 'candidate', createdAt: '2026-12-04T20:00:00Z', updatedAt: '2026-12-04T20:05:00Z',
++};
+ const sandbox = {
++  tracks: { list: [{id: 20}, {id: 99}], filePaths: {20: '/test/variants.vcf'}, hidden: [20] },
++  readNotes,
++  isTrackFile: (path) => path.endsWith('.vcf'),
++  async addTrackPaths(paths) {
++    sandbox.tracks.list = [{id: 65}];
++    sandbox.tracks.filePaths[65] = paths[0];
++    return sandbox.tracks.list;
++  },
+   pred: { evidence: importedEvidence },
+   evidenceTsv,
+   parseRegulatoryEvidence,
+-  app: { genome: { id: 1, path: '/test/assembly.gbk', records: [record] }, bookmarks: [bookmark],
++  app: { genome: { id: 1, path: '/test/assembly.gbk', records: [record] }, bookmarks: [bookmark], notes: [exampleNote],
+     settings: {appearance: 'manga', theme: 'light', showFrames: true}, start: 0, end: 200 },
+-  rna: {samples: [], library: 'auto', groupTracks: false},
++  rna: {samples: [], library: 'auto', groupTracks: false, deMethod: 'deseq2'},
+   isDesktop: true,
+   readBookmarks,
+   saveSettings() {},
+@@ -51,12 +69,17 @@
+   },
+ };
+ sandbox.currentRecord = () => sandbox.app.genome.records[0];
+-sandbox.installGenome = (genome) => { sandbox.app.genome = genome; sandbox.app.bookmarks = []; sandbox.pred.evidence = []; };
++sandbox.installGenome = (genome) => {
++  sandbox.app.genome = genome; sandbox.app.bookmarks = []; sandbox.app.notes = []; sandbox.pred.evidence = [];
++  sandbox.tracks.list = []; sandbox.tracks.hidden = []; sandbox.tracks.filePaths = {};
++};
+ vm.createContext(sandbox);
+ vm.runInContext(stripTypeScriptTypes(source.replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
+   '\nObject.assign(globalThis, { buildProject, loadProject });', sandbox);
+ const saved = sandbox.buildProject();
+ assert.deepEqual(JSON.parse(JSON.stringify(saved.bookmarks)), [bookmark]);
++assert.deepEqual(JSON.parse(JSON.stringify(saved.fileTracks)), [{ path: '/test/variants.vcf', hidden: true }]);
++assert.deepEqual(JSON.parse(JSON.stringify(saved.notes)), [exampleNote]);
+ await sandbox.loadProject(JSON.stringify({...saved, settings: { appearance: 'classic', theme: 'dark', showFrames: false }}),
+   '/test/sample.gbx', sandbox.installGenome);
+ assert.equal(sandbox.app.genome.id, 2);
+@@ -64,10 +87,20 @@
+ assert.equal(sandbox.app.settings.theme, 'dark');
+ assert.equal(sandbox.app.bookmarks[0].label, bookmark.label);
+ assert.deepEqual(sandbox.pred.evidence, importedEvidence);
++assert.equal(sandbox.app.notes[0].id, 'n1');
++assert.equal(sandbox.rna.deMethod, 'deseq2');
++assert.equal(sandbox.tracks.hidden[0], 65);
++assert.equal(sandbox.tracks.filePaths[65], '/test/variants.vcf');
+ delete saved.bookmarks;
+ delete saved.regulatoryEvidenceTsv;
++delete saved.notes;
++delete saved.fileTracks;
++delete saved.rna.deMethod;
+ await sandbox.loadProject(JSON.stringify(saved), '/test/legacy.gbx', sandbox.installGenome);
+ assert.equal(sandbox.app.bookmarks.length, 0);
++assert.equal(sandbox.app.notes.length, 0);
++assert.equal(sandbox.tracks.list.length, 0);
++assert.equal(sandbox.rna.deMethod, 'builtin');
+ assert.deepEqual(sandbox.pred.evidence, []);
+ console.log('PASS: bookmark bounds and assembly matching, four presets, .gbx bookmark and regulatory evidence round-trip, legacy project compatibility and local appearance.');
+ 
+--- a/ui/src/App.svelte
++++ b/ui/src/App.svelte
+@@ -13,6 +13,7 @@
+   import CountsTable from './components/CountsTable.svelte';
+   import DEPanel from './components/DEPanel.svelte';
+   import CommandPalette from './components/CommandPalette.svelte';
++  import LocusNotebook from './components/LocusNotebook.svelte';
+   import LocusCompare from './components/LocusCompare.svelte';
+   import SampleQC from './components/SampleQC.svelte';
+   import ContigTable from './components/ContigTable.svelte';
+@@ -29,6 +30,7 @@
+   import HelpButton from './components/HelpButton.svelte';
+   import { rna, addBams, refreshSamples, resetSamples } from './lib/samples.svelte';
+   import { call, chooseFile, exampleDir, isDesktop, openFileObject, openPath, GENOME_EXTENSIONS, PROJECT_EXTENSIONS } from './lib/api';
++  import { exportSessionReport } from './lib/session-report';
+   import { loadProject, saveProject } from './lib/project';
+   import { saveBinary, slug } from './lib/figure';
+   import { exportGenbank } from './lib/edit';
+@@ -47,6 +49,7 @@
+     selectFeature,
+     setGenome,
+     setView,
++    startLocusNote,
+     stepFeature,
+     stepRecord,
+     zoom,
+@@ -65,7 +68,7 @@
+   let tracksOpen = $state(false);
+   let commandPalette: { open: () => Promise<void>; isOpen: () => boolean };
+   let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
+-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank'; label: string; desc: string }[] = [
++  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report'; label: string; desc: string }[] = [
+     { id: 'expression', label: 'Gene expression', desc: 'Reads per gene as counts, CPM, TPM or RPKM; antisense %' },
+     { id: 'de', label: 'Differential expression', desc: 'Built-in test or DESeq2 (R); volcano, MA plot, heatmap' },
+     { id: 'novel', label: 'Unannotated transcripts', desc: 'Small RNAs, antisense RNAs and UTRs outside the annotation' },
+@@ -74,16 +77,22 @@
+     { id: 'regulation', label: 'Operons & regulation', desc: 'Regulatory evidence by locus, operons, promoters, RBS, terminators and motif search' },
+     { id: 'variants', label: 'Variants (VCF)', desc: 'Mutations from a VCF file with their effect on genes (missense, nonsense, frameshift…)' },
+     { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples' },
++    { id: 'notebook', label: 'Locus notebook', desc: 'Notes, tags and follow-up tasks attached to genomic coordinates' },
+     { id: 'compare', label: 'Compare loci', desc: 'Two bookmarked or captured regions on one base-pair scale' },
+     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
+     { id: 'features', label: 'Feature table', desc: 'All annotated features: filter, sort, export' },
+     { id: 'primers', label: 'qPCR primers', desc: 'Select a gene or a region: primers appear in the right panel' },
++    { id: 'session-report', label: 'Export session provenance', desc: 'JSON with assembly, sample conditions, BAM audit and current DE settings' },
+     { id: 'image', label: 'Save image of the view', desc: 'PNG at 3× resolution; plots have their own SVG/PNG buttons' },
+     { id: 'genbank', label: 'Save annotation (GenBank)', desc: 'Write all records with your added or edited features to a GenBank file' },
+   ];
+   function runAnalysis(id: (typeof ANALYSES)[number]['id']) {
+     if (id === 'primers') {
+       openHelp('primers');
++      return;
++    }
++    if (id === 'session-report') {
++      void exportSessionReport();
+       return;
+     }
+     if (id === 'image') {
+@@ -119,7 +128,7 @@
+   const tableHeight = $derived(Math.max(120, Math.min(tableH, maxTableHeight)));
+   let dragResize: { pointer: number; y: number; height: number } | null = null;
+   let railTab = $state<'contigs' | 'samples'>('contigs');
+-  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare';
++  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook';
+   let bottomTab = $state<BottomTab>('features');
+   let tableMax = $state(false);
+   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
+@@ -132,6 +141,7 @@
+     { id: 'regulation', label: 'Operons & regulation', help: 'operons', tip: 'Predicted operons, promoters, ribosome binding sites, terminators; motif search' },
+     { id: 'variants', label: 'Variants', help: 'variants', tip: 'Mutations from a VCF file and their effect on genes' },
+     { id: 'qc', label: 'Sample QC', help: 'qc', tip: 'Are the libraries healthy? Do replicates agree?' },
++    { id: 'notebook', label: 'Notebook', help: 'locus-notebook', tip: 'Record observations and follow-up by locus' },
+     { id: 'compare', label: 'Compare loci', help: 'locus-compare', tip: 'Two regions on the same base-pair scale' },
+     { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
+   ];
+@@ -151,6 +161,11 @@
+     document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
+     document.documentElement.dataset.appearance = app.settings.appearance === 'classic' ? 'classic' : 'manga';
+   });
++
++  function canReplaceGenome() {
++    if (!app.edits && !app.notesDirty && !app.noteDraft?.body.trim()) return true;
++    return window.confirm('This session has unsaved annotation changes or locus notes. Continue and close the current genome?');
++  }
+ 
+   function loaded(g: GenomeInfo) {
+     if (focusLayout) toggleFocus();
+@@ -169,7 +184,7 @@
+   }
+ 
+   async function run(task: () => Promise<GenomeInfo | null>) {
+-    if (app.busy) return;
++    if (app.busy || !canReplaceGenome()) return;
+     app.busy = true;
+     exampleNotice = '';
+     try {
+@@ -201,7 +216,7 @@
+ 
+   /** Open the bundled example: a small genome with 3 control and 3 heat samples. */
+   async function tryExample() {
+-    if (app.busy) return;
++    if (app.busy || !canReplaceGenome()) return;
+     app.busy = true;
+     openingExample = true;
+     exampleNotice = '';
+@@ -241,7 +256,7 @@
+   }
+ 
+   async function openProjectText(text: string, path: string) {
+-    if (app.busy) return;
++    if (app.busy || !canReplaceGenome()) return;
+     app.busy = true;
+     exampleNotice = '';
+     try {
+@@ -430,7 +445,16 @@
+     let unlistenOpened: (() => void) | undefined;
+     if (isDesktop) {
+       import('@tauri-apps/api/event').then(async ({ listen }) => {
+-        unlistenOpened = await listen<GenomeInfo>('genome-opened', (ev) => loaded(ev.payload));
++        unlistenOpened = await listen<GenomeInfo>('genome-opened', (ev) => {
++          const previous = app.genome?.id;
++          if (previous === ev.payload.id) return;
++          if (app.busy || !canReplaceGenome()) {
++            call('close_genome', { genomeId: ev.payload.id }).catch(() => {});
++            return;
++          }
++          loaded(ev.payload);
++          if (previous !== undefined) call('close_genome', { genomeId: previous }).catch(() => {});
++        });
+       });
+       import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
+         unlisten = await getCurrentWebview().onDragDropEvent((ev) => {
+@@ -605,11 +629,13 @@
+             {:else if bottomTab === 'map'}<MapPanel />
+             {:else if bottomTab === 'qc'}<SampleQC onSamples={() => { app.railOpen = true; railTab = 'samples'; }} />
+             {:else if bottomTab === 'compare'}<LocusCompare />
++            {:else if bottomTab === 'notebook'}<LocusNotebook />
+             {:else}<ContigTable />{/if}
+           </div>
+         {/if}
+       </div>
+-      {#if showDetail}<DetailPanel onregulation={() => { bottomTab = 'regulation'; app.tableOpen = true; }} />{/if}
++      {#if showDetail}<DetailPanel onregulation={() => { bottomTab = 'regulation'; app.tableOpen = true; }}
++        onnote={() => { startLocusNote(); bottomTab = 'notebook'; app.tableOpen = true; }} />{/if}
+     </div>
+     </div>
+   {:else}
+@@ -630,7 +656,7 @@
+           {#if app.settings.appearance === 'manga' && app.settings.showArtwork}
+             <figure class="manga-figure">
+               <div class="cover"><img src={mangaCover} alt="Rohan Kishibe and his Stand, Heaven’s Door" width="1536" height="1024" /></div>
+-              <figcaption><strong>Rohan Kishibe &amp; Heaven’s Door</strong><span>“This locus deserves a bookmark.”</span></figcaption>
++              <figcaption><strong>Rohan Kishibe &amp; Heaven’s Door</strong>{#if app.settings.standBanter}<span>“I can read this genome like a book. I still need the index.”</span>{/if}</figcaption>
+             </figure>
+           {/if}
+           <h2 id="workflow-title">From genome to expression</h2>
+@@ -660,6 +686,7 @@
+       {#if app.edits}
+         <button class="warnbtn" onclick={exportGenbank} title="The annotation has changes not yet saved">{app.edits} unsaved annotation change{app.edits === 1 ? '' : 's'}: save GenBank</button>
+       {/if}
++      {#if app.notesDirty}<button class="warnbtn" onclick={saveProject}>Unsaved notes: save project</button>{/if}
+       {#if app.genome.warnings.length}
+         <button class="warnbtn" onclick={() => (warningsOpen = !warningsOpen)}>{app.genome.warnings.length} warnings</button>
+       {/if}
+--- a/ui/src/components/BookmarksMenu.svelte
++++ b/ui/src/components/BookmarksMenu.svelte
+@@ -51,7 +51,7 @@
+       bookmark.label === item.label,
+     );
+     if (!duplicate) app.bookmarks = [...app.bookmarks, item];
+-    const added = app.settings.appearance === 'classic' ? 'Bookmark added.' : 'Heaven’s Door bookmarked this locus.';
++    const added = (app.settings.appearance !== 'manga' || !app.settings.standBanter) ? 'Bookmark added.' : 'Heaven’s Door bookmarked this locus.';
+     notify(duplicate ? 'Bookmark already exists' : `${added} Save project to keep it.`);
+     name = '';
+     input?.focus();
+--- a/ui/src/components/DetailPanel.svelte
++++ b/ui/src/components/DetailPanel.svelte
+@@ -8,7 +8,7 @@
+   import { num, strandSymbol, wrap } from '../lib/format';
+   import HelpButton from './HelpButton.svelte';
+   import FeatureEditor from './FeatureEditor.svelte';
+-  let { onregulation }: { onregulation?: () => void } = $props();
++  let { onregulation, onnote }: { onregulation?: () => void; onnote?: () => void } = $props();
+   let editing = $state(false);
+   let editingId = -1;
+   $effect(() => {
+@@ -87,6 +87,7 @@
+     <div class="actions">
+       <button onclick={() => focusFeature(f)}>Centre</button>
+       {#if onregulation}<button onclick={onregulation}>Regulation</button>{/if}
++      {#if onnote}<button onclick={onnote}>Note at locus</button>{/if}
+       <button onclick={() => (editing = !editing)} class:on={editing} title="Change type, position or qualifiers, or delete this feature">Edit</button>
+       {#if d.nucleotides}
+         <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.nucleotides)}\n`, 'DNA sequence (FASTA)')}>Copy DNA</button>
+@@ -141,6 +142,7 @@
+       </section>
+     {/if}
+   {:else if app.region}
++    {#if onnote}<div class="actions"><button onclick={onnote}>Note at selection</button></div>{/if}
+     <RegionPanel />
+   {/if}
+ </aside>
+--- /dev/null
++++ b/ui/src/components/LocusNotebook.svelte
+@@ -0,0 +1,138 @@
++<script lang="ts">
++  import { app, notify, recordPlace, selectFeature, showRecord, startLocusNote } from '../lib/store.svelte';
++  import { bookmarkRecord, type Bookmark } from '../lib/bookmarks';
++  import { findNotes, NOTE_STATUS, noteTags, notebookTsv, type LocusNote, type NoteStatus } from '../lib/notebook';
++  import { saveText } from '../lib/api';
++  import { num } from '../lib/format';
++  import notebookArt from '../assets/gbx-notebook.webp';
++
++  const draft = $derived(app.noteDraft);
++  let filter = $state('');
++  let statusFilter = $state<NoteStatus | ''>('');
++  let removed = $state<LocusNote | null>(null);
++  let openedAssembly: number | undefined;
++  const notes = $derived(findNotes(app.notes, filter, statusFilter));
++  const anime = $derived(app.settings.appearance === 'manga' && app.settings.showArtwork);
++  const banter = $derived(app.settings.appearance === 'manga' && app.settings.standBanter);
++  const position = (locus: Bookmark) => `${locus.record}:${num(locus.start + 1)}–${num(locus.end)}`;
++
++  $effect(() => {
++    const active = app.genome?.id;
++    if (openedAssembly === active) return;
++    openedAssembly = active;
++    removed = null;
++  });
++
++  function revise(note: LocusNote) {
++    app.noteDraft = {
++      editing: note.id, locus: note.locus, label: note.locus.label,
++      body: note.text, tags: note.tags.join(', '), status: note.status,
++    };
++  }
++
++  function save(event: SubmitEvent) {
++    event.preventDefault();
++    const d = app.noteDraft;
++    if (!d || !d.label.trim() || !d.body.trim()) return;
++    if (bookmarkRecord(d.locus, app.genome?.records ?? []) < 0) return;
++    const old = app.notes.find((note) => note.id === d.editing);
++    const now = new Date().toISOString();
++    const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
++    const note: LocusNote = {
++      id: old?.id ?? id(),
++      locus: { ...d.locus, label: d.label.trim() },
++      text: d.body.trim(), tags: noteTags(d.tags), status: d.status,
++      createdAt: old?.createdAt ?? now, updatedAt: now,
++    };
++    app.notes = [...app.notes.filter((item) => item.id !== note.id), note];
++    app.noteDraft = null;
++    app.notesDirty = true;
++    notify(banter ? 'Heaven’s Door filed the evidence. Save the project to keep it.' : 'Note recorded. Save the project to keep it.');
++  }
++
++  function go(note: LocusNote) {
++    const record = bookmarkRecord(note.locus, app.genome?.records ?? []);
++    if (record < 0) return;
++    selectFeature(null);
++    app.region = null;
++    showRecord(record, note.locus.start, note.locus.end);
++    recordPlace();
++  }
++
++  async function exportNotes() {
++    try {
++      await saveText('GBX_locus_notes.tsv', notebookTsv(notes), 'tsv', 'TSV');
++    } catch (e) {
++      notify(`Could not export notebook: ${e instanceof Error ? e.message : e}`, 'error');
++    }
++  }
++</script>
++
++<section class="notebook" aria-label="Locus notebook">
++  <header>
++    <div><h3>Locus notebook</h3><p>Record observations and follow-up tasks alongside the genomic coordinates.</p></div>
++    <div class="actions">
++      <button class="primary" onclick={startLocusNote} disabled={!!draft}>New note at current locus</button>
++      <button onclick={exportNotes} disabled={!notes.length}>Export filtered TSV</button>
++    </div>
++  </header>
++  {#if draft}
++    <form onsubmit={save}>
++      <strong>{draft.editing ? 'Edit note' : 'New note'} · {position(draft.locus)}</strong>
++      <label>Title <input type="text" bind:value={draft.label} maxlength="160" required /></label>
++      <label>Observation <textarea bind:value={draft.body} rows="4" maxlength="16000" required></textarea></label>
++      <div class="actions">
++        <label>Tags <input type="text" placeholder="Comma-separated" bind:value={draft.tags} maxlength="400" /></label>
++        <label>Status <select bind:value={draft.status}>{#each NOTE_STATUS as item (item)}<option value={item}>{item}</option>{/each}</select></label>
++      </div>
++      <div class="actions"><button type="submit" class="primary" disabled={!draft.label.trim() || !draft.body.trim()}>Record note</button><button type="button" onclick={() => (app.noteDraft = null)}>Cancel</button></div>
++    </form>
++  {/if}
++  {#if app.notes.length}
++    <div class="actions">
++      <input type="search" aria-label="Search notes" placeholder="Search title, tag or note" bind:value={filter} />
++      <select aria-label="Filter note status" bind:value={statusFilter}><option value="">All statuses</option>{#each NOTE_STATUS as item (item)}<option value={item}>{item}</option>{/each}</select>
++    </div>
++  {/if}
++  {#if removed}<div class="actions" role="status">Note removed. <button onclick={() => { if (removed) { app.notes = [...app.notes, removed]; app.notesDirty = true; } removed = null; }}>Undo</button></div>{/if}
++  {#each notes as note (note.id)}
++    <article>
++      <h4>{note.locus.label}</h4>
++      <small>{position(note.locus)} · {note.status}{note.tags.length ? ` · ${note.tags.join(', ')}` : ''}</small>
++      <p class="note-text">{note.text}</p>
++      <div class="actions">
++        <button onclick={() => go(note)}>Open locus</button>
++        <button onclick={() => revise(note)} disabled={!!draft}>Edit</button>
++        <button onclick={() => { removed = note; app.notes = app.notes.filter((row) => row.id !== note.id); app.notesDirty = true; }} disabled={!!draft}>Remove</button>
++      </div>
++    </article>
++  {:else}
++    {#if !app.notes.length && !draft}
++      <div class="empty">
++        <div><h4>{banter ? 'Heaven’s Door is taking notes.' : 'Your notebook is empty.'}</h4><p>Start from the region on screen or select a smaller interval to record an observation.</p></div>
++        {#if anime}<img src={notebookArt} alt="" width="420" height="280" loading="lazy" decoding="async" />{/if}
++      </div>
++    {:else if app.notes.length}
++      <p>No notes match these filters.</p>
++    {/if}
++  {/each}
++  <p>Save the .gbx project to keep your notes.</p>
++</section>
++
++<style>
++  .notebook { min-height: 0; overflow: auto; display: grid; align-content: start; gap: 9px; padding: 12px; }
++  header, .actions, .empty { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
++  header { justify-content: space-between; }
++  h3, h4, p { margin: 0; }
++  p, small { color: var(--ink-muted); }
++  p { line-height: 1.4; }
++  form, article, .empty { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 9px; }
++  form, article { display: grid; gap: 6px; }
++  label { display: grid; gap: 3px; }
++  textarea { font: inherit; color: var(--ink); background: var(--surface); width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
++  input, textarea, h4, small { max-width: 100%; overflow-wrap: anywhere; }
++  .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
++  .empty { justify-content: space-between; }
++  .empty img { width: min(100%, 170px); height: auto; border-radius: 6px; }
++  @media (max-height: 660px) { .empty img { width: min(100%, 125px); } }
++</style>
+--- a/ui/src/components/PanelEmpty.svelte
++++ b/ui/src/components/PanelEmpty.svelte
+@@ -13,9 +13,9 @@
+   } = $props();
+ 
+   const art = {
+-    qc: { url: echoes, text: 'Koichi Hirose and Echoes ACT 3' },
+-    regulation: { url: heavensDoor, text: 'Rohan Kishibe and Heaven’s Door' },
+-    variants: { url: crazyDiamond, text: 'Josuke Higashikata and Crazy Diamond' },
++    qc: { url: echoes, text: 'Koichi Hirose and Echoes ACT 3', line: 'Echoes says every replicate gets a verse.' },
++    regulation: { url: heavensDoor, text: 'Rohan Kishibe and Heaven’s Door', line: 'Heaven’s Door can open the book. Bring your own evidence.' },
++    variants: { url: crazyDiamond, text: 'Josuke Higashikata and Crazy Diamond', line: 'Crazy Diamond found a change. Josuke is still looking for the VCF.' },
+   };
+   const showArt = $derived(app.settings.appearance === 'manga' && app.settings.showArtwork);
+ </script>
+@@ -29,7 +29,7 @@
+   {#if showArt}
+     <figure>
+       <img src={art[panel].url} alt="" width="860" height="573" loading="lazy" decoding="async" />
+-      <figcaption>{art[panel].text}</figcaption>
++      <figcaption>{art[panel].text}{#if app.settings.standBanter}<span>{art[panel].line}</span>{/if}</figcaption>
+     </figure>
+   {/if}
+ </div>
+@@ -54,6 +54,7 @@
+   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+   figure { margin: 0; }
+   img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; border-radius: 5px; border: 1px solid var(--line); }
++  figcaption span { display: block; font-style: italic; }
+   figcaption { margin-top: 3px; color: var(--ink-muted); font-size: 11px; }
+   @media (max-width: 640px) {
+     .illustrated { grid-template-columns: minmax(0, 1fr); }
+--- a/ui/src/components/Settings.svelte
++++ b/ui/src/components/Settings.svelte
+@@ -45,6 +45,7 @@
+     </div>
+     {#if app.settings.appearance === 'manga'}
+       <label><input type="checkbox" bind:checked={app.settings.showArtwork} onchange={saveSettings} /> Show character illustrations</label>
++      <label><input type="checkbox" bind:checked={app.settings.standBanter} onchange={saveSettings} /> Stand banter</label>
+     {/if}
+   </fieldset>
+   <fieldset>
+--- a/ui/src/components/TrackView.svelte
++++ b/ui/src/components/TrackView.svelte
+@@ -1601,7 +1601,7 @@
+     const rec = currentRecord();
+     const { start, end, record, version } = app;
+     const s = app.settings;
+-    void s.theme; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
++    void s.theme; void s.appearance; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
+     void app.selected; void app.region; void app.primerMarks; void tick; void width;
+     if (!g || !rec) return;
+     if (g.id !== lastGenome) {
+--- a/ui/src/lib/help.ts
++++ b/ui/src/lib/help.ts
+@@ -590,6 +590,22 @@
+         body: `- Genomic DNA contamination, highly expressed neighbours and mapping artefacts in repeats can all create coverage outside genes. Prefer regions that are present in every replicate (check the coverage tracks) and that have a clear start and end.
+ - A region is a hypothesis: confirm it by Northern blot, RT-qPCR (clicking a row selects the region, and the side panel can design qPCR primers inside it) or 5′ RACE.
+ - Export as GFF3 to add the regions to an annotation and count reads on them with other tools.`,
++      },
++    ],
++  },
++  {
++    id: 'locus-notebook',
++    group: 'Genome',
++    title: 'Locus notebook',
++    summary: 'Attach observations, tags and follow-up tasks to coordinates in the current assembly.',
++    sections: [
++      {
++        heading: 'Record observations',
++        body: `Use **Note at locus** in a feature or region panel, or choose **Locus notebook** from Analysis and pin the active selection or view. Record a title, an observation, optional tags and a status. "Reviewed" is a workflow label and does not establish experimental evidence.`,
++      },
++      {
++        heading: 'Keep and share notes',
++        body: `Use **Save project** to keep recorded notes with the assembly, or **Export filtered TSV** to share a subset. Exports use 1-based inclusive coordinates. In-progress note drafts stay available while navigating panels in the same project.`,
+       },
+     ],
+   },
+--- /dev/null
++++ b/ui/src/lib/notebook.ts
+@@ -0,0 +1,68 @@
++import { readBookmarks, type Bookmark } from './bookmarks';
++import type { RecordInfo } from './types';
++
++export const NOTE_STATUS = ['candidate', 'reviewed', 'follow-up'] as const;
++export type NoteStatus = (typeof NOTE_STATUS)[number];
++
++export interface NoteDraft {
++  editing: string | null;
++  locus: Bookmark;
++  label: string;
++  body: string;
++  tags: string;
++  status: NoteStatus;
++}
++
++export interface LocusNote {
++  id: string;
++  locus: Bookmark;
++  text: string;
++  tags: string[];
++  status: NoteStatus;
++  createdAt: string;
++  updatedAt: string;
++}
++
++export function noteTags(value: string): string[] {
++  return [...new Set(value.split(',').map((tag) => tag.trim().toLowerCase()).filter(Boolean))];
++}
++
++export function readNotes(input: unknown, records: readonly RecordInfo[]): LocusNote[] {
++  if (!Array.isArray(input)) return [];
++  const notes: LocusNote[] = [];
++  const seen = new Set<string>();
++  for (const raw of input) {
++    if (!raw || typeof raw !== 'object') continue;
++    const { id, locus, text, tags, status, createdAt, updatedAt } = raw;
++    const [window] = readBookmarks([locus], records);
++    if (!window || typeof id !== 'string' || !id || seen.has(id) || typeof text !== 'string' || !text.trim() ||
++        !NOTE_STATUS.some((item) => item === status) ||
++        typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt)) ||
++        typeof updatedAt !== 'string' || !Number.isFinite(Date.parse(updatedAt))) continue;
++    const cleanTags = Array.isArray(tags)
++      ? [...new Set(tags.filter((tag): tag is string => typeof tag === 'string').map((tag) => tag.trim().toLowerCase()).filter(Boolean))]
++      : [];
++    seen.add(id);
++    notes.push({ id, locus: window, text, tags: cleanTags, status, createdAt, updatedAt });
++  }
++  return notes;
++}
++
++export function findNotes(notes: readonly LocusNote[], filter: string, status: NoteStatus | ''): LocusNote[] {
++  const tokens = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
++  return notes.filter((note) => {
++    const target = [note.locus.label, note.locus.record, note.text, ...note.tags].join(' ').toLowerCase();
++    return (!status || note.status === status) && tokens.every((token) => target.includes(token));
++  }).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
++}
++
++export function notebookTsv(notes: readonly LocusNote[]): string {
++  const field = (value: string | number) => {
++    const text = String(value).replace(/[\r\n\t]/g, ' ');
++    return typeof value === 'string' && /^[\s]*[=+@\-]/.test(text) ? "'" + text : text;
++  };
++  return ['id\tlabel\tcontig\tcontig_length\tstart\tend\tstatus\ttags\tnote\tcreated_at\tupdated_at',
++    ...notes.map((n) => [n.id, n.locus.label, n.locus.record, n.locus.recordLength, n.locus.start + 1, n.locus.end,
++      n.status, n.tags.join(', '), n.text, n.createdAt, n.updatedAt].map(field).join('\t')),
++  ].join('\n') + '\n';
++}
+--- a/ui/src/lib/project.ts
++++ b/ui/src/lib/project.ts
+@@ -7,6 +7,8 @@
+ import type { GenomeInfo } from './types';
+ import { readBookmarks, type Bookmark } from './bookmarks';
+ import { pred } from './predict.svelte';
++import { readNotes, type LocusNote } from './notebook';
++import { tracks, addTrackPaths, isTrackFile } from './tracks.svelte';
+ import { evidenceTsv, parseRegulatoryEvidence } from './regulation';
+ 
+ export interface ProjectFile {
+@@ -14,10 +16,12 @@
+   savedAt: string;
+   genome: string;
+   samples: { path: string; name: string; condition: string }[];
+-  rna: { library: string; normalize: boolean; scale: string; unit: string; minMapq: number; countMultimapping: boolean; groupTracks?: boolean; compare?: [string, string]; fdr?: number };
++  rna: { library: string; normalize: boolean; scale: string; unit: string; minMapq: number; countMultimapping: boolean; groupTracks?: boolean; deMethod?: 'builtin' | 'deseq2'; compare?: [string, string]; fdr?: number };
+   view: { record: string; start: number; end: number } | null;
+   settings: typeof app.settings;
+   bookmarks?: Bookmark[];
++  notes?: LocusNote[];
++  fileTracks?: { path: string; hidden: boolean }[];
+   regulatoryEvidenceTsv?: string;
+ }
+ 
+@@ -40,12 +44,18 @@
+       minMapq: rna.minMapq,
+       countMultimapping: rna.countMultimapping,
+       groupTracks: rna.groupTracks,
++      deMethod: rna.deMethod,
+       compare: [rna.deB, rna.deA],
+       fdr: rna.fdr,
+     },
+     view: rec ? { record: rec.name, start: Math.round(app.start), end: Math.round(app.end) } : null,
+     settings: { ...app.settings },
+     bookmarks: [...app.bookmarks],
++    ...(app.notes.length ? { notes: [...app.notes] } : {}),
++    fileTracks: tracks.list.flatMap((track) => {
++      const path = tracks.filePaths[track.id];
++      return path ? [{ path, hidden: tracks.hidden.includes(track.id) }] : [];
++    }),
+     ...(pred.evidence.length ? { regulatoryEvidenceTsv: evidenceTsv(pred.evidence) } : {}),
+   };
+ }
+@@ -57,8 +67,25 @@
+   if (!isDesktop && !p.genome.includes('/') && !p.genome.includes('\\')) {
+     notify('In the browser the project does not know where the genome file is: save it from the desktop app to keep the full path', 'info', 7000);
+   }
+-  if (await saveText(`${base}.${PROJECT_EXT}`, JSON.stringify(p, null, 2), PROJECT_EXT, 'GBX project')) {
+-    notify('Project saved');
++  const genomeId = app.genome?.id;
++  try {
++    const contents = JSON.stringify(p, null, 2);
++    if (new TextEncoder().encode(contents).length > 20_000_000) {
++      notify('Project exceeds the 20 MB reader limit. Export the notebook and evidence separately before reducing the project.', 'error', 9000);
++      return;
++    }
++    if (await saveText(`${base}.${PROJECT_EXT}`, contents, PROJECT_EXT, 'GBX project')) {
++      if (app.genome?.id !== genomeId) return;
++      if (JSON.stringify(app.notes) === JSON.stringify(p.notes ?? [])) app.notesDirty = false;
++      const issues = [];
++      const sessionTracks = tracks.list.length - (p.fileTracks?.length ?? 0);
++      if (sessionTracks > 0) issues.push(`${sessionTracks} session-only tracks need to be reopened or rebuilt`);
++      if (app.edits) issues.push('save GenBank separately to keep annotation edits');
++      if (app.noteDraft?.body.trim()) issues.push('record the open note draft to save it');
++      notify(issues.length ? `Project saved. ${issues.join('. ')}.` : 'Project saved');
++    }
++  } catch (e) {
++    notify(`Could not save project: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+   }
+ }
+ 
+@@ -86,13 +113,13 @@
+   } catch {
+     throw new Error('the project file cannot be read');
+   }
+-  if (p.locus !== 1 || !p.genome) throw new Error('this is not a GBX project');
++  if (!p || p.locus !== 1 || typeof p.genome !== 'string' || !p.genome) throw new Error('this is not a GBX project');
+   const gpath = await resolve(p.genome, projectPath);
+   if (!gpath) throw new Error(`cannot find the genome of the project: ${p.genome}`);
+   const g = await call<GenomeInfo>('open_path', { path: gpath });
+   // settings first, so the view draws with them
+   if (p.settings) {
+-    app.settings = { ...app.settings, ...p.settings, appearance: app.settings.appearance, showArtwork: app.settings.showArtwork };
++    app.settings = { ...app.settings, ...p.settings, appearance: app.settings.appearance, showArtwork: app.settings.showArtwork, standBanter: app.settings.standBanter };
+     saveSettings();
+   }
+   const r = p.rna ?? ({} as ProjectFile['rna']);
+@@ -104,8 +131,10 @@
+   rna.countMultimapping = r.countMultimapping ?? false;
+   rna.groupTracks = r.groupTracks ?? false;
+   rna.fdr = r.fdr ?? 0.05;
++  rna.deMethod = r.deMethod === 'deseq2' ? 'deseq2' : 'builtin';
+   onGenome(g);
+   app.bookmarks = readBookmarks(p.bookmarks, g.records);
++  app.notes = readNotes(p.notes, g.records);
+   let evidenceError = '';
+   if (typeof p.regulatoryEvidenceTsv === 'string') {
+     try {
+@@ -142,7 +171,22 @@
+     const ri = g.records.findIndex((x) => x.name === p.view!.record);
+     if (ri >= 0) showRecord(ri, p.view.start, p.view.end);
+   }
++  const trackIssues: string[] = [];
++  for (const saved of Array.isArray(p.fileTracks) ? p.fileTracks : []) {
++    if (!saved || typeof saved.path !== 'string' || !isTrackFile(saved.path)) continue;
++    try {
++      const path = await resolve(saved.path, projectPath);
++      const [track] = path ? await addTrackPaths([path], true) : [];
++      if (!track) { trackIssues.push(basename(saved.path)); continue; }
++      if (saved.hidden === true) tracks.hidden = [...tracks.hidden, track.id];
++    } catch {
++      trackIssues.push(basename(saved.path));
++    }
++  }
++  const rejected = found.filter((candidate) => !rna.samples.some((s) => s.path === candidate.path));
+   const issues = [];
++  if (trackIssues.length) issues.push(`${trackIssues.length} tracks could not be restored (${trackIssues.slice(0, 3).join(', ')})`);
++  if (rejected.length) issues.push(`${rejected.length} BAM files could not be loaded (${rejected.slice(0, 3).map((s) => s.name).join(', ')})`);
+   if (missing.length) issues.push(`${missing.length} BAM files are missing (${missing.slice(0, 3).join(', ')})`);
+   if (evidenceError) issues.push(`regulatory evidence was skipped (${evidenceError})`);
+   if (issues.length) notify(`Project opened with issues: ${issues.join('. ')}`, 'error', 9000);
+--- /dev/null
++++ b/ui/src/lib/session-report.ts
+@@ -0,0 +1,71 @@
++import { saveText } from './api';
++import { app, currentRecord, notify } from './store.svelte';
++import { rna, currentDe, libraryOf } from './samples.svelte';
++import { pred } from './predict.svelte';
++import { tracks } from './tracks.svelte';
++
++const filename = (path: string) => path.split(/[\\/]/).pop() || path;
++
++/** Portable settings/provenance record. The full determinant matrix and results have their own exports. */
++export function buildSessionReport() {
++  const genome = app.genome;
++  if (!genome) return null;
++  const record = currentRecord();
++  const de = currentDe();
++  return {
++    format: 'GBX-session-report',
++    schema: 1,
++    createdAt: new Date().toISOString(),
++    assembly: {
++      filename: filename(genome.path || genome.name),
++      format: genome.format,
++      records: genome.records.map((r) => ({ name: r.name, accession: r.accession, length: r.length, circular: r.circular })),
++      unsavedAnnotationEdits: app.edits,
++    },
++    view: record ? { contig: record.name, start: Math.floor(app.start) + 1, end: Math.ceil(app.end), coordinates: '1-based inclusive' } : null,
++    quantification: {
++      requestedLibrary: rna.library,
++      minMapq: rna.minMapq,
++      countMultimapping: rna.countMultimapping,
++      coveragePerMillion: rna.normalize,
++      displayUnit: rna.unit,
++    },
++    samples: rna.samples.map((sample) => ({
++      file: filename(sample.path), name: sample.name, condition: sample.condition, status: sample.status,
++      referenceRecordsMatched: sample.matchedRecords,
++      bamReferencesExcluded: sample.unmatchedReferences,
++      settings: sample.settings,
++      resolvedLibrary: sample.result ? libraryOf(sample) : null,
++      referenceAudit: sample.referenceAudit ?? [],
++    })),
++    differentialExpression: {
++      requested: { reference: rna.deA, comparison: rna.deB, method: rna.deMethod, fdr: rna.fdr },
++      currentResult: de ? {
++        reference: de.a, comparison: de.b, method: de.method, tested: de.tested,
++        samplesReference: de.nA, samplesComparison: de.nB,
++        rows: de.featureIds.length, filterThreshold: de.filterThreshold, note: de.note,
++        sizeFactors: de.sizeFactors,
++      } : null,
++    },
++    tracks: tracks.list.map((t) => ({
++      name: t.name, file: filename(tracks.filePaths[t.id] ?? t.name),
++      format: t.format, count: t.count, visible: !tracks.hidden.includes(t.id),
++      persistence: tracks.filePaths[t.id] ? 'file' : 'session',
++    })),
++    storedEvidenceRows: pred.evidence.length,
++    bookmarkCount: app.bookmarks.length,
++    noteCount: app.notes.length,
++  };
++}
++
++export async function exportSessionReport() {
++  const report = buildSessionReport();
++  if (!report) return;
++  try {
++    if (await saveText('GBX_session_report.json', JSON.stringify(report, null, 2) + '\n', 'json', 'GBX session report')) {
++      notify('Session provenance exported');
++    }
++  } catch (e) {
++    notify(`Could not export session provenance: ${e instanceof Error ? e.message : e}`, 'error');
++  }
++}
+--- a/ui/src/lib/store.svelte.ts
++++ b/ui/src/lib/store.svelte.ts
+@@ -1,7 +1,8 @@
+ // Application state (Svelte 5 runes) and navigation actions.
+ 
+ import { call } from './api';
+-import type { Bookmark } from './bookmarks';
++import { bookmarkRecord, makeBookmark, type Bookmark } from './bookmarks';
++import type { LocusNote, NoteDraft } from './notebook';
+ import type { TrackViewConfig } from './track-presets';
+ import type { FeatureDetail, FeatureLite, GenomeInfo, GotoResult, RecordInfo } from './types';
+ 
+@@ -12,6 +13,7 @@
+   theme: Theme;
+   appearance: Appearance;
+   showArtwork: boolean;
++  standBanter: boolean;
+   /** hide gene features already drawn by their CDS / RNA */
+   mergeGenes: boolean;
+   showGc: boolean;
+@@ -34,6 +36,7 @@
+   theme: 'system',
+   appearance: 'manga',
+   showArtwork: true,
++  standBanter: true,
+   mergeGenes: true,
+   showGc: true,
+   showGcSkew: false,
+@@ -74,6 +77,9 @@
+   selected: null as number | null,
+   /** region selected with Shift+drag, 0-based half-open */
+   bookmarks: [] as Bookmark[],
++  notes: [] as LocusNote[],
++  noteDraft: null as NoteDraft | null,
++  notesDirty: false,
+   previousTrackView: null as TrackViewConfig | null,
+   region: null as { record: number; start: number; end: number; kind?: string; strand?: number; regClass?: string } | null,
+   detail: null as FeatureDetail | null,
+@@ -120,6 +126,10 @@
+ export function setGenome(g: GenomeInfo) {
+   app.genome = g;
+   app.bookmarks = [];
++  app.notes = [];
++  app.noteDraft = null;
++  app.notesDirty = false;
++  app.edits = 0;
+   app.previousTrackView = null;
+   app.selected = null;
+   app.detail = null;
+@@ -137,6 +147,22 @@
+   if (g.warnings.length) {
+     notify(`${g.warnings.length} warnings while reading the file: see the bar at the bottom`, 'info', 6000);
+   }
++}
++
++export function startLocusNote() {
++  const record = currentRecord();
++  if (!record || app.noteDraft) return;
++  const region = app.region?.record === app.record ? app.region : null;
++  const feature = app.detail?.feature.record === app.record ? app.detail.feature : null;
++  const locus = makeBookmark('Locus note', record, region?.start ?? feature?.start ?? app.start, region?.end ?? feature?.end ?? app.end);
++  if (!locus || bookmarkRecord(locus, app.genome?.records ?? []) < 0) {
++    notify('A locus note needs a valid interval on a uniquely named contig.', 'error');
++    return;
++  }
++  app.noteDraft = {
++    editing: null, locus, label: feature?.locusTag || feature?.name || `${record.name}:${locus.start + 1}–${locus.end}`,
++    body: '', tags: '', status: 'candidate',
++  };
+ }
+ 
+ export function showRecord(index: number, start?: number, end?: number) {
+--- a/ui/src/lib/tracks.svelte.ts
++++ b/ui/src/lib/tracks.svelte.ts
+@@ -49,6 +49,7 @@
+ export const tracks = $state({
+   list: [] as TrackInfo[],
+   hidden: [] as number[],
++  filePaths: {} as Record<number, string>,
+   /** region data per track, for the current view */
+   region: {} as Record<number, { key: string; data: RegionData }>,
+   version: 0,
+@@ -60,23 +61,31 @@
+   return TRACK_EXTENSIONS.some((e) => n.endsWith('.' + e));
+ }
+ 
+-function loaded(t: TrackInfo) {
++function loaded(t: TrackInfo, quiet = false) {
+   tracks.list = [...tracks.list.filter((x) => x.id !== t.id), t];
+   tracks.version++;
++  if (quiet) return;
+   const extra = t.unmatched.length ? `; ${t.unmatched.length} sequence names did not match (${t.unmatched.slice(0, 3).join(', ')})` : '';
+   notify(`Loaded ${t.name}: ${t.count.toLocaleString('en-US')} ${t.kind === 'variants' ? 'variants' : t.kind === 'signal' ? 'values' : 'intervals'}${extra}`, 'info', 7000);
+ }
+ 
+-export async function addTrackPaths(paths: string[]) {
++export async function addTrackPaths(paths: string[], quiet = false): Promise<TrackInfo[]> {
+   const g = app.genome;
+-  if (!g) return;
++  if (!g) return [];
++  const added: TrackInfo[] = [];
+   for (const path of paths) {
++    if (app.genome?.id !== g.id) break;
+     try {
+-      loaded(await call<TrackInfo>('add_track', { genomeId: g.id, path }));
++      const track = await call<TrackInfo>('add_track', { genomeId: g.id, path });
++      if (app.genome?.id !== g.id) break;
++      tracks.filePaths[track.id] = path;
++      loaded(track, quiet);
++      added.push(track);
+     } catch (e) {
+-      notify(`${path.split(/[\\/]/).pop()}: ${e instanceof Error ? e.message : e}`, 'error', 9000);
++      if (!quiet) notify(`${path.split(/[\\/]/).pop()}: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+     }
+   }
++  return added;
+ }
+ 
+ export async function addTrackFiles(files: File[]) {
+@@ -115,45 +124,65 @@
+   }
+ }
+ 
++const requestedRegions = new Map<number, string>();
++
+ export async function removeTrack(id: number) {
+   await call('remove_track', { trackId: id });
+   tracks.list = tracks.list.filter((t) => t.id !== id);
+   delete tracks.region[id];
++  requestedRegions.delete(id);
++  delete tracks.filePaths[id];
++  tracks.hidden = tracks.hidden.filter((value) => value !== id);
+   tracks.version++;
+ }
+ 
+ export function resetTracks() {
++  requestedRegions.clear();
+   tracks.list = [];
+   tracks.hidden = [];
++  tracks.filePaths = {};
+   tracks.region = {};
+   tracks.version++;
+ }
+ 
+ /** Fetch the data of every visible track for the current view. */
+ export async function loadTrackRegions(width: number) {
++  const genomeId = app.genome?.id;
++  if (genomeId === undefined) return;
+   const r = app.record;
+-  const span = app.end - app.start;
+-  // fetch a little more than the view so small pans do not reload
+-  const a = Math.max(0, Math.floor(app.start - span * 0.5));
+-  const b = Math.ceil(app.end + span * 0.5);
++  const version = app.version;
++  const start = app.start, end = app.end;
++  const span = end - start;
++  // Fetch a margin so small pans can reuse the render data.
++  const a = Math.max(0, Math.floor(start - span * 0.5));
++  const b = Math.ceil(end + span * 0.5);
+   const bins = Math.min(4000, Math.max(50, Math.round(width * 2)));
+-  for (const t of tracks.list) {
+-    if (tracks.hidden.includes(t.id)) continue;
+-    const cur = tracks.region[t.id];
+-    if (cur) {
+-      const [rr, ca, cb, cbins, cv] = cur.key.split(':').map(Number);
+-      // reuse when the view is inside and the resolution is similar (and the annotation unchanged)
+-      if (rr === r && cv === app.version && ca <= app.start && cb >= app.end && (t.kind !== 'signal' || Math.abs((cb - ca) / cbins - (b - a) / bins) / ((b - a) / bins) < 0.5)) continue;
+-    }
+-    const key = `${r}:${a}:${b}:${bins}:${app.version}`;
++  const stillOnRecord = () => app.genome?.id === genomeId && app.record === r && app.version === version;
++  await Promise.all(tracks.list.map(async (track) => {
++    if (tracks.hidden.includes(track.id)) return;
++    const cached = tracks.region[track.id];
++    if (cached) {
++      const [rr, ca, cb, cbins, cv] = cached.key.split(':').map(Number);
++      if (rr === r && cv === version && ca <= start && cb >= end &&
++          (track.kind !== 'signal' || Math.abs((cb - ca) / cbins - (b - a) / bins) / ((b - a) / bins) < 0.5)) {
++        requestedRegions.delete(track.id);
++        return;
++      }
++    }
++    const key = `${r}:${a}:${b}:${bins}:${version}`;
++    if (requestedRegions.get(track.id) === key) return;
++    requestedRegions.set(track.id, key);
+     try {
+-      const data = await call<RegionData>('track_region', { trackId: t.id, record: r, start: a, end: b, bins });
+-      tracks.region[t.id] = { key, data };
++      const data = await call<RegionData>('track_region', { trackId: track.id, record: r, start: a, end: b, bins });
++      if (!stillOnRecord() || requestedRegions.get(track.id) !== key || !tracks.list.some((item) => item.id === track.id)) return;
++      tracks.region[track.id] = { key, data };
+       tracks.version++;
+     } catch {
+-      /* track removed meanwhile */
+-    }
+-  }
++      /* Track or contig can change while the request is in flight. */
++    } finally {
++      if (requestedRegions.get(track.id) === key) requestedRegions.delete(track.id);
++    }
++  }));
+ }
+ 
+ export const EFFECT_COLORS: Record<string, string> = {
+--- a/ui/src/lib/viewdata.ts
++++ b/ui/src/lib/viewdata.ts
+@@ -19,6 +19,7 @@
+ export class ViewData {
+   features: FeatureLite[] = [];
+   truncated = false;
++  private generation = 0;
+   private fKey = '';
+   private fRec = -1;
+   private fStart = 0;
+@@ -40,7 +41,13 @@
+   constructor(private onUpdate: () => void) {}
+ 
+   reset() {
++    this.generation++;
+     this.features = [];
++    this.truncated = false;
++    this.fInflight = '';
++    this.sInflight = '';
++    this.gcWanted = '';
++    clearTimeout(this.gcTimer);
+     this.fRec = -1;
+     this.fKey = '';
+     this.seq = '';
+@@ -53,6 +60,7 @@
+   /** Make sure data covering [start, end) is loaded; calls onUpdate when new data arrives. */
+   ensure(genomeId: number, version: number, record: number, recordLength: number, start: number, end: number, hasSequence: boolean, code: number, width: number, wantGc: boolean) {
+     const span = end - start;
++    const generation = this.generation;
+     // ---- features ----
+     const fk = `${genomeId}:${version}:${record}`;
+     if (fk !== this.fKey || this.fRec !== record || start < this.fStart || end > this.fEnd) {
+@@ -63,7 +71,7 @@
+         this.fInflight = key;
+         call<{ features: FeatureLite[]; truncated: boolean }>('get_features', { genomeId, record, start: a, end: b })
+           .then((r) => {
+-            if (this.fInflight !== key) return;
++            if (this.generation !== generation || this.fInflight !== key) return;
+             this.fInflight = '';
+             this.features = r.features;
+             this.truncated = r.truncated;
+@@ -73,7 +81,7 @@
+             this.fEnd = b;
+             this.onUpdate();
+           })
+-          .catch(() => (this.fInflight = ''));
++          .catch(() => { if (this.generation === generation && this.fInflight === key) this.fInflight = ''; });
+       }
+     }
+     // ---- sequence ----
+@@ -88,7 +96,7 @@
+           this.sInflight = key;
+           call<{ start: number; seq: string }>('get_sequence', { genomeId, record, start: a, end: b })
+             .then((r) => {
+-              if (this.sInflight !== key) return;
++              if (this.generation !== generation || this.sInflight !== key) return;
+               this.sInflight = '';
+               this.seq = r.seq;
+               this.seqStart = r.start;
+@@ -98,7 +106,7 @@
+               this.marksCode = code;
+               this.onUpdate();
+             })
+-            .catch(() => (this.sInflight = ''));
++            .catch(() => { if (this.generation === generation && this.sInflight === key) this.sInflight = ''; });
+         }
+       } else if (this.marksCode !== code && this.seq) {
+         this.marks = frameMarks(this.seq, this.seqStart, recordLength, codeById(code));
+@@ -116,7 +124,7 @@
+         this.gcTimer = setTimeout(() => {
+           call<{ gc: number[]; skew: number[]; mean: number }>('get_gc', { genomeId, record, start: a, end: b, bins })
+             .then((r) => {
+-              if (this.gcWanted !== key) return;
++              if (this.generation !== generation || this.gcWanted !== key) return;
+               this.gc = { record, start: a, end: b, ...r };
+               this.onUpdate();
+             })

@@ -1,0 +1,1213 @@
+--- /dev/null
++++ b/PROMPT_CLAUDE_GBX_MORIOH.txt
+@@ -0,0 +1,71 @@
++GBX 0.8.0 — MORIOH EDITION
++PROMPT PER CLAUDE / IDE
++
++Ti allego GBX_0.8.0_Morioh_Edition_per_Claude.zip, sorgenti completi di
++Genome Browser X. Decomprimilo e usa GBX/ come root di lavoro. Leggi
++review/MORIOH_HANDOFF.md per capire cosa è cambiato e perché.
++La base è GBX_0.8.0_Stand_Edition_per_Claude.zip. Per integrare le
++modifiche su un ramo esistente, leggi review/CHANGESET_MORIOH.tsv
++e review/morioh-source.patch. Il diff testuale è stato verificato
++con patch --dry-run -p1 sulla baseline. La nuova immagine WebP va
++copiata dal sorgente completo. Se il ramo diverge, integra
++selettivamente e preserva le modifiche intervenute sul ramo.
++
++OBIETTIVO
++Rendere verificata e pronta all'uso questa revisione, preservando
++compatibilità dei progetti .gbx, il flusso di lavoro genomico e la
++modalità Manga selezionabile. Mantieni i controlli scientifici con
++nomi chiari, e lascia le gag in illustrazioni, didascalie e messaggi
++facoltativi. Manga, illustrazioni, battute e lingua delle battute
++sono preferenze indipendenti; controlla i toggle e Classic.
++
++1. ESEGUI DALLA ROOT GBX/
++   node review/test-morioh-workflows.mjs
++   node review/test-workspace.mjs
++   node review/test-notebook-session.mjs
++   node review/test-ui-state.mjs
++   node review/test-locus-compare.mjs
++   node review/test-regulatory-evidence.mjs
++   python3 review/verify-demo-bam.py
++
++   npm ci
++   npm ci --prefix ui
++   npm --prefix ui run check
++   npm --prefix ui run build
++   cargo test --locked -p locus-core -p locus-dev
++   npm run dev
++
++2. TESTA LA GUI A 960×600 E 1440×900
++   a) Apri demo → Case Board. Verifica contatori, campioni, collegamenti
++      ad analisi e salvataggio. Apri un bookmark o una nota follow-up e
++      controlla contig e coordinate. Classic mostra Overview.
++   b) Apri Samples → Sample sheet. Esporta JSON, cambia display name
++      e gruppo, ricaricalo, controlla il preview, annulla e poi applica.
++      Prova un nome BAM duplicato o mancante: nessuna modifica deve
++      essere applicata. Controlla che il contrasto DE rifletta i nuovi
++      gruppi e che il semplice rename aggiorni le etichette.
++   c) In Notebook, filtra la finestra visibile ed esporta JSON. Importa
++      nello stesso assembly due volte; controlla duplicati e conflitti.
++      Prova nomi/accession/lunghezze diversi e un file con una riga
++      invalida. Verifica che il testo multilinea sopravviva nel JSON.
++   d) Ctrl/⌘+K: prova qualità, taccuino, confronta loci, copy e compare.
++      Premi frecce, Invio, Esc, Tab; controlla focus e azioni recenti.
++      Verifica Copy locus coordinates su una selezione e su un range.
++   e) Cambia feature rapidamente, naviga coordinate, cambia assembly
++      con una richiesta pendente. Il vecchio dettaglio non deve
++      ricomparire e il pannello deve mostrare il caricamento.
++   f) Prova Manga chiaro/scuro, artwork disattivato, Stand banter
++      disattivato, dialoghi in italiano e inglese. A 960×600 controlla
++      che testo, filtri e pulsanti rimangano raggiungibili.
++   g) Riapri progetti .gbx vecchi e nuovi. Conferma tracce, note,
++      evidenze, campioni, ordine e preferenze locali.
++   h) Ripeti i controlli BAM/reference audit, Compare loci e notebook
++      documentati negli handoff precedenti.
++
++3. CONSEGNA
++   Riporta versione, OS, comandi eseguiti ed esiti. Includi screenshot
++   delle dimensioni testate se hai accesso alla GUI e registra gli
++   eventuali problemi prima di creare installer. Qui sono passate
++   le prove logiche e statiche. Il typecheck/build desktop è ancora
++   aperto: npm restituisce HTTP 403, Cargo e Chromium eseguibile
++   sono assenti nell'ambiente di preparazione.
+--- a/README.md
++++ b/README.md
+@@ -153,6 +153,27 @@
+ one-liners. The Locus notebook illustration features Rohan and Heaven’s
+ Door with an unusually inquisitive bacterium.
+ 
++### Morioh Case Board
++
++**Overview** gives quick access to sample quality, regulatory evidence,
++project saving, recent bookmarks and notes marked for follow-up. In
++Manga with Stand banter enabled it becomes **Case Board**. The Stand
++dialogue has separate Italian and English settings. The command palette
++shows recent tools first and recognizes selected Italian aliases.
++
++Use **Notebook → Share filtered JSON** to exchange a subset of notes.
++**Import notebook JSON** checks contig names, accessions and lengths
++against the open assembly. Imports add valid notes, skip existing IDs
++and report conflicts without overwriting local edits. These reference
++fields are compatibility checks, rather than sequence checksums.
++
++Under **Samples → Sample sheet**, export a JSON containing BAM basenames,
++display names and conditions. Import shows a preview. **Apply labels**
++validates filenames against the loaded BAMs and updates their metadata
++as one batch. Ambiguous basenames must be resolved first. Save the
++project to keep the new labels. Use **Copy locus coordinates** in the
++command palette for a 1-based inclusive interval.
++
+ ## Development
+ 
+ The sample workflow opens Sample QC after loading the example genome and six
+--- /dev/null
++++ b/review/MORIOH_HANDOFF.md
+@@ -0,0 +1,38 @@
++# GBX 0.8.0 Morioh Edition
++
++## Baseline
++
++**GBX_0.8.0_Stand_Edition_per_Claude.zip**
++SHA-256 **92549ec7d83a714a2909cd500a23f94b9106bcde574c7f51f983d319d3f08d7f**
++
++Il pacchetto contiene i sorgenti completi. CHANGESET_MORIOH.tsv elenca
++i cambiamenti di file con gli hash prima e dopo. morioh-source.patch
++contiene il diff testuale relativo alla Stand Edition. Gli asset binari
++sono incorporati nei sorgenti completi. La versione dichiarata resta
++0.8.0. Morioh Edition identifica questa revisione del workspace.
++
++## Funzioni e motivazioni
++
++| Flusso | Intervento | Motivo |
++|---|---|---|
++| Ripresa del lavoro | **Overview / Morioh Case Board** riepiloga scansioni, tracce, evidenze, note follow-up e ultimi bookmark. Include collegamenti alle azioni e al salvataggio. | Riportare l'utente al lavoro in sospeso senza ricostruire il contesto da più pannelli. |
++| Condizioni RNA-seq | **Samples → Sample sheet** esporta nomi base BAM, nomi visualizzati e condizioni in JSON. Valida l'intero file, mostra anteprima e ricalcola l'associazione prima di applicarlo. | Ridurre errori di rinomina campione per campione e rendere riusabili le etichette, con nomi BAM ambigui o mancanti esplicitamente rifiutati. |
++| Notebook condiviso | **Share filtered JSON / Import notebook JSON** conserva testo multilinea, tag e date. Controlla la compatibilità di nomi, accession e lunghezze dei contig. ID duplicati vengono segnalati e un conflitto conserva la nota locale. **Visible window** limita la vista alle note che intersecano il range corrente. | Condividere note selezionate e recuperarle su un altro progetto senza perdere annotazioni locali. Il manifest non verifica l'identità di sequenza con checksum. |
++| Accesso alle azioni | **Ctrl/⌘+K** con ricerca per pertinenza, alias italiani, accenti normalizzati, ultimi cinque comandi e feedback vocale per la selezione. **Copy locus coordinates** usa la selezione corrente o l'intervallo in vista e produce coordinate 1-based inclusive. | Ridurre il numero di clic e gli errori di coordinate quando si passa tra GBX, notebook e altri strumenti. |
++| Navigazione | Il dettaglio mostra il caricamento e scarta risposte tardive. Anche la navigazione a coordinate invalida le risposte superate e rimuove il dettaglio precedente quando apre un intervallo. Il comando primer riapre il pannello del locus se esiste una selezione. | Evitare dettagli riferiti al locus precedente e accorciare l'accesso a strumenti già disponibili. |
++| Campioni & DE | Il cambio gruppi passa per gli input correnti del DE. Se cambia solo il nome del campione, la visualizzazione dei size factor usa l'etichetta aggiornata. | Tenere distinte le etichette dal contenuto del confronto. |
++| JoJo | Nuova illustrazione Case Board con Rohan, Heaven’s Door, Koichi, Echoes ACT 3 e il batterio detective. Nuove battute per avvio, segnalibri, note e stati vuoti. Dialoghi Italiano o English impostabili in **Settings → Appearance**. | Arricchire la modalità Manga. Si possono disattivare gag e immagini separatamente. Classic mantiene l'aspetto neutro. |
++
++## Verifiche e limiti
++
++I test Node/Python coprono round-trip e conflitti notebook, file campioni
++ambigui e mancanti, ordinamento dei comandi, copia coordinate, risposte
++tardive, progetti legacy, confronto loci e integrità del dataset demo.
++I controlli statici verificano che gli asset siano leggibili e gli
++script TS e i blocchi componenti risultino sintatticamente formati.
++I test con API simulate non sostituiscono il collaudo grafico desktop.
++
++In questo ambiente npm restituisce HTTP 403 durante il download.
++Cargo non è installato e Chromium non ha l'eseguibile. Typecheck Svelte,
++build Rust/Tauri e verifica visiva dalla GUI sono quindi ancora da
++completare. Il prompt in root contiene i comandi e una checklist.
+--- /dev/null
++++ b/review/test-morioh-workflows.mjs
+@@ -0,0 +1,87 @@
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++import { stripTypeScriptTypes } from 'node:module';
++import vm from 'node:vm';
++import { readBookmarks, locusCoordinates } from '../ui/src/lib/bookmarks.ts';
++import { sampleSheetJson, parseSampleSheet } from '../ui/src/lib/sample-sheet.ts';
++import { searchCommands, recentCommand } from '../ui/src/lib/commands.ts';
++
++const record = { index: 0, name: 'ctg-1', accession: 'ACC', length: 864 };
++const other = { index: 1, name: 'ctg-2', accession: 'DEF', length: 301 };
++assert.equal(locusCoordinates(record, -0.5, 120.5), 'ctg-1:1-121');
++assert.equal(locusCoordinates(record, 100, 60), null);
++
++async function loadVm(file, exports, context) {
++  const source = await readFile(file, 'utf8');
++  const code = source.replace(/^import .*$/gm, '').replace(/^export /gm, '');
++  vm.createContext(context);
++  vm.runInContext(stripTypeScriptTypes(code) + `\nObject.assign(globalThis, { ${exports} });`, context);
++  return context;
++}
++
++const notebook = await loadVm('ui/src/lib/notebook.ts', 'notebookJson, importNotebook', { readBookmarks });
++const note = { id: 'one', locus: { label: 'Peak', record: 'ctg-1', recordLength: 864, start: 5, end: 15 },
++  text: 'first\nsecond', tags: ['peak'], status: 'candidate',
++  createdAt: '2026-12-04T20:00:00Z', updatedAt: '2026-12-04T20:00:00Z' };
++const bundle = notebook.notebookJson([note], [record, other]);
++const result = notebook.importNotebook(bundle, [other, record], []);
++assert.equal(result.added.length, 1);
++assert.equal(result.added[0].text, note.text);
++assert.equal(notebook.importNotebook(bundle, [record, other], [note]).duplicates, 1);
++assert.equal(notebook.importNotebook(bundle, [record, other], [{...note, text: 'edited'}]).conflicts, 1);
++assert.throws(() => notebook.importNotebook(bundle, [record, {...other, length: 300}], []), /reference names/);
++const invalid = notebook.notebookJson([{...note, locus: {...note.locus, end: 865}}], [record, other]);
++assert.equal(notebook.importNotebook(invalid, [record, other], []).invalid, 1);
++console.log('PASS: notebook sharing preserves multiline notes, checks the assembly and keeps local conflicts.');
++
++const samples = [
++  { id: 1, path: 'C:\\runs\\one.bam', name: 'old', condition: 'before' },
++  { id: 2, path: '/runs/two.bam', name: 'second', condition: 'after' },
++];
++const sheet = sampleSheetJson(samples);
++assert.equal(sheet.includes('runs'), false);
++assert.deepEqual(parseSampleSheet(sheet, samples).map((value) => value.id), [1, 2]);
++assert.throws(() => parseSampleSheet(sheet, [...samples, {...samples[0], id: 3}]), /Ambiguous/);
++assert.throws(() => parseSampleSheet(sheet, samples.slice(1)), /not loaded/);
++const renamed = JSON.parse(sheet);
++renamed.samples[0].name = ' replicate 1 ';
++renamed.samples[0].condition = ' heat ';
++assert.equal(parseSampleSheet(JSON.stringify(renamed), samples)[0].condition, 'heat');
++assert.equal(parseSampleSheet(JSON.stringify(renamed), samples)[0].name, 'replicate 1');
++assert.equal(samples[0].condition, 'before');
++renamed.samples.push(renamed.samples[0]);
++assert.throws(() => parseSampleSheet(JSON.stringify(renamed), samples), /repeated/);
++console.log('PASS: sample sheet round trip, exact BAM matches, trimming and atomic validation.');
++
++const commands = [
++  { id: 'details', label: 'Feature table', desc: 'Compare annotations' },
++  { id: 'compare', label: 'Compare loci', desc: 'Two loci', aliases: ['confronta loci'] },
++  { id: 'qc', label: 'Sample QC', desc: 'PCA', aliases: ['qualità'] },
++];
++assert.equal(searchCommands(commands, 'qualita')[0].id, 'qc');
++assert.equal(searchCommands(commands, 'Compare')[0].id, 'compare');
++assert.equal(searchCommands(commands, 'confronta loci')[0].id, 'compare');
++assert.deepEqual(searchCommands(commands, '', ['qc', 'retired', 'qc']).map((item) => item.id), ['qc', 'details', 'compare']);
++assert.deepEqual(recentCommand(['details', 'qc', 'compare'], 'qc'), ['qc', 'details', 'compare']);
++console.log('PASS: palette accents, aliases, relevance order and recent-action history.');
++
++const requests = [], notifications = [];
++const store = await loadVm('ui/src/lib/store.svelte.ts', 'app, selectFeature, goto, setGenome', {
++  $state: (value) => value, localStorage: {}, setTimeout, clearTimeout,
++  call: (command, args) => new Promise((resolve, reject) => requests.push({ command, args, resolve, reject })),
++  notify: (message) => notifications.push(message),
++});
++store.setGenome({ id: 1, records: [record, other], warnings: [] });
++const a = store.selectFeature(1);
++const b = store.selectFeature(2);
++requests[1].resolve({ feature: { id: 2 } });
++await b;
++requests[0].resolve({ feature: { id: 1 } });
++await a;
++assert.equal(store.app.detail.feature.id, 2);
++const go = store.goto('ctg-2:1-40');
++store.setGenome({ id: 2, records: [record, other], warnings: [] });
++requests[2].resolve({ type: 'region', record: 1, start: 0, end: 40 });
++assert.equal(await go, false);
++assert.equal(store.app.record, 0);
++console.log('PASS: stale detail and coordinate requests cannot overwrite the current workspace.');
+--- a/ui/src/App.svelte
++++ b/ui/src/App.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { standLine } from './lib/stand-copy';
+   import { onMount } from 'svelte';
+   import mangaCover from './assets/gbx-manga-cover.png';
+   import BookmarksMenu from './components/BookmarksMenu.svelte';
+@@ -13,6 +14,7 @@
+   import CountsTable from './components/CountsTable.svelte';
+   import DEPanel from './components/DEPanel.svelte';
+   import CommandPalette from './components/CommandPalette.svelte';
++  import CaseBoard from './components/CaseBoard.svelte';
+   import LocusNotebook from './components/LocusNotebook.svelte';
+   import LocusCompare from './components/LocusCompare.svelte';
+   import SampleQC from './components/SampleQC.svelte';
+@@ -31,6 +33,8 @@
+   import { rna, addBams, refreshSamples, resetSamples } from './lib/samples.svelte';
+   import { call, chooseFile, exampleDir, isDesktop, openFileObject, openPath, GENOME_EXTENSIONS, PROJECT_EXTENSIONS } from './lib/api';
+   import { exportSessionReport } from './lib/session-report';
++  import { copyText } from './lib/api';
++  import { locusCoordinates } from './lib/bookmarks';
+   import { loadProject, saveProject } from './lib/project';
+   import { saveBinary, slug } from './lib/figure';
+   import { exportGenbank } from './lib/edit';
+@@ -68,7 +72,9 @@
+   let tracksOpen = $state(false);
+   let commandPalette: { open: () => Promise<void>; isOpen: () => boolean };
+   let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
+-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report'; label: string; desc: string }[] = [
++  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'copy-coordinates'; label: string; desc: string; aliases?: string[] }[] = [
++    { id: 'case-board', label: 'Project overview', desc: 'Morioh Case Board, follow-up notes, recent bookmarks and project status', aliases: ['riepilogo', 'dashboard'] },
++    { id: 'copy-coordinates', label: 'Copy locus coordinates', desc: 'Copy the selected interval or visible window, 1-based inclusive', aliases: ['coordinate', 'copia posizione'] },
+     { id: 'expression', label: 'Gene expression', desc: 'Reads per gene as counts, CPM, TPM or RPKM; antisense %' },
+     { id: 'de', label: 'Differential expression', desc: 'Built-in test or DESeq2 (R); volcano, MA plot, heatmap' },
+     { id: 'novel', label: 'Unannotated transcripts', desc: 'Small RNAs, antisense RNAs and UTRs outside the annotation' },
+@@ -76,9 +82,9 @@
+     { id: 'codons', label: 'Codon usage & ORFs', desc: 'CAI, ENC, GC3, atypical genes; ORFs not in the annotation' },
+     { id: 'regulation', label: 'Operons & regulation', desc: 'Regulatory evidence by locus, operons, promoters, RBS, terminators and motif search' },
+     { id: 'variants', label: 'Variants (VCF)', desc: 'Mutations from a VCF file with their effect on genes (missense, nonsense, frameshift…)' },
+-    { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples' },
+-    { id: 'notebook', label: 'Locus notebook', desc: 'Notes, tags and follow-up tasks attached to genomic coordinates' },
+-    { id: 'compare', label: 'Compare loci', desc: 'Two bookmarked or captured regions on one base-pair scale' },
++    { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples', aliases: ['campioni', 'qualità'] },
++    { id: 'notebook', label: 'Locus notebook', desc: 'Notes, tags and follow-up tasks attached to genomic coordinates', aliases: ['taccuino', 'appunti'] },
++    { id: 'compare', label: 'Compare loci', desc: 'Two bookmarked or captured regions on one base-pair scale', aliases: ['confronta loci'] },
+     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
+     { id: 'features', label: 'Feature table', desc: 'All annotated features: filter, sort, export' },
+     { id: 'primers', label: 'qPCR primers', desc: 'Select a gene or a region: primers appear in the right panel' },
+@@ -87,8 +93,18 @@
+     { id: 'genbank', label: 'Save annotation (GenBank)', desc: 'Write all records with your added or edited features to a GenBank file' },
+   ];
+   function runAnalysis(id: (typeof ANALYSES)[number]['id']) {
++    if (id === 'copy-coordinates') {
++      void copyLocusCoordinates();
++      return;
++    }
+     if (id === 'primers') {
+-      openHelp('primers');
++      if (app.selected !== null || app.region) {
++        if (focusLayout) toggleFocus();
++        app.detailOpen = true;
++      } else {
++        openHelp('primers');
++        notify('Select a feature or a region to open the primer tools.');
++      }
+       return;
+     }
+     if (id === 'session-report') {
+@@ -106,6 +122,28 @@
+     if (focusLayout) toggleFocus();
+     app.tableOpen = true;
+     bottomTab = id;
++  }
++  async function copyLocusCoordinates() {
++    const record = currentRecord();
++    if (!record) return;
++    const region = app.region?.record === app.record ? app.region : null;
++    const value = locusCoordinates(record, region?.start ?? app.start, region?.end ?? app.end);
++    if (!value) return;
++    try {
++      await copyText(value);
++      notify(`Coordinates copied: ${value}`);
++    } catch {
++      notify('Clipboard unavailable. Select and copy the coordinates from the browser view.', 'error');
++    }
++  }
++  function caseBoardAction(action: 'samples' | 'qc' | 'notebook' | 'compare' | 'regulation' | 'save') {
++    if (action === 'save') { void saveProject(); return; }
++    if (action === 'samples') {
++      app.railOpen = true;
++      railTab = 'samples';
++      return;
++    }
++    runAnalysis(action);
+   }
+   function toggleFocus() {
+     if (focusLayout) {
+@@ -128,7 +166,7 @@
+   const tableHeight = $derived(Math.max(120, Math.min(tableH, maxTableHeight)));
+   let dragResize: { pointer: number; y: number; height: number } | null = null;
+   let railTab = $state<'contigs' | 'samples'>('contigs');
+-  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook';
++  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook' | 'case-board';
+   let bottomTab = $state<BottomTab>('features');
+   let tableMax = $state(false);
+   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
+@@ -141,6 +179,7 @@
+     { id: 'regulation', label: 'Operons & regulation', help: 'operons', tip: 'Predicted operons, promoters, ribosome binding sites, terminators; motif search' },
+     { id: 'variants', label: 'Variants', help: 'variants', tip: 'Mutations from a VCF file and their effect on genes' },
+     { id: 'qc', label: 'Sample QC', help: 'qc', tip: 'Are the libraries healthy? Do replicates agree?' },
++    { id: 'case-board', label: 'Overview', help: 'locus-notebook', tip: 'Project status, bookmarks and follow-up' },
+     { id: 'notebook', label: 'Notebook', help: 'locus-notebook', tip: 'Record observations and follow-up by locus' },
+     { id: 'compare', label: 'Compare loci', help: 'locus-compare', tip: 'Two regions on the same base-pair scale' },
+     { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
+@@ -148,7 +187,7 @@
+ 
+   const rec = $derived(currentRecord());
+   // the side panel opens when there is something to show, so the view gets the width
+-  const showDetail = $derived(!focusLayout && app.detailOpen && (app.detail !== null || app.region !== null));
++  const showDetail = $derived(!focusLayout && app.detailOpen && (app.selected !== null || app.region !== null));
+   const legend = $derived(
+     (app.genome?.kinds ?? [])
+       .filter(([k]) => k !== 'source' && !(k === 'gene' && app.settings.mergeGenes) && !app.settings.hiddenKinds.includes(k))
+@@ -300,7 +339,7 @@
+   }
+ 
+   function onKey(e: KeyboardEvent) {
+-    if (e.defaultPrevented) return;
++    if (e.defaultPrevented || e.isComposing) return;
+     const t = e.target as HTMLElement;
+     const typing = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
+     const mod = e.metaKey || e.ctrlKey;
+@@ -331,7 +370,7 @@
+       search?.focus();
+       return;
+     }
+-    if (typing || !app.genome) return;
++    if (typing || !app.genome || mod) return;
+     const span = app.end - app.start;
+     if (e.altKey && e.key === 'ArrowLeft') return historyBack();
+     if (e.altKey && e.key === 'ArrowRight') return historyForward();
+@@ -525,6 +564,7 @@
+       <button class="toggle" aria-pressed={app.detailOpen} class:on={app.detailOpen} onclick={() => (app.detailOpen = !app.detailOpen)} title="Details of the selected gene (right)">Details</button>
+     </div>
+     {/if}
++    <button class="toggle" onclick={() => runAnalysis('case-board')} title="Project overview">{app.settings.appearance === 'manga' && app.settings.standBanter ? 'Case Board' : 'Overview'}</button>
+     <BookmarksMenu />
+     <button class="toggle" aria-pressed={focusLayout !== null} class:on={focusLayout !== null} onclick={toggleFocus} title="Toggle locus focus">{focusLayout ? 'Restore panels' : 'Focus'}</button>
+     <button class="toggle" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
+@@ -630,6 +670,7 @@
+             {:else if bottomTab === 'qc'}<SampleQC onSamples={() => { app.railOpen = true; railTab = 'samples'; }} />
+             {:else if bottomTab === 'compare'}<LocusCompare />
+             {:else if bottomTab === 'notebook'}<LocusNotebook />
++            {:else if bottomTab === 'case-board'}<CaseBoard onaction={caseBoardAction} />
+             {:else}<ContigTable />{/if}
+           </div>
+         {/if}
+@@ -656,7 +697,7 @@
+           {#if app.settings.appearance === 'manga' && app.settings.showArtwork}
+             <figure class="manga-figure">
+               <div class="cover"><img src={mangaCover} alt="Rohan Kishibe and his Stand, Heaven’s Door" width="1536" height="1024" /></div>
+-              <figcaption><strong>Rohan Kishibe &amp; Heaven’s Door</strong>{#if app.settings.standBanter}<span>“I can read this genome like a book. I still need the index.”</span>{/if}</figcaption>
++              <figcaption><strong>Rohan Kishibe &amp; Heaven’s Door</strong>{#if app.settings.standBanter}<span>{standLine(app.settings.standLanguage, 'welcome')}</span>{/if}</figcaption>
+             </figure>
+           {/if}
+           <h2 id="workflow-title">From genome to expression</h2>
+--- a/ui/src/components/BookmarksMenu.svelte
++++ b/ui/src/components/BookmarksMenu.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { standLine } from '../lib/stand-copy';
+   import { app, currentRecord, notify, recordPlace, selectFeature, showRecord } from '../lib/store.svelte';
+   import { bookmarkRecord, makeBookmark, type Bookmark } from '../lib/bookmarks';
+   import { num } from '../lib/format';
+@@ -51,7 +52,7 @@
+       bookmark.label === item.label,
+     );
+     if (!duplicate) app.bookmarks = [...app.bookmarks, item];
+-    const added = (app.settings.appearance !== 'manga' || !app.settings.standBanter) ? 'Bookmark added.' : 'Heaven’s Door bookmarked this locus.';
++    const added = (app.settings.appearance !== 'manga' || !app.settings.standBanter) ? 'Bookmark added.' : standLine(app.settings.standLanguage, 'bookmarkSaved');
+     notify(duplicate ? 'Bookmark already exists' : `${added} Save project to keep it.`);
+     name = '';
+     input?.focus();
+--- /dev/null
++++ b/ui/src/components/CaseBoard.svelte
+@@ -0,0 +1,87 @@
++<script lang="ts">
++  import { standLine } from '../lib/stand-copy';
++  import { app, notify, recordPlace, selectFeature, showRecord } from '../lib/store.svelte';
++  import { bookmarkRecord, type Bookmark } from '../lib/bookmarks';
++  import { rna } from '../lib/samples.svelte';
++  import { tracks } from '../lib/tracks.svelte';
++  import { pred } from '../lib/predict.svelte';
++  import { findNotes } from '../lib/notebook';
++  import boardArt from '../assets/gbx-case-board.webp';
++
++  let { onaction }: { onaction: (action: 'samples' | 'qc' | 'notebook' | 'compare' | 'regulation' | 'save') => void } = $props();
++  const manga = $derived(app.settings.appearance === 'manga');
++  const banter = $derived(manga && app.settings.standBanter);
++  const completed = $derived(rna.samples.filter((sample) => sample.status === 'done').length);
++  const queued = $derived(findNotes(app.notes, '', 'follow-up'));
++
++  function jump(locus: Bookmark) {
++    const record = bookmarkRecord(locus, app.genome?.records ?? []);
++    if (record < 0) { notify('This locus does not match the open assembly.', 'error'); return; }
++    selectFeature(null);
++    app.region = null;
++    showRecord(record, locus.start, locus.end);
++    recordPlace();
++  }
++</script>
++
++<section class="board" aria-label="Project overview">
++  <header>
++    <div>
++      <h3>{banter ? 'The Morioh Case Board' : 'Project overview'}</h3>
++      <p>{app.genome?.name} · {app.genome?.records.length ?? 0} sequences</p>
++      {#if banter}<p class="quip">{standLine(app.settings.standLanguage, 'board')}</p>{/if}
++    </div>
++    {#if manga && app.settings.showArtwork}<img src={boardArt} width="480" height="320" alt="" loading="lazy" decoding="async" />{/if}
++  </header>
++  <div class="summary">
++    <article>
++      <h4>RNA-seq</h4>
++      <p>{completed}/{rna.samples.length} scans ready</p>
++      {#if rna.samples.some((s) => s.status === 'failed')}<p>Some scans failed. Review them in Sample QC.</p>{/if}
++      <div class="actions"><button onclick={() => onaction('samples')}>Samples</button><button onclick={() => onaction('qc')}>Sample QC</button></div>
++    </article>
++    <article>
++      <h4>Evidence</h4>
++      <p>{tracks.list.length} tracks · {pred.evidence.length} regulatory observations</p>
++      <div class="actions"><button onclick={() => onaction('regulation')}>Regulation</button><button onclick={() => onaction('compare')}>Compare loci</button></div>
++    </article>
++    <article>
++      <h4>Project</h4>
++      <p>{app.edits ? 'GenBank changes pending.' : 'No pending GenBank edits.'} {app.notesDirty ? 'Notebook changes pending.' : ''}</p>
++      <div class="actions"><button class="primary" onclick={() => onaction('save')}>Save project</button></div>
++    </article>
++  </div>
++  <div class="summary">
++    <article>
++      <h4>Follow-up · {queued.length}</h4>
++      {#each queued.slice(0, 5) as note (note.id)}
++        <button class="row" onclick={() => jump(note.locus)}><strong>{note.locus.label}</strong><small>{note.locus.record}:{note.locus.start + 1}–{note.locus.end}</small></button>
++      {:else}
++        <p>{banter ? standLine(app.settings.standLanguage, 'noLeads') : 'No notes marked for follow-up.'}</p>
++      {/each}
++      <div class="actions"><button onclick={() => onaction('notebook')}>Open notebook</button></div>
++    </article>
++    <article>
++      <h4>Recent bookmarks · {app.bookmarks.length}</h4>
++      {#each app.bookmarks.slice(-5).reverse() as bookmark}
++        <button class="row" onclick={() => jump(bookmark)}><strong>{bookmark.label}</strong><small>{bookmark.record}:{bookmark.start + 1}–{bookmark.end}</small></button>
++      {:else}
++        <p>Bookmark a locus to jump back here.</p>
++      {/each}
++    </article>
++  </div>
++</section>
++
++<style>
++  .board { min-height: 0; overflow: auto; display: grid; align-content: start; gap: 9px; padding: 10px 12px; }
++  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
++  h3, h4, p { margin: 0; overflow-wrap: anywhere; }
++  p, small { color: var(--ink-muted); }
++  .quip { font-style: italic; margin-top: 4px; }
++  header img { width: min(27%, 140px); height: auto; border-radius: 6px; }
++  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 7px; }
++  article { min-width: 0; display: grid; align-content: start; gap: 6px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; }
++  .actions { display: flex; flex-wrap: wrap; gap: 5px; }
++  .row { display: grid; height: auto; gap: 2px; padding: 5px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
++  @media (max-height: 660px) { header img { width: min(22%, 100px); } }
++</style>
+--- a/ui/src/components/CommandPalette.svelte
++++ b/ui/src/components/CommandPalette.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts" generics="T extends Command">
+   import { tick } from 'svelte';
+-  import { searchCommands, type Command } from '../lib/commands';
++  import { recentCommand, searchCommands, type Command } from '../lib/commands';
+ 
+   let { commands, onchoose }: { commands: readonly T[]; onchoose: (command: T) => void } = $props();
+   let dialog: HTMLDialogElement;
+@@ -8,13 +8,22 @@
+   let opener: HTMLElement | null = null;
+   let query = $state('');
+   let active = $state(0);
+-  const items = $derived(searchCommands(commands, query));
++  let recent = $state<string[]>([]);
++  const items = $derived(searchCommands(commands, query, recent));
++
++  function readRecent() {
++    try {
++      const saved = JSON.parse(localStorage.getItem('gbx.recentCommands') ?? '[]');
++      if (Array.isArray(saved)) recent = saved.filter((value) => typeof value === 'string').slice(0, 5);
++    } catch { /* Optional local preference. */ }
++  }
+ 
+   export async function open() {
+     if (!dialog || dialog.open) return;
+     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+     query = '';
+     active = 0;
++    readRecent();
+     dialog.showModal();
+     await tick();
+     input?.focus();
+@@ -25,11 +34,14 @@
+   }
+ 
+   function choose(command: T) {
++    recent = recentCommand(recent, command.id);
++    try { localStorage.setItem('gbx.recentCommands', JSON.stringify(recent)); } catch { /* Optional local preference. */ }
+     dialog.close();
+     onchoose(command);
+   }
+ 
+   async function onKey(event: KeyboardEvent) {
++    if (event.isComposing) return;
+     if (event.key === 'Enter' && items[active]) {
+       event.preventDefault();
+       choose(items[active]);
+@@ -47,8 +59,10 @@
+     <h2 id="gbx-command-title">Find an analysis</h2>
+     <button class="icon" onclick={() => dialog.close()} aria-label="Close analyses">×</button>
+   </header>
+-  <input type="search" bind:this={input} bind:value={query} aria-label="Filter analyses" placeholder="Search analyses and actions"
++  <input type="search" bind:this={input} bind:value={query} aria-label="Filter analyses" placeholder="Search analyses and actions" aria-describedby="gbx-command-hint"
+     oninput={() => (active = 0)} onkeydown={onKey} />
++  <p id="gbx-command-hint" class="hint">↑ ↓ choose · Enter open · Esc close{#if !query.trim() && recent.length} · recent actions first{/if}</p>
++  <span class="sr-only" aria-live="polite">{items[active]?.label ?? 'No matching action'}</span>
+   <ul>
+     {#each items as item, i (item.id)}
+       <li><button data-current={i === active} onclick={() => choose(item)}><strong>{item.label}</strong><span>{item.desc}</span></button></li>
+@@ -73,6 +87,8 @@
+   header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+   h2 { font-size: 15px; margin: 0; }
+   input { width: 100%; }
++  .hint { margin: 4px 0 0; color: var(--ink-muted); font-size: 12px; }
++  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+   ul { max-height: min(420px, 58vh); overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
+   li button {
+     display: grid;
+--- a/ui/src/components/DEPanel.svelte
++++ b/ui/src/components/DEPanel.svelte
+@@ -415,7 +415,7 @@
+           </div>
+           <p class="sf">
+             Size factors (depth correction):
+-            {#each res.sizeFactors as s (s.name)}<span><i style:background={conditionColor(s.condition)}></i>{s.name} {dec(s.factor)}</span>{/each}
++            {#each res.sizeFactors as s (s.sampleId)}<span><i style:background={conditionColor(s.condition)}></i>{s.name} {dec(s.factor)}</span>{/each}
+           </p>
+         </div>
+       </div>
+--- a/ui/src/components/DetailPanel.svelte
++++ b/ui/src/components/DetailPanel.svelte
+@@ -141,6 +141,8 @@
+         {/if}
+       </section>
+     {/if}
++  {:else if app.selected !== null}
++    <p role="status">Loading feature details…</p>
+   {:else if app.region}
+     {#if onnote}<div class="actions"><button onclick={onnote}>Note at selection</button></div>{/if}
+     <RegionPanel />
+--- a/ui/src/components/LocusNotebook.svelte
++++ b/ui/src/components/LocusNotebook.svelte
+@@ -1,17 +1,24 @@
+ <script lang="ts">
++  import { standLine } from '../lib/stand-copy';
+   import { app, notify, recordPlace, selectFeature, showRecord, startLocusNote } from '../lib/store.svelte';
+   import { bookmarkRecord, type Bookmark } from '../lib/bookmarks';
+-  import { findNotes, NOTE_STATUS, noteTags, notebookTsv, type LocusNote, type NoteStatus } from '../lib/notebook';
++  import { findNotes, importNotebook, NOTE_STATUS, noteTags, notebookJson, notebookTsv, type LocusNote, type NoteStatus } from '../lib/notebook';
+   import { saveText } from '../lib/api';
+   import { num } from '../lib/format';
+   import notebookArt from '../assets/gbx-notebook.webp';
+ 
+   const draft = $derived(app.noteDraft);
+   let filter = $state('');
++  let onlyVisible = $state(false);
++  let importInput: HTMLInputElement;
++  let importing = $state(false);
+   let statusFilter = $state<NoteStatus | ''>('');
+   let removed = $state<LocusNote | null>(null);
+   let openedAssembly: number | undefined;
+-  const notes = $derived(findNotes(app.notes, filter, statusFilter));
++  const notes = $derived(findNotes(app.notes, filter, statusFilter).filter((note) =>
++    !onlyVisible || (bookmarkRecord(note.locus, app.genome?.records ?? []) === app.record &&
++      note.locus.start < app.end && note.locus.end > app.start)));
++
+   const anime = $derived(app.settings.appearance === 'manga' && app.settings.showArtwork);
+   const banter = $derived(app.settings.appearance === 'manga' && app.settings.standBanter);
+   const position = (locus: Bookmark) => `${locus.record}:${num(locus.start + 1)}–${num(locus.end)}`;
+@@ -47,7 +54,7 @@
+     app.notes = [...app.notes.filter((item) => item.id !== note.id), note];
+     app.noteDraft = null;
+     app.notesDirty = true;
+-    notify(banter ? 'Heaven’s Door filed the evidence. Save the project to keep it.' : 'Note recorded. Save the project to keep it.');
++    notify(banter ? `${standLine(app.settings.standLanguage, 'noteSaved')} Save the project to keep it.` : 'Note recorded. Save the project to keep it.');
+   }
+ 
+   function go(note: LocusNote) {
+@@ -57,6 +64,45 @@
+     app.region = null;
+     showRecord(record, note.locus.start, note.locus.end);
+     recordPlace();
++  }
++
++  async function importNotes(e: Event) {
++    const input = e.currentTarget as HTMLInputElement;
++    const file = input.files?.[0];
++    input.value = '';
++    const genome = app.genome;
++    if (!file || !genome || importing) return;
++    if (file.size > 20_000_000) {
++      notify('Notebook bundle exceeds the 20 MB project limit.', 'error');
++      return;
++    }
++    importing = true;
++    try {
++      const text = await file.text();
++      if (app.genome?.id !== genome.id) return;
++      const result = importNotebook(text, genome.records, app.notes);
++      if (result.added.length) {
++        app.notes = [...app.notes, ...result.added];
++        app.notesDirty = true;
++      }
++      notify(`Imported ${result.added.length} notes · ${result.duplicates} already present · ${result.conflicts} conflicts kept local · ${result.invalid} invalid.`);
++    } catch (e) {
++      notify(`Could not import notebook: ${e instanceof Error ? e.message : e}`, 'error');
++    } finally { importing = false; }
++  }
++
++  async function shareNotebook() {
++    if (!app.genome) return;
++    try {
++      const contents = notebookJson(notes, app.genome.records);
++      if (new TextEncoder().encode(contents).length > 20_000_000) {
++        notify('Notebook bundle exceeds 20 MB. Filter notes and export a smaller group.', 'error');
++        return;
++      }
++      await saveText('GBX_locus_notebook.json', contents, 'json', 'GBX notebook');
++    } catch (e) {
++      notify(`Could not export notebook: ${e instanceof Error ? e.message : e}`, 'error');
++    }
+   }
+ 
+   async function exportNotes() {
+@@ -74,6 +120,9 @@
+     <div class="actions">
+       <button class="primary" onclick={startLocusNote} disabled={!!draft}>New note at current locus</button>
+       <button onclick={exportNotes} disabled={!notes.length}>Export filtered TSV</button>
++      <button onclick={shareNotebook} disabled={!notes.length}>Share filtered JSON</button>
++      <button onclick={() => importInput?.click()} disabled={importing}>Import notebook JSON</button>
++      <input type="file" accept=".json,application/json" hidden bind:this={importInput} onchange={importNotes} />
+     </div>
+   </header>
+   {#if draft}
+@@ -92,6 +141,7 @@
+     <div class="actions">
+       <input type="search" aria-label="Search notes" placeholder="Search title, tag or note" bind:value={filter} />
+       <select aria-label="Filter note status" bind:value={statusFilter}><option value="">All statuses</option>{#each NOTE_STATUS as item (item)}<option value={item}>{item}</option>{/each}</select>
++      <label class="inline"><input type="checkbox" bind:checked={onlyVisible} /> Visible window</label>
+     </div>
+   {/if}
+   {#if removed}<div class="actions" role="status">Note removed. <button onclick={() => { if (removed) { app.notes = [...app.notes, removed]; app.notesDirty = true; } removed = null; }}>Undo</button></div>{/if}
+@@ -109,7 +159,7 @@
+   {:else}
+     {#if !app.notes.length && !draft}
+       <div class="empty">
+-        <div><h4>{banter ? 'Heaven’s Door is taking notes.' : 'Your notebook is empty.'}</h4><p>Start from the region on screen or select a smaller interval to record an observation.</p></div>
++        <div><h4>{banter ? standLine(app.settings.standLanguage, 'notebookEmpty') : 'Your notebook is empty.'}</h4><p>Start from the region on screen or select a smaller interval to record an observation.</p></div>
+         {#if anime}<img src={notebookArt} alt="" width="420" height="280" loading="lazy" decoding="async" />{/if}
+       </div>
+     {:else if app.notes.length}
+@@ -129,6 +179,7 @@
+   form, article, .empty { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 9px; }
+   form, article { display: grid; gap: 6px; }
+   label { display: grid; gap: 3px; }
++  label.inline { display: flex; align-items: center; gap: 4px; }
+   textarea { font: inherit; color: var(--ink); background: var(--surface); width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+   input, textarea, h4, small { max-width: 100%; overflow-wrap: anywhere; }
+   .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+--- a/ui/src/components/PanelEmpty.svelte
++++ b/ui/src/components/PanelEmpty.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { standLine } from '../lib/stand-copy';
+   import type { Snippet } from 'svelte';
+   import { app } from '../lib/store.svelte';
+   import echoes from '../assets/gbx-echoes-qc.webp';
+@@ -13,9 +14,9 @@
+   } = $props();
+ 
+   const art = {
+-    qc: { url: echoes, text: 'Koichi Hirose and Echoes ACT 3', line: 'Echoes says every replicate gets a verse.' },
+-    regulation: { url: heavensDoor, text: 'Rohan Kishibe and Heaven’s Door', line: 'Heaven’s Door can open the book. Bring your own evidence.' },
+-    variants: { url: crazyDiamond, text: 'Josuke Higashikata and Crazy Diamond', line: 'Crazy Diamond found a change. Josuke is still looking for the VCF.' },
++    qc: { url: echoes, text: 'Koichi Hirose and Echoes ACT 3' },
++    regulation: { url: heavensDoor, text: 'Rohan Kishibe and Heaven’s Door' },
++    variants: { url: crazyDiamond, text: 'Josuke Higashikata and Crazy Diamond' },
+   };
+   const showArt = $derived(app.settings.appearance === 'manga' && app.settings.showArtwork);
+ </script>
+@@ -29,7 +30,7 @@
+   {#if showArt}
+     <figure>
+       <img src={art[panel].url} alt="" width="860" height="573" loading="lazy" decoding="async" />
+-      <figcaption>{art[panel].text}{#if app.settings.standBanter}<span>{art[panel].line}</span>{/if}</figcaption>
++      <figcaption>{art[panel].text}{#if app.settings.standBanter}<span>{standLine(app.settings.standLanguage, panel)}</span>{/if}</figcaption>
+     </figure>
+   {/if}
+ </div>
+--- a/ui/src/components/SamplesPanel.svelte
++++ b/ui/src/components/SamplesPanel.svelte
+@@ -1,5 +1,7 @@
+ <script lang="ts">
+-  import { isDesktop } from '../lib/api';
++  import { isDesktop, saveText } from '../lib/api';
++  import { app, notify } from '../lib/store.svelte';
++  import { parseSampleSheet, sampleSheetJson, type SampleSheetRow } from '../lib/sample-sheet';
+   import { num } from '../lib/format';
+   import HelpButton from './HelpButton.svelte';
+   import {
+@@ -17,6 +19,63 @@
+   } from '../lib/samples.svelte';
+ 
+   let pathInput = $state('');
++  let fileInput: HTMLInputElement;
++  let sheetRequest = 0;
++  let sheet = $state<{ genomeId: number; contents: string; rows: SampleSheetRow[] } | null>(null);
++  const currentSheet = $derived(sheet?.genomeId === app.genome?.id ? sheet : null);
++
++  async function exportSheet() {
++    try {
++      await saveText('GBX_sample_sheet.json', sampleSheetJson(rna.samples), 'json', 'GBX sample sheet');
++    } catch (e) {
++      notify(`Could not export sample sheet: ${e instanceof Error ? e.message : e}`, 'error');
++    }
++  }
++
++  async function readSheet(event: Event) {
++    const input = event.currentTarget as HTMLInputElement;
++    const file = input.files?.[0];
++    input.value = '';
++    sheet = null;
++    const id = ++sheetRequest;
++    const genomeId = app.genome?.id;
++    if (!file || genomeId === undefined) return;
++    if (file.size > 20_000_000) {
++      notify('Sample sheet exceeds the 20 MB project limit.', 'error');
++      return;
++    }
++    try {
++      const contents = await file.text();
++      if (app.genome?.id !== genomeId || id !== sheetRequest) return;
++      sheet = { genomeId, contents, rows: parseSampleSheet(contents, rna.samples) };
++    } catch (e) {
++      if (id !== sheetRequest || app.genome?.id !== genomeId) return;
++      notify(`Could not read sample sheet: ${e instanceof Error ? e.message : e}`, 'error');
++    }
++  }
++
++  function applySheet() {
++    if (!currentSheet) return;
++    try {
++      const rows = parseSampleSheet(currentSheet.contents, rna.samples);
++      const baseline = new Set(currentSheet.rows.map((row) => row.id));
++      if (rows.some((row) => !baseline.has(row.id))) {
++        throw new Error('The sample list changed. Reopen this sheet to review it again.');
++      }
++      const changes = new Map(rows.map((row) => [row.id, row]));
++      for (const sample of rna.samples) {
++        const replacement = changes.get(sample.id);
++        if (!replacement) continue;
++        sample.name = replacement.name;
++        sample.condition = replacement.condition;
++      }
++      if (rows.length) rna.version++;
++      sheet = null;
++      notify(`Updated ${rows.length} sample labels. Save the project to keep them.`);
++    } catch (e) {
++      notify(`Sample sheet was not applied: ${e instanceof Error ? e.message : e}`, 'error');
++    }
++  }
+   let mapq = $state(rna.minMapq);
+   let multi = $state(rna.countMultimapping);
+   const changed = $derived(mapq !== rna.minMapq || multi !== rna.countMultimapping);
+@@ -87,10 +146,28 @@
+         <button onclick={addFromInput} disabled={!pathInput.trim()}>Add</button>
+       </div>
+     {/if}
+-    <p class="hint">Each BAM needs its index next to it (.bai or .csi, made by <code>samtools index</code>). BAM sequences are matched to the genome by name.</p>
++    <p class="hint">Each BAM needs its index next to it (.bai or .csi, made by <code>samtools index</code>). BAM references are checked against the assembly by name or accession and length.</p>
+   </div>
+ 
+   {#if rna.samples.length}
++    <details class="sheet">
++      <summary>Sample sheet</summary>
++      <p class="hint">Export the loaded BAM basenames and assign labels in one pass. Import previews the changes first.</p>
++      <div class="sheet-actions">
++        <button onclick={exportSheet}>Export JSON</button>
++        <button onclick={() => fileInput?.click()}>Preview import</button>
++        <input type="file" accept=".json,application/json" hidden bind:this={fileInput} onchange={readSheet} />
++      </div>
++      {#if currentSheet}
++        <p>{currentSheet.rows.length} sample rows to apply</p>
++        <ul class="sheet-rows">
++          {#each currentSheet.rows as row (row.id)}
++            <li>{row.file} → {row.name} · {row.condition}</li>
++          {/each}
++        </ul>
++        <div class="sheet-actions"><button class="primary" onclick={applySheet} disabled={!currentSheet.rows.length}>Apply labels</button><button onclick={() => (sheet = null)}>Cancel</button></div>
++      {/if}
++    </details>
+     <ul>
+       {#each rna.samples as s (s.id)}
+         <li class:expanded={rna.expanded === s.id}>
+@@ -183,6 +260,10 @@
+     flex: 1;
+     min-height: 0;
+   }
++  .sheet { margin-block: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
++  .sheet summary { cursor: pointer; font-weight: 600; }
++  .sheet-actions { display: flex; flex-wrap: wrap; gap: 5px; }
++  .sheet-rows { max-height: 150px; overflow: auto; overflow-wrap: anywhere; }
+   .add {
+     display: grid;
+     gap: 8px;
+--- a/ui/src/components/Settings.svelte
++++ b/ui/src/components/Settings.svelte
+@@ -46,6 +46,11 @@
+     {#if app.settings.appearance === 'manga'}
+       <label><input type="checkbox" bind:checked={app.settings.showArtwork} onchange={saveSettings} /> Show character illustrations</label>
+       <label><input type="checkbox" bind:checked={app.settings.standBanter} onchange={saveSettings} /> Stand banter</label>
++      {#if app.settings.standBanter}
++        <label>Dialogue language
++          <select bind:value={app.settings.standLanguage} onchange={saveSettings}><option value="it">Italiano</option><option value="en">English</option></select>
++        </label>
++      {/if}
+     {/if}
+   </fieldset>
+   <fieldset>
+--- a/ui/src/lib/bookmarks.ts
++++ b/ui/src/lib/bookmarks.ts
+@@ -36,3 +36,8 @@
+   }
+   return result;
+ }
++
++export function locusCoordinates(record: RecordInfo, start: number, end: number): string | null {
++  const locus = makeBookmark('Current locus', record, start, end);
++  return locus ? `${locus.record}:${locus.start + 1}-${locus.end}` : null;
++}
+--- a/ui/src/lib/commands.ts
++++ b/ui/src/lib/commands.ts
+@@ -2,12 +2,34 @@
+   id: string;
+   label: string;
+   desc: string;
++  aliases?: readonly string[];
+ }
+ 
+-export function searchCommands<T extends Command>(commands: readonly T[], query: string): T[] {
+-  const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+-  return commands.filter((command) => {
+-    const searchable = `${command.label} ${command.desc}`.toLowerCase();
+-    return tokens.every((token) => searchable.includes(token));
+-  });
++function normalize(text: string): string {
++  return text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+ }
++
++export function searchCommands<T extends Command>(commands: readonly T[], query: string, recent: readonly string[] = []): T[] {
++  const clean = normalize(query);
++  if (!clean) {
++    const ids = new Set(recent);
++    return [...recent.flatMap((id, i) => {
++      const match = commands.find((command) => command.id === id);
++      return match && recent.indexOf(id) === i ? [match] : [];
++    }), ...commands.filter((command) => !ids.has(command.id))];
++  }
++  const tokens = clean.split(' ');
++  return commands.flatMap((command) => {
++    const label = normalize(command.label);
++    const aliases = (command.aliases ?? []).map(normalize);
++    const key = [label, ...aliases, normalize(command.desc)].join(' ');
++    if (!tokens.every((token) => key.includes(token))) return [];
++    const score = label === clean ? 0 : label.startsWith(clean) ? 1 :
++      aliases.some((alias) => alias === clean) ? 2 : tokens.every((token) => label.includes(token)) ? 3 : 4;
++    return [{ command, score }];
++  }).sort((a, b) => a.score - b.score).map(({ command }) => command);
++}
++
++export function recentCommand(previous: readonly string[], id: string): string[] {
++  return [id, ...previous.filter((value) => value !== id)].slice(0, 5);
++}
+--- a/ui/src/lib/notebook.ts
++++ b/ui/src/lib/notebook.ts
+@@ -66,3 +66,46 @@
+       n.status, n.tags.join(', '), n.text, n.createdAt, n.updatedAt].map(field).join('\t')),
+   ].join('\n') + '\n';
+ }
++
++function assemblyRecords(records: readonly RecordInfo[]) {
++  return records.map(({ name, length, accession }) => [name, length, accession] as const)
++    .sort((a, b) => {
++      const x = JSON.stringify(a), y = JSON.stringify(b);
++      return x < y ? -1 : x > y ? 1 : 0;
++    });
++}
++
++export function notebookJson(notes: readonly LocusNote[], records: readonly RecordInfo[]): string {
++  return JSON.stringify({ format: 'GBX-locus-notebook', version: 1, records: assemblyRecords(records), notes }, null, 2) + '\n';
++}
++
++/** Keep existing notes on ID collisions. A compatible manifest is required before importing. */
++export function importNotebook(
++  text: string, records: readonly RecordInfo[], existing: readonly LocusNote[],
++): { added: LocusNote[]; duplicates: number; conflicts: number; invalid: number } {
++  const bundle = JSON.parse(text);
++  if (!bundle || bundle.format !== 'GBX-locus-notebook' || bundle.version !== 1 || !Array.isArray(bundle.records) || !Array.isArray(bundle.notes)) {
++    throw new Error('Choose a notebook JSON exported by GBX.');
++  }
++  if (JSON.stringify(bundle.records) !== JSON.stringify(assemblyRecords(records))) {
++    throw new Error('The notebook reference names, accessions or lengths differ from the open assembly.');
++  }
++  const known = new Map(existing.map((note) => [note.id, note]));
++  const added: LocusNote[] = [];
++  let duplicates = 0, conflicts = 0, invalid = 0;
++  for (const raw of bundle.notes) {
++    const [note] = readNotes([raw], records);
++    if (!note) { invalid++; continue; }
++    const before = known.get(note.id);
++    if (before) {
++      // Normalize legacy notes before comparing field order and tags.
++      const [normalized] = readNotes([before], records);
++      if (JSON.stringify(normalized) === JSON.stringify(note)) duplicates++;
++      else conflicts++;
++      continue;
++    }
++    known.set(note.id, note);
++    added.push(note);
++  }
++  return { added, duplicates, conflicts, invalid };
++}
+--- a/ui/src/lib/project.ts
++++ b/ui/src/lib/project.ts
+@@ -119,7 +119,7 @@
+   const g = await call<GenomeInfo>('open_path', { path: gpath });
+   // settings first, so the view draws with them
+   if (p.settings) {
+-    app.settings = { ...app.settings, ...p.settings, appearance: app.settings.appearance, showArtwork: app.settings.showArtwork, standBanter: app.settings.standBanter };
++    app.settings = { ...app.settings, ...p.settings, appearance: app.settings.appearance, showArtwork: app.settings.showArtwork, standBanter: app.settings.standBanter, standLanguage: app.settings.standLanguage };
+     saveSettings();
+   }
+   const r = p.rna ?? ({} as ProjectFile['rna']);
+--- /dev/null
++++ b/ui/src/lib/sample-sheet.ts
+@@ -0,0 +1,50 @@
++interface SheetSample {
++  id: number;
++  path: string;
++  name: string;
++  condition: string;
++}
++
++export interface SampleSheetRow {
++  id: number;
++  file: string;
++  name: string;
++  condition: string;
++}
++
++const basename = (path: string) => path.split(/[\\/]/).pop() || path;
++
++export function sampleSheetJson(samples: readonly SheetSample[]): string {
++  return JSON.stringify({
++    format: 'GBX-sample-sheet',
++    version: 1,
++    samples: samples.map(({ path, name, condition }) => ({ file: basename(path), name, condition })),
++  }, null, 2) + '\n';
++}
++
++/** Validate the full sheet before applying any metadata changes. */
++export function parseSampleSheet(text: string, samples: readonly SheetSample[]): SampleSheetRow[] {
++  const bundle = JSON.parse(text);
++  if (!bundle || bundle.format !== 'GBX-sample-sheet' || bundle.version !== 1 || !Array.isArray(bundle.samples)) {
++    throw new Error('Choose a GBX sample sheet JSON.');
++  }
++  const byName = new Map<string, SheetSample[]>();
++  for (const sample of samples) {
++    const file = basename(sample.path);
++    byName.set(file, [...(byName.get(file) ?? []), sample]);
++  }
++  const seen = new Set<string>();
++  const result: SampleSheetRow[] = [];
++  const label = (value: unknown) => typeof value === 'string' && value.trim() && !/[\u0000-\u001f]/.test(value);
++  for (const [index, raw] of bundle.samples.entries()) {
++    if (!raw || typeof raw.file !== 'string' || !label(raw.name) || !label(raw.condition)) {
++      throw new Error(`Sample sheet row ${index + 1} needs a filename, name and condition.`);
++    }
++    const matches = byName.get(raw.file) ?? [];
++    if (!matches.length) throw new Error(`BAM not loaded: ${raw.file}.`);
++    if (matches.length > 1 || seen.has(raw.file)) throw new Error(`Ambiguous or repeated BAM filename: ${raw.file}.`);
++    seen.add(raw.file);
++    result.push({ id: matches[0].id, file: raw.file, name: raw.name.trim(), condition: raw.condition.trim() });
++  }
++  return result;
++}
+--- a/ui/src/lib/samples.svelte.ts
++++ b/ui/src/lib/samples.svelte.ts
+@@ -187,7 +187,7 @@
+   note: string;
+   method: string;
+   filterThreshold: number;
+-  sizeFactors: { name: string; condition: string; factor: number }[];
++  sizeFactors: { sampleId: number; name: string; condition: string; factor: number }[];
+   featureIds: number[];
+   genes: DeGene[];
+   /** feature id -> row */
+@@ -209,7 +209,11 @@
+ 
+ /** A result is usable only for the current inputs, including the sample scan. */
+ export function currentDe(): DeData | null {
+-  return rna.de?.key === deInputs()?.key ? rna.de : null;
++  const result = rna.de;
++  if (!result || result.key !== deInputs()?.key) return null;
++  const labels = new Map(rna.samples.map((sample) => [sample.id, sample.name]));
++  if (!result.sizeFactors.some((factor) => labels.has(factor.sampleId) && labels.get(factor.sampleId) !== factor.name)) return result;
++  return { ...result, sizeFactors: result.sizeFactors.map((factor) => ({ ...factor, name: labels.get(factor.sampleId) ?? factor.name })) };
+ }
+ 
+ export function currentDeError(): string | null {
+@@ -247,7 +251,7 @@
+       note: r.result.note,
+       method: r.result.method ?? 'GBX built-in (DESeq2-like)',
+       filterThreshold: r.result.filterThreshold,
+-      sizeFactors: used.map((s, k) => ({ name: s.name, condition: s.condition, factor: r.result.sizeFactors[k] })),
++      sizeFactors: used.map((s, k) => ({ sampleId: s.id, name: s.name, condition: s.condition, factor: r.result.sizeFactors[k] })),
+       featureIds: r.featureIds,
+       genes: r.result.genes,
+       row,
+--- /dev/null
++++ b/ui/src/lib/stand-copy.ts
+@@ -0,0 +1,30 @@
++export type StandLanguage = 'it' | 'en';
++
++const lines = {
++  it: {
++    welcome: 'Rohan: «Volevo leggere il genoma. Chi ha nascosto l’indice?»',
++    board: 'Rohan: «C’è un sospettato nel locus. Il batterio con la lente d’ingrandimento sostiene di essere qui per caso.»',
++    noLeads: 'Il fascicolo è ancora vuoto. Il batterio detective ha già fatturato la consulenza.',
++    notebookEmpty: 'Heaven’s Door ha aperto il fascicolo. Il batterio ha già chiamato l’avvocato.',
++    noteSaved: 'Heaven’s Door ha archiviato la prova.',
++    bookmarkSaved: 'Heaven’s Door ha messo il segnalibro. Rohan lo vuole indietro.',
++    qc: 'Koichi: «Echoes, abbassa il rumore. I replicati lasciamoli parlare.»',
++    regulation: 'Rohan: «Bel motivo. Adesso voglio vedere le prove.»',
++    variants: 'Josuke: «Crazy Diamond ripara quasi tutto. Il VCF devi portarlo tu.»',
++  },
++  en: {
++    welcome: 'Rohan: “I came to read the genome. Who hid the index?”',
++    board: 'Rohan: “We have a suspect. The bacterium with the magnifying glass claims it was just passing through.”',
++    noLeads: 'The case file is empty. The detective bacterium has already billed for the consultation.',
++    notebookEmpty: 'Heaven’s Door opened the case file. The bacterium has already called its lawyer.',
++    noteSaved: 'Heaven’s Door filed the evidence.',
++    bookmarkSaved: 'Heaven’s Door marked the page. Rohan wants his bookmark back.',
++    qc: 'Koichi: “Echoes, turn down the noise. Let the replicates do the talking.”',
++    regulation: 'Rohan: “Nice motif. Now show me the evidence.”',
++    variants: 'Josuke: “Crazy Diamond fixes almost anything. You still have to bring the VCF.”',
++  },
++};
++
++export function standLine(language: StandLanguage, id: keyof typeof lines.it): string {
++  return lines[language === 'it' ? 'it' : 'en'][id];
++}
+--- a/ui/src/lib/store.svelte.ts
++++ b/ui/src/lib/store.svelte.ts
+@@ -6,6 +6,8 @@
+ import type { TrackViewConfig } from './track-presets';
+ import type { FeatureDetail, FeatureLite, GenomeInfo, GotoResult, RecordInfo } from './types';
+ 
++import type { StandLanguage } from './stand-copy';
++
+ export type Appearance = 'classic' | 'manga';
+ export type Theme = 'system' | 'light' | 'dark';
+ 
+@@ -14,6 +16,7 @@
+   appearance: Appearance;
+   showArtwork: boolean;
+   standBanter: boolean;
++  standLanguage: StandLanguage;
+   /** hide gene features already drawn by their CDS / RNA */
+   mergeGenes: boolean;
+   showGc: boolean;
+@@ -37,6 +40,7 @@
+   appearance: 'manga',
+   showArtwork: true,
+   standBanter: true,
++  standLanguage: 'it',
+   mergeGenes: true,
+   showGc: true,
+   showGcSkew: false,
+@@ -195,18 +199,23 @@
+   setView(app.start + deltaBp, app.end + deltaBp);
+ }
+ 
++let detailRequest = 0;
++
+ export async function selectFeature(id: number | null) {
++  const request = ++detailRequest;
++  const genomeId = app.genome?.id;
+   app.selected = id;
++  app.detail = null;
+   if (id !== null) app.region = null;
+-  if (id === null || !app.genome) {
+-    app.detail = null;
+-    return;
+-  }
++  if (id === null || genomeId === undefined) return;
++  app.detailOpen = true;
++  const isCurrent = () => detailRequest === request && app.genome?.id === genomeId && app.selected === id;
+   try {
+-    app.detail = await call<FeatureDetail>('get_feature', { genomeId: app.genome.id, featureId: id });
+-    app.detailOpen = true;
++    const detail = await call<FeatureDetail>('get_feature', { genomeId, featureId: id });
++    if (!isCurrent()) return;
++    app.detail = detail;
+   } catch (e) {
+-    notify(String(e), 'error');
++    if (isCurrent()) { app.selected = null; notify(String(e), 'error'); }
+   }
+ }
+ 
+@@ -229,20 +238,32 @@
+   app.lensCenter = (f as FeatureLite).strand < 0 ? f.end - 30 : f.start + 30;
+ }
+ 
++let gotoRequest = 0;
++
+ export async function goto(query: string): Promise<boolean> {
+   const g = app.genome;
+   if (!g || !query.trim()) return false;
+-  const r = await call<GotoResult | null>('goto', { genomeId: g.id, query, currentRecord: app.record });
+-  if (!r) {
+-    notify(`No result for “${query.trim()}”`, 'error');
++  const request = ++gotoRequest;
++  const isCurrent = () => gotoRequest === request && app.genome?.id === g.id;
++  try {
++    const r = await call<GotoResult | null>('goto', { genomeId: g.id, query, currentRecord: app.record });
++    if (!isCurrent()) return false;
++    if (!r) {
++      notify(`No result for “${query.trim()}”`, 'error');
++      return false;
++    }
++    if (r.type === 'feature' && r.featureId !== undefined) {
++      focusFeature({ id: r.featureId, record: r.record, start: r.start, end: r.end });
++    } else {
++      void selectFeature(null);
++      app.region = null;
++      showRecord(r.record, r.start, r.end);
++    }
++    return true;
++  } catch (e) {
++    if (isCurrent()) notify(`Could not navigate to the locus: ${e instanceof Error ? e.message : e}`, 'error');
+     return false;
+   }
+-  if (r.type === 'feature' && r.featureId !== undefined) {
+-    focusFeature({ id: r.featureId, record: r.record, start: r.start, end: r.end });
+-  } else {
+-    showRecord(r.record, r.start, r.end);
+-  }
+-  return true;
+ }
+ 
+ /** Resolved theme for drawing. */

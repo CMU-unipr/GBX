@@ -1,0 +1,124 @@
+GBX 0.8.0 — HANDOFF WORKSPACE E ILLUSTRAZIONI ANIME
+4 dicembre 2026
+
+Apri GBX/ come root nell'IDE. Questo archivio include le revisioni
+precedenti Manga e Regolazione. Il numero di versione del progetto
+resta 0.8.0. Il nome dello ZIP distingue questo pacchetto sorgente.
+
+NUOVE FUNZIONI
+
+1. Compare loci. Da Analysis cerca Compare loci. Per ogni lato scegli
+   un bookmark o cattura la regione selezionata o il range corrente.
+   Compare visualizza due regioni dello stesso assembly sulla stessa
+   scala in bp, con annotazioni per filamento e GC locale. Le coordinate
+   aumentano verso destra su entrambi i lati. Il TSV conserva window,
+   feature e coordinate in convenzione 1-based inclusive. La vista
+   segnala il limite del motore e i limiti di visualizzazione. È un
+   confronto visivo, senza allineamento o inferenza di omologia.
+2. BAM reference audit. Sample QC mostra nome, lunghezza, contig
+   associato, lunghezza attesa ed esito per ogni reference BAM.
+   Gli abbinamenti sono case-sensitive. Un nome/accessione esatto o un
+   alias privo di versione e univoco richiedono anche la stessa lunghezza.
+   Reference di lunghezza incompatibile, nomi ambigui e doppie mappature
+   sono escluse. È stata rimossa la ricerca per sola lunghezza. Se
+   tutte le reference sono escluse, l'import viene rifiutato con esempi
+   dei motivi. Si può esportare la verifica di tutti i campioni in TSV.
+   Lunghezza e nome sono un controllo di compatibilità, senza digest.
+3. Progetti .gbx. Le evidenze regolatorie importate sono incorporate nel
+   progetto in formato TSV e validate sull'assembly alla riapertura.
+   Se il TSV salvato è incompatibile, si apre il progetto e viene
+   riportato l'errore. I file precedenti restano leggibili. La traccia BED
+   creata con Show as track può essere rigenerata dalle evidenze salvate.
+4. Analysis ricercabile con Ctrl/⌘+K. Cerca nelle etichette e descrizioni,
+   usa frecce e Invio e chiudi con Esc. Focus aumenta lo spazio utile
+   per il locus, Restore panels riaffaccia i pannelli usati prima.
+5. Variants. Cambiando VCF le richieste superate vengono ignorate.
+   Sono presenti stato di caricamento, errore e retry. Se si imposta
+   una frequenza minima, le frequenze ignote si includono tramite
+   una scelta esplicita. Se il motore restituisce solo un sottoinsieme,
+   la vista esplicita l'ambito di filtri ed export.
+
+GRAFICA E POSIZIONAMENTO
+
+| Schermata | Personaggi | Quando appare |
+| Avvio | Rohan Kishibe e Heaven’s Door | Nessun assembly aperto |
+| Sample QC | Koichi Hirose ed Echoes ACT 3 | Prima di aggiungere BAM |
+| Regolazione | Rohan Kishibe e Heaven’s Door | Nessun candidato o evidenza disponibile |
+| Varianti | Josuke Higashikata e Crazy Diamond | Prima di aggiungere un VCF |
+
+Le tre tavole aggiuntive sono asset WebP locali derivati dalle fan
+illustrations generate. Le schede sono compatte, con testo e azioni
+fuori dalle immagini. Nelle finestre basse i riquadri hanno dimensioni
+ridotte e le tabelle mantengono lo scroll. Settings → Appearance →
+Show character illustrations permette di tenere la palette Manga
+senza tavole. Classic spegne l'illustrazione. Le preferenze di
+illustrazione e aspetto restano locali all'apertura di un progetto.
+
+FILE PRINCIPALI
+
+- crates/locus-core/src/bam.rs: matcher rigoroso e risultati audit.
+- ui/src/components: LocusCompare, ReferenceAudit, CommandPalette,
+  PanelEmpty, SampleQC, RegulationLocus e VariantsPanel.
+- ui/src/lib: locus-compare.ts, commands.ts, project.ts, store.svelte.ts.
+- review/test-locus-compare.mjs, review/test-workspace.mjs e suite
+  precedenti per regolazione, DE e fixture.
+
+VERIFICHE EFFETTUATE
+
+PASS  Asset WebP/PNG leggibili e installati nei punti previsti.
+PASS  Verifica statica di sintassi script TS e bilanciamento template.
+PASS  Confronto: scala condivisa, clipping, feature composte ed export.
+PASS  Ricerca analisi: filtri per più termini, case e assenza di match.
+PASS  Progetti: bookmark, evidenze incorporate, preferenze locali e
+      progetti legacy verificati con un engine simulato.
+PASS  Colori Manga: cinque coppie testo/sfondo controllate a >=4,5:1.
+PASS  Test precedenti su scansioni, regex di import, DE, fixture BAM/BAI.
+PENDING  Compilazione e suite Rust, incluso il matcher BAM. Cargo non
+         era installato e l'host della distribuzione Rust rispondeva 403.
+PENDING  Typecheck Svelte e build Tauri. npm ci risponde 403 sulle
+         dipendenze. Chromium locale punta a un eseguibile assente.
+PENDING  Rendering da app compilata e test con utenti. Le verifiche
+         elencate sopra non costituiscono un collaudo visivo end-to-end.
+
+COMANDI DALLA ROOT GBX/
+
+  node review/test-locus-compare.mjs
+  node review/test-workspace.mjs
+  node review/test-ui-state.mjs
+  node review/test-regulatory-evidence.mjs
+  python3 review/verify-demo-bam.py
+
+  npm ci
+  npm ci --prefix ui
+  npm --prefix ui run check
+  npm --prefix ui run build
+  cargo test --locked -p locus-core -p locus-dev
+  cargo test --locked -p locus-core reference_audit_tests
+  npm run dev
+
+CHECKLIST DI ACCETTAZIONE VISIVA E FUNZIONALE
+
+- 960×600 e 1440×900, chiaro e scuro. Aprire Manga con e senza tavole
+  e aprire Classic. Verificare che il pulsante principale e il testo
+  siano leggibili, con scroll nelle viste più basse.
+- Aprire un GenBank. In Sample QC, Variants e Regolazione controllare le
+  schede prima d'importare. Usare Tab per raggiungere azione e guida.
+  Dopo import le tabelle devono restare prive di fondali decorativi.
+- Usare Ctrl/⌘+K, digitare compare, navigare e aprire la vista. Provare
+  due bookmark con lunghezze differenti e poi Use current locus.
+  Provare trascinamento, focus, ritorno delle viste e export TSV.
+- Aprire la demo RNA-seq, espandere BAM reference audit e aprire un
+  campione. Verificare quattro contig abbinati. Provare fixture con
+  nomi identici e lunghezze diverse, alias bare univoco e più alias
+  verso lo stesso record. Controllare scarto e messaggio.
+- Importare regulatory_evidence_demo.tsv, salvare il progetto,
+  riaprirlo e verificare righe, posizioni, fonti ed export.
+- Aprire due file VCF e cambiare selezione mentre caricano. Provare
+  frequenza minima, valori ignoti, filtro PASS ed export.
+
+PROMPT PER PROSEGUIRE NELL'IDE
+Importa questa revisione GBX conservando eventuali modifiche successive.
+Esegui tutti i test in particolare il matcher BAM Rust e svelte-check.
+Avvia Tauri e completa la checklist visiva su due dimensioni, due temi
+e con navigazione da tastiera. Consegna gli esiti e le versioni usate.
+Se trovi una regressione, correggila prima di estendere il workspace.

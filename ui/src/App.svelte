@@ -1,5 +1,10 @@
 <script lang="ts">
+  import { standLine } from './lib/stand-copy';
   import { onMount } from 'svelte';
+  import { mangaArt } from './lib/manga-art';
+  import DetectiveBacterium from './components/DetectiveBacterium.svelte';
+  const mangaCover = mangaArt('cover');
+  import BookmarksMenu from './components/BookmarksMenu.svelte';
   import TrackView from './components/TrackView.svelte';
   import Overview from './components/Overview.svelte';
   import ContigRail from './components/ContigRail.svelte';
@@ -10,6 +15,10 @@
   import SamplesPanel from './components/SamplesPanel.svelte';
   import CountsTable from './components/CountsTable.svelte';
   import DEPanel from './components/DEPanel.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
+  import CaseBoard from './components/CaseBoard.svelte';
+  import LocusNotebook from './components/LocusNotebook.svelte';
+  import LocusCompare from './components/LocusCompare.svelte';
   import SampleQC from './components/SampleQC.svelte';
   import ContigTable from './components/ContigTable.svelte';
   import NovelPanel from './components/NovelPanel.svelte';
@@ -25,6 +34,9 @@
   import HelpButton from './components/HelpButton.svelte';
   import { rna, addBams, refreshSamples, resetSamples } from './lib/samples.svelte';
   import { call, chooseFile, exampleDir, isDesktop, openFileObject, openPath, GENOME_EXTENSIONS, PROJECT_EXTENSIONS } from './lib/api';
+  import { exportSessionReport } from './lib/session-report';
+  import { copyText } from './lib/api';
+  import { locusCoordinates } from './lib/bookmarks';
   import { loadProject, saveProject } from './lib/project';
   import { saveBinary, slug } from './lib/figure';
   import { exportGenbank } from './lib/edit';
@@ -43,6 +55,7 @@
     selectFeature,
     setGenome,
     setView,
+    startLocusNote,
     stepFeature,
     stepRecord,
     zoom,
@@ -51,32 +64,53 @@
   import { bp, num } from './lib/format';
   import type { GenomeInfo } from './lib/types';
 
-  let search: SearchBox;
+  let search = $state<SearchBox>();
   let track = $state<TrackView>();
   let fileInput: HTMLInputElement;
   let dragOver = $state(false);
+  let openingExample = $state(false);
+  let exampleNotice = $state('');
   let settingsOpen = $state(false);
   let tracksOpen = $state(false);
-  let analysisOpen = $state(false);
-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank'; label: string; desc: string }[] = [
+  let commandPalette = $state<{ open: () => Promise<void>; isOpen: () => boolean }>();
+  let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
+  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'copy-coordinates'; label: string; desc: string; aliases?: string[] }[] = [
+    { id: 'case-board', label: 'Project overview', desc: 'Project status: RNA-seq scans, evidence, follow-up notes and recent bookmarks', aliases: ['riepilogo', 'dashboard', 'case board'] },
+    { id: 'copy-coordinates', label: 'Copy locus coordinates', desc: 'Copy the selected interval or visible window, 1-based inclusive', aliases: ['coordinate', 'copia posizione'] },
     { id: 'expression', label: 'Gene expression', desc: 'Reads per gene as counts, CPM, TPM or RPKM; antisense %' },
     { id: 'de', label: 'Differential expression', desc: 'Built-in test or DESeq2 (R); volcano, MA plot, heatmap' },
     { id: 'novel', label: 'Unannotated transcripts', desc: 'Small RNAs, antisense RNAs and UTRs outside the annotation' },
     { id: 'map', label: 'Genome map', desc: 'Circular map with genes, GC content, GC skew, fold changes' },
     { id: 'codons', label: 'Codon usage & ORFs', desc: 'CAI, ENC, GC3, atypical genes; ORFs not in the annotation' },
-    { id: 'regulation', label: 'Operons & regulation', desc: 'Operons (with RNA-seq), promoters, RBS, terminators, motif search' },
+    { id: 'regulation', label: 'Operons & regulation', desc: 'Regulatory evidence by locus, operons, promoters, RBS, terminators and motif search' },
     { id: 'variants', label: 'Variants (VCF)', desc: 'Mutations from a VCF file with their effect on genes (missense, nonsense, frameshift…)' },
-    { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples' },
+    { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples', aliases: ['campioni', 'qualità'] },
+    { id: 'notebook', label: 'Locus notebook', desc: 'Notes, tags and follow-up tasks attached to genomic coordinates', aliases: ['taccuino', 'appunti'] },
+    { id: 'compare', label: 'Compare loci', desc: 'Two bookmarked or captured regions on one base-pair scale', aliases: ['confronta loci'] },
     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
     { id: 'features', label: 'Feature table', desc: 'All annotated features: filter, sort, export' },
     { id: 'primers', label: 'qPCR primers', desc: 'Select a gene or a region: primers appear in the right panel' },
+    { id: 'session-report', label: 'Export session provenance', desc: 'JSON with assembly, sample conditions, BAM audit and current DE settings' },
     { id: 'image', label: 'Save image of the view', desc: 'PNG at 3× resolution; plots have their own SVG/PNG buttons' },
     { id: 'genbank', label: 'Save annotation (GenBank)', desc: 'Write all records with your added or edited features to a GenBank file' },
   ];
   function runAnalysis(id: (typeof ANALYSES)[number]['id']) {
-    analysisOpen = false;
+    if (id === 'copy-coordinates') {
+      void copyLocusCoordinates();
+      return;
+    }
     if (id === 'primers') {
-      openHelp('primers');
+      if (app.selected !== null || app.region) {
+        if (focusLayout) toggleFocus();
+        app.detailOpen = true;
+      } else {
+        openHelp('primers');
+        notify('Select a feature or a region to open the primer tools.');
+      }
+      return;
+    }
+    if (id === 'session-report') {
+      void exportSessionReport();
       return;
     }
     if (id === 'image') {
@@ -87,13 +121,56 @@
       exportGenbank();
       return;
     }
+    if (focusLayout) toggleFocus();
     app.tableOpen = true;
     bottomTab = id;
   }
+  async function copyLocusCoordinates() {
+    const record = currentRecord();
+    if (!record) return;
+    const region = app.region?.record === app.record ? app.region : null;
+    const value = locusCoordinates(record, region?.start ?? app.start, region?.end ?? app.end);
+    if (!value) return;
+    try {
+      await copyText(value);
+      notify(`Coordinates copied: ${value}`);
+    } catch {
+      notify('Clipboard unavailable. Select and copy the coordinates from the browser view.', 'error');
+    }
+  }
+  function caseBoardAction(action: 'samples' | 'qc' | 'notebook' | 'compare' | 'regulation' | 'save') {
+    if (action === 'save') { void saveProject(); return; }
+    if (action === 'samples') {
+      app.railOpen = true;
+      railTab = 'samples';
+      return;
+    }
+    runAnalysis(action);
+  }
+  function toggleFocus() {
+    if (focusLayout) {
+      app.railOpen = focusLayout.railOpen;
+      app.tableOpen = focusLayout.tableOpen;
+      app.detailOpen = focusLayout.detailOpen;
+      focusLayout = null;
+    } else {
+      focusLayout = { railOpen: app.railOpen, tableOpen: app.tableOpen, detailOpen: app.detailOpen };
+      app.railOpen = false;
+      app.tableOpen = false;
+      app.detailOpen = false;
+    }
+  }
+
   let warningsOpen = $state(false);
+  let windowHeight = $state(window.innerHeight);
   let tableH = $state(Math.round(Math.max(250, window.innerHeight * 0.33)));
+  // keep at least ~180 px for the genome view: the table and the sequence pane give way first
+  const seqPaneFits = $derived(windowHeight >= 760);
+  const maxTableHeight = $derived(Math.max(120, windowHeight - (seqPaneFits ? 520 : 400)));
+  const tableHeight = $derived(Math.max(120, Math.min(tableH, maxTableHeight)));
+  let dragResize: { pointer: number; y: number; height: number } | null = null;
   let railTab = $state<'contigs' | 'samples'>('contigs');
-  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs';
+  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook' | 'case-board';
   let bottomTab = $state<BottomTab>('features');
   let tableMax = $state(false);
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
@@ -106,12 +183,15 @@
     { id: 'regulation', label: 'Operons & regulation', help: 'operons', tip: 'Predicted operons, promoters, ribosome binding sites, terminators; motif search' },
     { id: 'variants', label: 'Variants', help: 'variants', tip: 'Mutations from a VCF file and their effect on genes' },
     { id: 'qc', label: 'Sample QC', help: 'qc', tip: 'Are the libraries healthy? Do replicates agree?' },
+    { id: 'case-board', label: 'Overview', help: 'project-overview', tip: 'Project status, bookmarks and follow-up' },
+    { id: 'notebook', label: 'Notebook', help: 'locus-notebook', tip: 'Record observations and follow-up by locus' },
+    { id: 'compare', label: 'Compare loci', help: 'locus-compare', tip: 'Two regions on the same base-pair scale' },
     { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
   ];
 
   const rec = $derived(currentRecord());
   // the side panel opens when there is something to show, so the view gets the width
-  const showDetail = $derived(app.detailOpen && (app.detail !== null || app.region !== null));
+  const showDetail = $derived(!focusLayout && app.detailOpen && (app.selected !== null || app.region !== null));
   const legend = $derived(
     (app.genome?.kinds ?? [])
       .filter(([k]) => k !== 'source' && !(k === 'gene' && app.settings.mergeGenes) && !app.settings.hiddenKinds.includes(k))
@@ -122,9 +202,16 @@
   $effect(() => {
     void app.settings.theme;
     document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
+    document.documentElement.dataset.appearance = app.settings.appearance === 'classic' ? 'classic' : 'manga';
   });
 
+  function canReplaceGenome() {
+    if (!app.edits && !app.notesDirty && !app.noteDraft?.body.trim()) return true;
+    return window.confirm('This session has unsaved annotation changes or locus notes. Continue and close the current genome?');
+  }
+
   function loaded(g: GenomeInfo) {
+    if (focusLayout) toggleFocus();
     resetHistory();
     resetSamples();
     resetPredictions();
@@ -135,12 +222,14 @@
         railTab = 'samples';
         app.railOpen = true;
       }
-    });
+    }).catch((e) => notify(`Cannot read samples: ${e instanceof Error ? e.message : e}`, 'error'));
     notify(`Opened ${g.name}: ${g.records.length} ${g.records.length === 1 ? 'sequence' : 'sequences'}, ${num(g.featureCount)} features`);
   }
 
   async function run(task: () => Promise<GenomeInfo | null>) {
+    if (app.busy || !canReplaceGenome()) return;
     app.busy = true;
+    exampleNotice = '';
     try {
       const g = await task();
       if (g) {
@@ -170,26 +259,49 @@
 
   /** Open the bundled example: a small genome with 3 control and 3 heat samples. */
   async function tryExample() {
+    if (app.busy || !canReplaceGenome()) return;
+    app.busy = true;
+    openingExample = true;
+    exampleNotice = '';
     try {
       const dir = await exampleDir();
       const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/';
-      const p = (f: string) => dir.replace(/[\\/]$/, '') + sep + f;
-      await run(() => openPath(p('example_genome.gbk')));
-      if (!app.genome) return;
-      await addBams(['control_1', 'control_2', 'control_3', 'heat_1', 'heat_2', 'heat_3'].map((n) => p(`${n}.bam`)));
+      const path = (file: string) => dir.replace(/[\\/]$/, '') + sep + file;
+      const names = ['control_1', 'control_2', 'control_3', 'heat_1', 'heat_2', 'heat_3'];
+      const bams = names.map((name) => path(`${name}.bam`));
+      const available = await Promise.all(bams.map((file) => call<boolean>('file_exists', { path: file })));
+      const previous = app.genome;
+      const genome = await openPath(path('example_genome.gbk'));
+      loaded(genome);
+      if (previous && previous.id !== genome.id) call('close_genome', { genomeId: previous.id }).catch(() => {});
+
+      if (available.some((exists) => !exists)) {
+        exampleNotice = 'The example genome is open. The six demo BAM files are required for the RNA-seq walkthrough.';
+        return;
+      }
+
+      await addBams(bams);
       railTab = 'samples';
       app.railOpen = true;
+      if (rna.samples.length !== bams.length || rna.samples.some((sample) => sample.status === 'failed')) {
+        exampleNotice = 'Some example samples could not be loaded. Check the Samples panel before comparing conditions.';
+        return;
+      }
       app.tableOpen = true;
-      bottomTab = 'de';
-      tableH = Math.round(Math.max(280, window.innerHeight * 0.34));
-      notify('Example loaded: 3 control and 3 heat-shock samples. Open the Guide (?) to learn what each panel shows.', 'info', 9000);
+      bottomTab = 'qc';
+      tableH = Math.round(Math.max(250, window.innerHeight * 0.34));
     } catch (e) {
-      notify(`Cannot open the example data: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+      exampleNotice = `Cannot open the example: ${e instanceof Error ? e.message : e}`;
+    } finally {
+      openingExample = false;
+      app.busy = false;
     }
   }
 
   async function openProjectText(text: string, path: string) {
+    if (app.busy || !canReplaceGenome()) return;
     app.busy = true;
+    exampleNotice = '';
     try {
       const prev = app.genome;
       await loadProject(text, path, (g) => {
@@ -214,6 +326,7 @@
   }
 
   async function openFile() {
+    if (app.busy) return;
     if (isDesktop) {
       const p = await chooseFile();
       if (p) openAnyPath(p);
@@ -230,9 +343,16 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing) return;
     const t = e.target as HTMLElement;
     const typing = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
     const mod = e.metaKey || e.ctrlKey;
+    if (commandPalette?.isOpen()) return;
+    if (mod && e.key.toLowerCase() === 'k' && app.genome) {
+      e.preventDefault();
+      void commandPalette?.open();
+      return;
+    }
     if (mod && e.key.toLowerCase() === 'o') {
       e.preventDefault();
       openFile();
@@ -254,7 +374,7 @@
       search?.focus();
       return;
     }
-    if (typing || !app.genome) return;
+    if (typing || !app.genome || mod) return;
     const span = app.end - app.start;
     if (e.altKey && e.key === 'ArrowLeft') return historyBack();
     if (e.altKey && e.key === 'ArrowRight') return historyForward();
@@ -318,7 +438,7 @@
   function onDrop(e: DragEvent) {
     e.preventDefault();
     dragOver = false;
-    if (isDesktop) return; // handled by the native drag-drop event
+    if (app.busy || isDesktop) return; // handled by the native drag-drop event
     const f = e.dataTransfer?.files?.[0];
     if (!f) return;
     if (isProject(f.name)) f.text().then((t) => openProjectText(t, f.name));
@@ -326,25 +446,58 @@
     else run(() => openFileObject(f));
   }
 
-  function startResize(e: MouseEvent) {
-    const y0 = e.clientY, h0 = tableH;
-    const move = (ev: MouseEvent) => (tableH = Math.max(120, Math.min(window.innerHeight - 260, h0 - (ev.clientY - y0))));
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', () => window.removeEventListener('mousemove', move), { once: true });
+  function startResize(e: PointerEvent) {
+    if (tableMax || e.button !== 0) return;
+    const bar = e.currentTarget as HTMLElement;
+    bar.focus();
+    bar.setPointerCapture(e.pointerId);
+    dragResize = { pointer: e.pointerId, y: e.clientY, height: tableHeight };
+  }
+
+  function moveResize(e: PointerEvent) {
+    if (dragResize?.pointer !== e.pointerId) return;
+    tableH = Math.max(120, Math.min(maxTableHeight, dragResize.height + dragResize.y - e.clientY));
+  }
+
+  function stopResize(e: PointerEvent) {
+    if (dragResize?.pointer === e.pointerId) dragResize = null;
+  }
+
+  function resizeByKey(e: KeyboardEvent) {
+    if (tableMax || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Home') tableH = 120;
+    else if (e.key === 'End') tableH = maxTableHeight;
+    else tableH = Math.max(120, Math.min(maxTableHeight, tableHeight + (e.key === 'ArrowUp' ? 24 : -24)));
   }
 
   onMount(() => {
+    const themePreference = window.matchMedia('(prefers-color-scheme: dark)');
+    const updateSystemTheme = () => {
+      if (app.settings.theme === 'system') document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
+    };
+    themePreference.addEventListener('change', updateSystemTheme);
     // a genome may already be open (file passed on the command line)
     call<GenomeInfo[]>('list_genomes')
       .then((list) => {
-        if (list.length && !app.genome) loaded(list[list.length - 1]);
+        if (list.length && !app.genome && !app.busy) loaded(list[list.length - 1]);
       })
       .catch(() => {});
     let unlisten: (() => void) | undefined;
     let unlistenOpened: (() => void) | undefined;
     if (isDesktop) {
       import('@tauri-apps/api/event').then(async ({ listen }) => {
-        unlistenOpened = await listen<GenomeInfo>('genome-opened', (ev) => loaded(ev.payload));
+        unlistenOpened = await listen<GenomeInfo>('genome-opened', (ev) => {
+          const previous = app.genome?.id;
+          if (previous === ev.payload.id) return;
+          if (app.busy || !canReplaceGenome()) {
+            call('close_genome', { genomeId: ev.payload.id }).catch(() => {});
+            return;
+          }
+          loaded(ev.payload);
+          if (previous !== undefined) call('close_genome', { genomeId: previous }).catch(() => {});
+        });
       });
       import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
         unlisten = await getCurrentWebview().onDragDropEvent((ev) => {
@@ -353,7 +506,7 @@
           else if (p.type === 'leave') dragOver = false;
           else if (p.type === 'drop') {
             dragOver = false;
-            if (p.paths[0]) {
+            if (!app.busy && p.paths[0]) {
               const path = p.paths[0];
               if (path.toLowerCase().endsWith('.bam') && app.genome) addBams(p.paths.filter((x) => x.toLowerCase().endsWith('.bam')));
               else if (isTrackFile(path) && app.genome) addTrackPaths(p.paths.filter(isTrackFile));
@@ -364,13 +517,14 @@
       });
     }
     return () => {
+      themePreference.removeEventListener('change', updateSystemTheme);
       unlisten?.();
       unlistenOpened?.();
     };
   });
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} bind:innerHeight={windowHeight} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
@@ -389,9 +543,12 @@
       <svg viewBox="0 0 28 16" aria-hidden="true"><path d="M1 3h19l6 5-6 5H1z" /></svg>
       <span>GBX</span>
     </div>
+    {#if app.genome}
     <button class="primary" onclick={openFile} disabled={app.busy}>{app.busy ? 'Opening…' : 'Open file'}</button>
     <button onclick={saveProject} disabled={!app.genome} title="Save project: genome, BAM files, conditions and position (Ctrl+S)">Save project</button>
+    {/if}
     <input bind:this={fileInput} type="file" hidden accept={[...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS, 'bed', 'bedgraph', 'bdg', 'wig', 'vcf', 'gz'].map((e) => '.' + e).join(',')} onchange={onFilePicked} />
+    {#if app.genome}
     <div class="nav" role="group" aria-label="History">
       <button class="icon" onclick={historyBack} disabled={!app.genome} title="Back (Alt+←)" aria-label="Back">‹</button>
       <button class="icon" onclick={historyForward} disabled={!app.genome} title="Forward (Alt+→)" aria-label="Forward">›</button>
@@ -403,25 +560,20 @@
       <button onclick={() => { setView(0, rec?.length ?? 1); recordPlace(); }} disabled={!app.genome} title="Show the whole sequence (0)">All</button>
     </div>
     <div class="spacer"></div>
+    {#if !focusLayout}
     <div class="nav" role="group" aria-label="Panels">
-      <button class="toggle" class:on={app.railOpen} onclick={() => (app.railOpen = !app.railOpen)} title="Contigs and samples (left)">Left</button>
-      <button class="toggle" class:on={app.settings.showSeqPane} onclick={() => { app.settings.showSeqPane = !app.settings.showSeqPane; saveSettings(); }} title="Sequence pane: bases and six-frame translation under the view">Sequence</button>
-      <button class="toggle" class:on={app.tableOpen} onclick={() => (app.tableOpen = !app.tableOpen)} title="Tables and analyses (bottom)">Tables</button>
-      <button class="toggle" class:on={app.detailOpen} onclick={() => (app.detailOpen = !app.detailOpen)} title="Details of the selected gene (right)">Details</button>
+      <button class="toggle" aria-pressed={app.railOpen} class:on={app.railOpen} onclick={() => (app.railOpen = !app.railOpen)} title="Contigs and samples (left)">Sidebar</button>
+      <button class="toggle" aria-pressed={app.settings.showSeqPane} class:on={app.settings.showSeqPane} onclick={() => { app.settings.showSeqPane = !app.settings.showSeqPane; saveSettings(); }} title={seqPaneFits || !app.tableOpen ? 'Sequence pane: bases and six-frame translation under the view' : 'Sequence pane: hidden while the tables are open because the window is short; close the tables or enlarge the window'}>Sequence</button>
+      <button class="toggle" aria-pressed={app.tableOpen} class:on={app.tableOpen} onclick={() => (app.tableOpen = !app.tableOpen)} title="Tables and analyses (bottom)">Tables</button>
+      <button class="toggle" aria-pressed={app.detailOpen} class:on={app.detailOpen} onclick={() => (app.detailOpen = !app.detailOpen)} title="Details of the selected gene (right)">Details</button>
     </div>
-    <div class="analysis-wrap">
-      <button class="toggle" class:on={analysisOpen} onclick={() => (analysisOpen = !analysisOpen)} disabled={!app.genome} aria-expanded={analysisOpen} title="All analyses in one place">Analysis ▾</button>
-      {#if analysisOpen}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div class="veil" onclick={() => (analysisOpen = false)}></div>
-        <div class="amenu" role="menu">
-          {#each ANALYSES as a (a.id)}
-            <button role="menuitem" onclick={() => runAnalysis(a.id)}><strong>{a.label}</strong><span>{a.desc}</span></button>
-          {/each}
-        </div>
-      {/if}
-    </div>
+    {/if}
+    <button class="toggle" onclick={() => runAnalysis('case-board')} title="Project overview">{app.settings.appearance === 'manga' && app.settings.standBanter ? 'Case Board' : 'Overview'}</button>
+    <BookmarksMenu />
+    <button class="toggle" aria-pressed={focusLayout !== null} class:on={focusLayout !== null} onclick={toggleFocus} title="Toggle locus focus">{focusLayout ? 'Restore panels' : 'Focus'}</button>
+    <button class="toggle" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
+    <CommandPalette bind:this={commandPalette} commands={ANALYSES} onchoose={(action) => runAnalysis(action.id)} />
+    {:else}<div class="spacer"></div>{/if}
     <button class="guide-btn" class:on={app.help.open} onclick={() => (app.help.open ? (app.help.open = false) : openHelp(app.help.topic ?? 'getting-started'))} title="Guide: what every panel does and how to read the results (F1)">
       <span aria-hidden="true">?</span> Guide
     </button>
@@ -436,7 +588,13 @@
   </header>
 
   {#if app.genome}
-    <div class="main" class:no-rail={!app.railOpen} class:no-detail={!showDetail}>
+    <div class="workspace">
+      {#if exampleNotice}
+        <div class="example-notice" role="status">{exampleNotice}
+          <button onclick={() => (exampleNotice = '')}>Dismiss</button>
+        </div>
+      {/if}
+      <div class="main" class:no-rail={!app.railOpen} class:no-detail={!showDetail}>
       {#if app.railOpen}
         <div class="rail">
           <div class="tabs" role="tablist">
@@ -452,7 +610,7 @@
       {/if}
       <div
         class="center"
-        style:grid-template-rows={app.tableOpen ? (tableMax ? 'auto 0px 0px 6px 1fr' : `auto 1fr auto 6px ${tableH}px`) : 'auto 1fr auto'}
+        style:grid-template-rows={app.tableOpen ? (tableMax ? 'auto 0px 0px 6px 1fr' : `auto minmax(150px, 1fr) auto 6px ${tableHeight}px`) : 'auto minmax(150px, 1fr) auto'}
       >
         <div class="record-head">
           <div class="title">
@@ -479,20 +637,30 @@
           <Overview />
         </div>
         <div class="tv"><TrackView bind:this={track} /></div>
-        {#if app.settings.showSeqPane && rec?.hasSequence && !(app.tableOpen && tableMax)}<SequencePane />{:else}<div></div>{/if}
+        {#if !focusLayout && app.settings.showSeqPane && rec?.hasSequence && !(app.tableOpen && tableMax) && (seqPaneFits || !app.tableOpen)}<SequencePane />{:else}<div></div>{/if}
         {#if app.tableOpen}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="splitter" onmousedown={startResize} title="Drag to resize"></div>
-          <div class="bottom">
+          {#if tableMax}
+            <div class="splitter"></div>
+          {:else}
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (a focusable separator is the ARIA window-splitter pattern) -->
+            <div class="splitter interactive" role="separator" aria-orientation="horizontal"
+              aria-controls="gbx-analysis-pane" aria-label="Resize analysis pane" tabindex="0"
+              aria-valuemin={120} aria-valuemax={maxTableHeight} aria-valuenow={Math.round(tableHeight)}
+              onpointerdown={startResize} onpointermove={moveResize} onpointerup={stopResize}
+              onpointercancel={stopResize} onlostpointercapture={stopResize} onkeydown={resizeByKey}
+              title="Drag or use ↑ and ↓ to resize the analysis pane"></div>
+          {/if}
+          <div class="bottom" id="gbx-analysis-pane">
             <div class="tabs" role="tablist">
-              {#each BOTTOM_TABS as t (t.id)}
-                <button role="tab" aria-selected={bottomTab === t.id} class:on={bottomTab === t.id} onclick={() => (bottomTab = t.id)} title={t.tip}>
-                  {t.label}
-                  {#if t.id === 'expression' && rna.samples.length}<span>{rna.samples.length}</span>{/if}
-                  {#if t.id === 'contigs'}<span>{app.genome.records.length}</span>{/if}
-                </button>
-              {/each}
-              <span class="tabsp"></span>
+              <div class="scroll-tabs">
+                {#each BOTTOM_TABS as t (t.id)}
+                  <button role="tab" aria-selected={bottomTab === t.id} class:on={bottomTab === t.id} onclick={() => (bottomTab = t.id)} title={t.tip}>
+                    {t.label}
+                    {#if t.id === 'expression' && rna.samples.length}<span>{rna.samples.length}</span>{/if}
+                    {#if t.id === 'contigs'}<span>{app.genome.records.length}</span>{/if}
+                  </button>
+                {/each}
+              </div>
               <HelpButton id={BOTTOM_TABS.find((t) => t.id === bottomTab)?.help ?? 'getting-started'} />
               <button class="icon sm" onclick={() => (tableMax = !tableMax)} title={tableMax ? 'Restore the view' : 'Enlarge the table'} aria-label={tableMax ? 'Restore' : 'Enlarge'}>{tableMax ? '▾' : '▴'}</button>
             </div>
@@ -504,39 +672,51 @@
             {:else if bottomTab === 'variants'}<VariantsPanel />
             {:else if bottomTab === 'codons'}<CodonPanel />
             {:else if bottomTab === 'map'}<MapPanel />
-            {:else if bottomTab === 'qc'}<SampleQC />
+            {:else if bottomTab === 'qc'}<SampleQC onSamples={() => { app.railOpen = true; railTab = 'samples'; }} />
+            {:else if bottomTab === 'compare'}<LocusCompare />
+            {:else if bottomTab === 'notebook'}<LocusNotebook />
+            {:else if bottomTab === 'case-board'}<CaseBoard onaction={caseBoardAction} />
             {:else}<ContigTable />{/if}
           </div>
         {/if}
       </div>
-      {#if showDetail}<DetailPanel />{/if}
+      {#if showDetail}<DetailPanel onregulation={() => { bottomTab = 'regulation'; app.tableOpen = true; }}
+        onnote={() => { startLocusNote(); bottomTab = 'notebook'; app.tableOpen = true; }} />{/if}
+    </div>
     </div>
   {:else}
     <main class="empty">
-      <div class="drop" class:over={dragOver}>
-        <svg class="glyph" viewBox="0 0 120 40" aria-hidden="true">
-          <path d="M4 8h70l14 12-14 12H4z" class="g1" />
-          <path d="M116 26H62l-10 7 10 7h54z" class="g2" transform="translate(0 -2)" />
-        </svg>
-        <h1>Open a genome</h1>
-        <p>GenBank (also NCBI files with many contigs), EMBL, GFF3 or FASTA, also compressed as .gz, or a saved .gbx project. Drop the file here or choose it from disk.</p>
-        <div class="startbtns">
-          <button class="primary big" onclick={openFile} disabled={app.busy}>{app.busy ? 'Opening…' : 'Choose a file'}</button>
-          <button class="big" onclick={tryExample} disabled={app.busy}>Try the example data</button>
-        </div>
-        <p class="exnote">The example is a small simulated bacterial genome with three control and three heat-shock RNA-seq samples, to try every function.</p>
+      <div class="welcome">
+        <section class="drop" class:over={dragOver} aria-labelledby="welcome-title">
+          <h1 id="welcome-title">Genome Browser X</h1>
+          <p>Explore bacterial genomes and RNA-seq data on your computer.</p>
+          <div class="startbtns">
+            <button class="primary big" onclick={openFile} disabled={app.busy}>{app.busy && !openingExample ? 'Opening…' : 'Open a file'}</button>
+            <button class="big" onclick={tryExample} disabled={app.busy}>{openingExample ? 'Loading example…' : 'Try the example'}</button>
+          </div>
+          <p class="formats">Drop a GenBank, EMBL, GFF3, FASTA or .gbx project here. Compressed genome files (.gz) are supported.</p>
+          {#if exampleNotice}<p class="example-notice" role="status">{exampleNotice}</p>{/if}
+        </section>
+
+        <aside class="onboarding" aria-labelledby="workflow-title">
+          {#if app.settings.appearance === 'manga' && app.settings.showArtwork}
+            <figure class="manga-figure">
+              <div class="cover">{#if mangaCover}<img src={mangaCover} alt="Rohan Kishibe and his Stand, Heaven’s Door" width="1536" height="1024" />{:else}<DetectiveBacterium label="The GBX detective bacterium inspecting a genome" />{/if}</div>
+              <figcaption><strong>{mangaCover ? 'Rohan Kishibe & Heaven’s Door' : 'The GBX detective bacterium'}</strong>{#if app.settings.standBanter}<span>{standLine(app.settings.standLanguage, mangaCover ? 'welcome' : 'mascotWelcome')}</span>{/if}</figcaption>
+            </figure>
+          {/if}
+          <h2 id="workflow-title">From genome to expression</h2>
+          <button onclick={() => openHelp('locus-view')}>
+            <strong>Browse a locus</strong><span>Find genes by name, locus tag or coordinates.</span>
+          </button>
+          <button onclick={() => openHelp('rnaseq-basics')}>
+            <strong>Add RNA-seq samples</strong><span>Load BAMs, assign conditions and inspect coverage.</span>
+          </button>
+          <button onclick={() => openHelp('qc')}>
+            <strong>Check sample quality</strong><span>Inspect replicates before comparing conditions.</span>
+          </button>
+        </aside>
       </div>
-      <section class="steps" aria-label="Getting started">
-        <h2>What you can do <HelpButton id="getting-started" label="Getting started guide" /></h2>
-        <ol>
-          <li><strong>Explore the genome.</strong> Search genes by name, locus tag or product across all contigs; read genes, reading frames, DNA and protein. <HelpButton id="locus-view" /></li>
-          <li><strong>Add RNA-seq data.</strong> Load BAM files, give each sample a condition; see coverage and individual reads. <HelpButton id="rnaseq-basics" /></li>
-          <li><strong>Measure expression.</strong> Reads per gene counted like featureCounts, as CPM, TPM or RPKM. <HelpButton id="normalization" /></li>
-          <li><strong>Compare conditions.</strong> A DESeq2-style test with MA and volcano plots, and sample quality checks with PCA. <HelpButton id="differential-expression" /></li>
-          <li><strong>Design qPCR primers</strong> to validate a gene, checked for specificity on the whole genome. <HelpButton id="primers" /></li>
-        </ol>
-        <p class="keys">Shortcuts: <kbd>Ctrl</kbd>+<kbd>O</kbd> open · <kbd>/</kbd> search · <kbd>←</kbd><kbd>→</kbd> move · <kbd>+</kbd><kbd>−</kbd> zoom · <kbd>[</kbd><kbd>]</kbd> previous/next gene · <kbd>PgUp</kbd><kbd>PgDn</kbd> previous/next contig · <kbd>Shift</kbd>+drag select a region · <kbd>F1</kbd> guide</p>
-      </section>
     </main>
   {/if}
 
@@ -552,6 +732,7 @@
       {#if app.edits}
         <button class="warnbtn" onclick={exportGenbank} title="The annotation has changes not yet saved">{app.edits} unsaved annotation change{app.edits === 1 ? '' : 's'}: save GenBank</button>
       {/if}
+      {#if app.notesDirty}<button class="warnbtn" onclick={saveProject}>Unsaved notes: save project</button>{/if}
       {#if app.genome.warnings.length}
         <button class="warnbtn" onclick={() => (warningsOpen = !warningsOpen)}>{app.genome.warnings.length} warnings</button>
       {/if}
@@ -584,15 +765,17 @@
 <style>
   .app {
     display: grid;
-    grid-template-rows: 54px 1fr 28px;
+    grid-template-rows: auto minmax(0, 1fr) 28px;
     height: 100vh;
     overflow: hidden;
   }
   .top {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 12px;
+    gap: 8px;
+    padding: 10px 12px;
+    min-height: 54px;
+    flex-wrap: wrap;
     background: var(--surface);
     border-bottom: 1px solid var(--line);
     min-width: 0;
@@ -631,14 +814,16 @@
   }
   .main {
     display: grid;
-    grid-template-columns: 272px minmax(0, 1fr) 350px;
+    --rail-width: clamp(150px, 20vw, 272px);
+    --detail-width: clamp(210px, 25vw, 350px);
+    grid-template-columns: var(--rail-width) minmax(0, 1fr) var(--detail-width);
     min-height: 0;
   }
   .main.no-rail {
-    grid-template-columns: minmax(0, 1fr) 350px;
+    grid-template-columns: minmax(0, 1fr) var(--detail-width);
   }
   .main.no-detail {
-    grid-template-columns: 272px minmax(0, 1fr);
+    grid-template-columns: var(--rail-width) minmax(0, 1fr);
   }
   .main.no-rail.no-detail {
     grid-template-columns: minmax(0, 1fr);
@@ -679,7 +864,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    flex: none;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
     font-size: 12px;
     color: var(--ink-muted);
   }
@@ -750,61 +936,86 @@
     min-height: 0;
   }
   .splitter {
-    cursor: row-resize;
     background: var(--panel);
     border-top: 1px solid var(--line);
   }
-  .splitter:hover {
+  .splitter.interactive { cursor: row-resize; touch-action: none; }
+  .splitter.interactive:is(:hover, :focus-visible) {
     background: var(--hover);
   }
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .workspace > .main { flex: 1; }
   .empty {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    align-items: safe center;
     justify-content: center;
-    align-content: center;
-    gap: 28px;
-    padding: 24px;
-    background: var(--track-bg);
-    overflow-y: auto;
+    padding: clamp(16px, 5vw, 72px);
+    overflow: auto;
+    background: radial-gradient(ellipse at 18% 0%, var(--selected-bg), var(--track-bg) 65%);
+  }
+  .welcome {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: 20px;
+    width: min(100%, 950px);
   }
   .startbtns {
     display: flex;
     gap: 10px;
-    justify-content: center;
     flex-wrap: wrap;
   }
-  .drop .exnote {
-    font-size: 12.5px;
-    margin: 14px auto 0;
-  }
-  .steps {
-    max-width: 470px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 20px 24px;
-  }
-  .steps h2 {
-    font-size: 16px;
-    margin: 0 0 10px;
-    display: flex;
-    gap: 10px;
-    align-items: center;
-  }
-  .steps ol {
-    margin: 0;
-    padding-left: 20px;
+  .startbtns button { height: 40px; }
+  .onboarding {
     display: grid;
-    gap: 9px;
-    font-size: 13.5px;
-    line-height: 1.5;
+    align-content: center;
+    gap: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: 16px;
+    padding: clamp(16px, 3vw, 32px);
   }
-  .steps .keys {
-    margin: 14px 0 0;
+  .manga-figure { margin: 0 0 6px; }
+  figcaption {
+    display: grid;
+    gap: 3px;
+    margin-top: 6px;
+    padding: 5px 8px;
+    border-left: 3px solid var(--manga-gold);
     font-size: 12px;
-    color: var(--ink-muted);
-    line-height: 1.8;
+  }
+  figcaption span { font-style: italic; }
+  .cover {
+    aspect-ratio: 3 / 2;
+    border-radius: 9px;
+    overflow: hidden;
+    background: #2b132d;
+    margin-bottom: 6px;
+  }
+  .cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .onboarding h2 { font-size: 15px; margin: 0 0 4px; }
+  .onboarding button {
+    display: grid;
+    gap: 3px;
+    height: auto;
+    text-align: left;
+    white-space: normal;
+    padding: 11px 12px;
+  }
+  .onboarding span { color: var(--ink-muted); line-height: 1.35; }
+  .example-notice {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    color: var(--warn-ink);
+    background: var(--warn-bg);
+  }
+  @media (max-width: 700px) {
+    .welcome { grid-template-columns: minmax(0, 1fr); }
   }
   .tv {
     min-height: 0;
@@ -825,49 +1036,6 @@
     min-width: 22px;
     font-size: 14px;
   }
-  .analysis-wrap {
-    position: relative;
-  }
-  .veil {
-    position: fixed;
-    inset: 0;
-    z-index: 44;
-  }
-  .amenu {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 6px);
-    width: 340px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    box-shadow: 0 14px 40px rgb(10 20 30 / 0.2);
-    z-index: 45;
-    padding: 6px;
-    display: grid;
-    gap: 2px;
-  }
-  .amenu button {
-    height: auto;
-    border: none;
-    background: none;
-    text-align: left;
-    padding: 7px 10px;
-    border-radius: 7px;
-    display: grid;
-    gap: 2px;
-    white-space: normal;
-  }
-  .amenu button:hover {
-    background: var(--selected-bg);
-  }
-  .amenu strong {
-    font-size: 13px;
-  }
-  .amenu span {
-    font-size: 12px;
-    color: var(--ink-muted);
-  }
   .tracks-wrap {
     position: relative;
   }
@@ -880,9 +1048,15 @@
     padding: 0 8px;
     font-size: 11.5px;
   }
-  .tabsp {
+  .scroll-tabs {
+    display: flex;
+    gap: 2px;
     flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
   }
+  .scroll-tabs button { flex: 0 0 auto; }
   .tabs :global(.help) {
     align-self: center;
     margin-right: 4px;
@@ -911,40 +1085,34 @@
     border-color: var(--accent);
   }
   .drop {
-    max-width: 580px;
-    text-align: center;
-    padding: 44px 40px 36px;
-    border: 1.5px dashed var(--line);
-    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: clamp(22px, 5vw, 54px);
+    border: 1px solid var(--line);
+    border-top: 4px solid var(--accent);
+    border-radius: 16px;
     background: var(--surface);
   }
   .drop.over {
-    border-color: var(--accent);
+    outline: 2px dashed var(--accent);
+    outline-offset: -7px;
     background: var(--selected-bg);
   }
-  .glyph {
-    width: 132px;
-    height: 44px;
-    margin-bottom: 12px;
-  }
-  .glyph .g1 {
-    fill: #3e6db5;
-  }
-  .glyph .g2 {
-    fill: #c4462e;
-    opacity: 0.9;
-  }
-  h1 {
-    font-size: 26px;
-    margin: 0 0 10px;
-    letter-spacing: -0.01em;
+  .drop h1 {
+    font-size: clamp(29px, 4vw, 48px);
+    line-height: 1.08;
+    margin: 0 0 12px;
+    letter-spacing: -0.035em;
   }
   .drop p {
     color: var(--ink-muted);
     line-height: 1.55;
-    margin: 0 auto 22px;
-    max-width: 44ch;
+    margin: 0 0 24px;
+    max-width: 45ch;
   }
+  .drop .formats { font-size: 12.5px; margin: 16px 0 0; }
+  .drop .example-notice { margin: 12px 0 0; color: var(--warn-ink); }
   .status {
     display: flex;
     align-items: center;
@@ -1024,5 +1192,14 @@
     border: 3px dashed var(--accent);
     z-index: 50;
     pointer-events: none;
+  }
+  @media (max-width: 1520px) {
+    .top {
+      gap: 6px;
+    }
+    .top :global(button) {
+      padding-left: 9px;
+      padding-right: 9px;
+    }
   }
 </style>

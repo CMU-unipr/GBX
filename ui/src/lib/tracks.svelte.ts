@@ -49,6 +49,7 @@ export const TRACK_EXTENSIONS = ['bed', 'bedgraph', 'bdg', 'wig', 'vcf'];
 export const tracks = $state({
   list: [] as TrackInfo[],
   hidden: [] as number[],
+  filePaths: {} as Record<number, string>,
   /** region data per track, for the current view */
   region: {} as Record<number, { key: string; data: RegionData }>,
   version: 0,
@@ -60,23 +61,31 @@ export function isTrackFile(name: string): boolean {
   return TRACK_EXTENSIONS.some((e) => n.endsWith('.' + e));
 }
 
-function loaded(t: TrackInfo) {
+function loaded(t: TrackInfo, quiet = false) {
   tracks.list = [...tracks.list.filter((x) => x.id !== t.id), t];
   tracks.version++;
+  if (quiet) return;
   const extra = t.unmatched.length ? `; ${t.unmatched.length} sequence names did not match (${t.unmatched.slice(0, 3).join(', ')})` : '';
   notify(`Loaded ${t.name}: ${t.count.toLocaleString('en-US')} ${t.kind === 'variants' ? 'variants' : t.kind === 'signal' ? 'values' : 'intervals'}${extra}`, 'info', 7000);
 }
 
-export async function addTrackPaths(paths: string[]) {
+export async function addTrackPaths(paths: string[], quiet = false): Promise<TrackInfo[]> {
   const g = app.genome;
-  if (!g) return;
+  if (!g) return [];
+  const added: TrackInfo[] = [];
   for (const path of paths) {
+    if (app.genome?.id !== g.id) break;
     try {
-      loaded(await call<TrackInfo>('add_track', { genomeId: g.id, path }));
+      const track = await call<TrackInfo>('add_track', { genomeId: g.id, path });
+      if (app.genome?.id !== g.id) break;
+      tracks.filePaths[track.id] = path;
+      loaded(track, quiet);
+      added.push(track);
     } catch (e) {
-      notify(`${path.split(/[\\/]/).pop()}: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+      if (!quiet) notify(`${path.split(/[\\/]/).pop()}: ${e instanceof Error ? e.message : e}`, 'error', 9000);
     }
   }
+  return added;
 }
 
 export async function addTrackFiles(files: File[]) {
@@ -89,7 +98,10 @@ export async function addTrackFiles(files: File[]) {
         const ds = new DecompressionStream('gzip');
         text = await new Response(f.stream().pipeThrough(ds)).text();
       } else text = await f.text();
-      loaded(await call<TrackInfo>('add_track_text', { genomeId: g.id, name: f.name.replace(/\.gz$/i, ''), text }));
+      if (app.genome?.id !== g.id) return;
+      const track = await call<TrackInfo>('add_track_text', { genomeId: g.id, name: f.name.replace(/\.gz$/i, ''), text });
+      if (app.genome?.id !== g.id) return;
+      loaded(track);
     } catch (e) {
       notify(`${f.name}: ${e instanceof Error ? e.message : e}`, 'error', 9000);
     }
@@ -112,45 +124,65 @@ export async function chooseTracks() {
   }
 }
 
+const requestedRegions = new Map<number, string>();
+
 export async function removeTrack(id: number) {
   await call('remove_track', { trackId: id });
   tracks.list = tracks.list.filter((t) => t.id !== id);
   delete tracks.region[id];
+  requestedRegions.delete(id);
+  delete tracks.filePaths[id];
+  tracks.hidden = tracks.hidden.filter((value) => value !== id);
   tracks.version++;
 }
 
 export function resetTracks() {
+  requestedRegions.clear();
   tracks.list = [];
   tracks.hidden = [];
+  tracks.filePaths = {};
   tracks.region = {};
   tracks.version++;
 }
 
 /** Fetch the data of every visible track for the current view. */
 export async function loadTrackRegions(width: number) {
+  const genomeId = app.genome?.id;
+  if (genomeId === undefined) return;
   const r = app.record;
-  const span = app.end - app.start;
-  // fetch a little more than the view so small pans do not reload
-  const a = Math.max(0, Math.floor(app.start - span * 0.5));
-  const b = Math.ceil(app.end + span * 0.5);
+  const version = app.version;
+  const start = app.start, end = app.end;
+  const span = end - start;
+  // Fetch a margin so small pans can reuse the render data.
+  const a = Math.max(0, Math.floor(start - span * 0.5));
+  const b = Math.ceil(end + span * 0.5);
   const bins = Math.min(4000, Math.max(50, Math.round(width * 2)));
-  for (const t of tracks.list) {
-    if (tracks.hidden.includes(t.id)) continue;
-    const cur = tracks.region[t.id];
-    if (cur) {
-      const [rr, ca, cb, cbins, cv] = cur.key.split(':').map(Number);
-      // reuse when the view is inside and the resolution is similar (and the annotation unchanged)
-      if (rr === r && cv === app.version && ca <= app.start && cb >= app.end && (t.kind !== 'signal' || Math.abs((cb - ca) / cbins - (b - a) / bins) / ((b - a) / bins) < 0.5)) continue;
+  const stillOnRecord = () => app.genome?.id === genomeId && app.record === r && app.version === version;
+  await Promise.all(tracks.list.map(async (track) => {
+    if (tracks.hidden.includes(track.id)) return;
+    const cached = tracks.region[track.id];
+    if (cached) {
+      const [rr, ca, cb, cbins, cv] = cached.key.split(':').map(Number);
+      if (rr === r && cv === version && ca <= start && cb >= end &&
+          (track.kind !== 'signal' || Math.abs((cb - ca) / cbins - (b - a) / bins) / ((b - a) / bins) < 0.5)) {
+        requestedRegions.delete(track.id);
+        return;
+      }
     }
-    const key = `${r}:${a}:${b}:${bins}:${app.version}`;
+    const key = `${r}:${a}:${b}:${bins}:${version}`;
+    if (requestedRegions.get(track.id) === key) return;
+    requestedRegions.set(track.id, key);
     try {
-      const data = await call<RegionData>('track_region', { trackId: t.id, record: r, start: a, end: b, bins });
-      tracks.region[t.id] = { key, data };
+      const data = await call<RegionData>('track_region', { trackId: track.id, record: r, start: a, end: b, bins });
+      if (!stillOnRecord() || requestedRegions.get(track.id) !== key || !tracks.list.some((item) => item.id === track.id)) return;
+      tracks.region[track.id] = { key, data };
       tracks.version++;
     } catch {
-      /* track removed meanwhile */
+      /* Track or contig can change while the request is in flight. */
+    } finally {
+      if (requestedRegions.get(track.id) === key) requestedRegions.delete(track.id);
     }
-  }
+  }));
 }
 
 export const EFFECT_COLORS: Record<string, string> = {

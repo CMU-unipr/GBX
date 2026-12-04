@@ -1,6 +1,6 @@
 <script lang="ts">
   // Expression of one gene across samples, grouped by condition.
-  import { rna, conditionColor, conditions, normalized, UNIT_LABEL } from '../lib/samples.svelte';
+  import { rna, currentDe, conditionColor, conditions, normalized, UNIT_LABEL } from '../lib/samples.svelte';
   import { num, foldWords, dec } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
   import { exportPlot } from '../lib/figure';
@@ -84,7 +84,7 @@
     return { a: a.cond, b: b.cond, v: Math.log2((b.mean + 1) / (a.mean + 1)) };
   });
   const de = $derived.by(() => {
-    const d = rna.de;
+    const d = currentDe();
     if (!d) return null;
     const i = d.row.get(featureId);
     return i === undefined ? null : { d, g: d.genes[i] };

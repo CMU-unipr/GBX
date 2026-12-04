@@ -1,6 +1,6 @@
 {
   "name": "gbx",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "private": true,
   "description": "GBX - Genome Browser X",
   "scripts": {

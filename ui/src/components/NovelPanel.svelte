@@ -6,6 +6,7 @@
   import { num, dec, foldWords } from '../lib/format';
   import { rna, conditions, conditionColor, runNovel, type NovelRegion } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
+  import StandQuip from './StandQuip.svelte';
 
   let auto = $state(true);
   let minDepth = $state(100);
@@ -97,6 +98,7 @@
     <p class="none">
       Add BAM files in the Samples tab: GBX will look for RNA made from regions that have no annotated gene, such as small regulatory RNAs, antisense RNAs and long UTRs.
       <HelpButton id="unannotated" label="What are unannotated transcripts?" />
+      <StandQuip line="novel" />
     </p>
   {:else}
     <div class="toolbar">

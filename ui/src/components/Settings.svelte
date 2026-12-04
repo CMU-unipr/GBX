@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, saveSettings, type Theme } from '../lib/store.svelte';
+  import { app, saveSettings, type Appearance, type Theme } from '../lib/store.svelte';
   import { CODES } from '../lib/seq';
   import { kindStyle } from '../lib/colors';
   import { num } from '../lib/format';
@@ -26,17 +26,41 @@
     const away = (e: MouseEvent) => {
       if (panel && !panel.contains(e.target as Node) && !(e.target as HTMLElement).closest('.settings-wrap')) onclose();
     };
-    setTimeout(() => window.addEventListener('mousedown', away), 0);
-    return () => window.removeEventListener('mousedown', away);
+    const timer = setTimeout(() => window.addEventListener('mousedown', away), 0);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('mousedown', away);
+    };
   });
 </script>
 
 <div class="settings" bind:this={panel} role="dialog" aria-label="Settings">
   <fieldset>
+    <legend>Appearance <HelpButton id="appearance" /></legend>
+    <div class="seg" role="group" aria-label="Appearance">
+      {#each [['classic', 'Classic'], ['manga', 'Manga (fun mode)']] as [value, label] (value)}
+        <button class:on={app.settings.appearance === value} aria-pressed={app.settings.appearance === value}
+          onclick={() => { app.settings.appearance = value as Appearance; saveSettings(); }}>{label}</button>
+      {/each}
+    </div>
+    <p class="note">{app.settings.appearance === 'manga'
+      ? 'Manga mode only changes colours, pictures and jokes: every analysis, number and button works exactly as in Classic.'
+      : 'Classic is the standard look. Manga is an optional fun mode with comic colours and jokes; the analyses are identical.'}</p>
+    {#if app.settings.appearance === 'manga'}
+      <label><input type="checkbox" bind:checked={app.settings.showArtwork} onchange={saveSettings} /> Show character illustrations</label>
+      <label><input type="checkbox" bind:checked={app.settings.standBanter} onchange={saveSettings} /> Stand banter</label>
+      {#if app.settings.standBanter}
+        <label>Dialogue language
+          <select bind:value={app.settings.standLanguage} onchange={saveSettings}><option value="it">Italiano</option><option value="en">English</option></select>
+        </label>
+      {/if}
+    {/if}
+  </fieldset>
+  <fieldset>
     <legend>Theme</legend>
     <div class="seg">
       {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as [v, l] (v)}
-        <button class:on={app.settings.theme === v} onclick={() => setTheme(v as Theme)}>{l}</button>
+        <button class:on={app.settings.theme === v} aria-pressed={app.settings.theme === v} onclick={() => setTheme(v as Theme)}>{l}</button>
       {/each}
     </div>
   </fieldset>
@@ -149,5 +173,11 @@
     color: var(--ink-muted);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+  }
+  .note {
+    margin: 2px 0 6px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--ink-muted);
   }
 </style>

@@ -3,13 +3,33 @@
   import { onMount } from 'svelte';
   import { app, saveSettings } from '../lib/store.svelte';
   import { rna, conditionColor } from '../lib/samples.svelte';
+  import { TRACK_PRESETS, presetConfig, type TrackPreset, type TrackViewConfig } from '../lib/track-presets';
   import HelpButton from './HelpButton.svelte';
   import { tracks, chooseTracks, removeTrack } from '../lib/tracks.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
   let panel: HTMLDivElement;
   const done = $derived(rna.samples.filter((s) => s.status === 'done'));
-  const st = app.settings;
+  const st = $derived(app.settings);
+
+  function setViewConfig(config: TrackViewConfig) {
+    const { groupTracks, ...settings } = config;
+    Object.assign(app.settings, settings);
+    rna.groupTracks = groupTracks;
+    saveSettings();
+  }
+
+  function applyPreset(preset: TrackPreset) {
+    const { showGc, showGcSkew, showGcFrame, showFrames, showSequence, showSeqPane, showPredictions } = app.settings;
+    app.previousTrackView = { showGc, showGcSkew, showGcFrame, showFrames, showSequence, showSeqPane, showPredictions, groupTracks: rna.groupTracks };
+    setViewConfig(presetConfig(preset));
+  }
+
+  function undoPreset() {
+    if (!app.previousTrackView) return;
+    setViewConfig(app.previousTrackView);
+    app.previousTrackView = null;
+  }
 
   function toggleSample(id: number) {
     rna.hiddenSamples = rna.hiddenSamples.includes(id) ? rna.hiddenSamples.filter((x) => x !== id) : [...rna.hiddenSamples, id];
@@ -27,12 +47,24 @@
     const away = (e: MouseEvent) => {
       if (panel && !panel.contains(e.target as Node) && !(e.target as HTMLElement).closest('.tracks-wrap')) onclose();
     };
-    setTimeout(() => window.addEventListener('mousedown', away), 0);
-    return () => window.removeEventListener('mousedown', away);
+    const timer = setTimeout(() => window.addEventListener('mousedown', away), 0);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('mousedown', away);
+    };
   });
 </script>
 
 <div class="menu" bind:this={panel} role="dialog" aria-label="Tracks shown in the view">
+  <section>
+    <h4>Track presets</h4>
+    <div class="presets">
+      {#each TRACK_PRESETS as preset (preset.id)}
+        <button onclick={() => applyPreset(preset.id)} title={preset.description}>{preset.label}</button>
+      {/each}
+      {#if app.previousTrackView}<button class="link" onclick={undoPreset}>Undo preset</button>{/if}
+    </div>
+  </section>
   <section>
     <h4>Sequence analysis <HelpButton id="gc-content" /></h4>
     <label><input type="checkbox" bind:checked={app.settings.showGc} onchange={saveSettings} /> GC content</label>
@@ -93,6 +125,7 @@
 </div>
 
 <style>
+  .presets { display: flex; flex-wrap: wrap; gap: 5px; }
   .trk {
     display: flex;
     gap: 8px;

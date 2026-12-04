@@ -19,6 +19,7 @@ export interface GcData {
 export class ViewData {
   features: FeatureLite[] = [];
   truncated = false;
+  private generation = 0;
   private fKey = '';
   private fRec = -1;
   private fStart = 0;
@@ -40,7 +41,13 @@ export class ViewData {
   constructor(private onUpdate: () => void) {}
 
   reset() {
+    this.generation++;
     this.features = [];
+    this.truncated = false;
+    this.fInflight = '';
+    this.sInflight = '';
+    this.gcWanted = '';
+    clearTimeout(this.gcTimer);
     this.fRec = -1;
     this.fKey = '';
     this.seq = '';
@@ -53,6 +60,7 @@ export class ViewData {
   /** Make sure data covering [start, end) is loaded; calls onUpdate when new data arrives. */
   ensure(genomeId: number, version: number, record: number, recordLength: number, start: number, end: number, hasSequence: boolean, code: number, width: number, wantGc: boolean) {
     const span = end - start;
+    const generation = this.generation;
     // ---- features ----
     const fk = `${genomeId}:${version}:${record}`;
     if (fk !== this.fKey || this.fRec !== record || start < this.fStart || end > this.fEnd) {
@@ -63,7 +71,7 @@ export class ViewData {
         this.fInflight = key;
         call<{ features: FeatureLite[]; truncated: boolean }>('get_features', { genomeId, record, start: a, end: b })
           .then((r) => {
-            if (this.fInflight !== key) return;
+            if (this.generation !== generation || this.fInflight !== key) return;
             this.fInflight = '';
             this.features = r.features;
             this.truncated = r.truncated;
@@ -73,7 +81,7 @@ export class ViewData {
             this.fEnd = b;
             this.onUpdate();
           })
-          .catch(() => (this.fInflight = ''));
+          .catch(() => { if (this.generation === generation && this.fInflight === key) this.fInflight = ''; });
       }
     }
     // ---- sequence ----
@@ -88,7 +96,7 @@ export class ViewData {
           this.sInflight = key;
           call<{ start: number; seq: string }>('get_sequence', { genomeId, record, start: a, end: b })
             .then((r) => {
-              if (this.sInflight !== key) return;
+              if (this.generation !== generation || this.sInflight !== key) return;
               this.sInflight = '';
               this.seq = r.seq;
               this.seqStart = r.start;
@@ -98,7 +106,7 @@ export class ViewData {
               this.marksCode = code;
               this.onUpdate();
             })
-            .catch(() => (this.sInflight = ''));
+            .catch(() => { if (this.generation === generation && this.sInflight === key) this.sInflight = ''; });
         }
       } else if (this.marksCode !== code && this.seq) {
         this.marks = frameMarks(this.seq, this.seqStart, recordLength, codeById(code));
@@ -116,7 +124,7 @@ export class ViewData {
         this.gcTimer = setTimeout(() => {
           call<{ gc: number[]; skew: number[]; mean: number }>('get_gc', { genomeId, record, start: a, end: b, bins })
             .then((r) => {
-              if (this.gcWanted !== key) return;
+              if (this.generation !== generation || this.gcWanted !== key) return;
               this.gc = { record, start: a, end: b, ...r };
               this.onUpdate();
             })

@@ -5,15 +5,24 @@ import { call, isDesktop, saveText } from './api';
 import { app, currentRecord, notify, saveSettings, showRecord } from './store.svelte';
 import { rna, addBams, refreshSamples } from './samples.svelte';
 import type { GenomeInfo } from './types';
+import { readBookmarks, type Bookmark } from './bookmarks';
+import { pred } from './predict.svelte';
+import { readNotes, type LocusNote } from './notebook';
+import { tracks, addTrackPaths, isTrackFile } from './tracks.svelte';
+import { evidenceTsv, parseRegulatoryEvidence } from './regulation';
 
 export interface ProjectFile {
   locus: 1;
   savedAt: string;
   genome: string;
   samples: { path: string; name: string; condition: string }[];
-  rna: { library: string; normalize: boolean; scale: string; unit: string; minMapq: number; countMultimapping: boolean; groupTracks?: boolean; compare?: [string, string]; fdr?: number };
+  rna: { library: string; normalize: boolean; scale: string; unit: string; minMapq: number; countMultimapping: boolean; groupTracks?: boolean; deMethod?: 'builtin' | 'deseq2'; compare?: [string, string]; fdr?: number };
   view: { record: string; start: number; end: number } | null;
   settings: typeof app.settings;
+  bookmarks?: Bookmark[];
+  notes?: LocusNote[];
+  fileTracks?: { path: string; hidden: boolean }[];
+  regulatoryEvidenceTsv?: string;
 }
 
 export const PROJECT_EXT = 'gbx';
@@ -35,11 +44,19 @@ export function buildProject(): ProjectFile | null {
       minMapq: rna.minMapq,
       countMultimapping: rna.countMultimapping,
       groupTracks: rna.groupTracks,
+      deMethod: rna.deMethod,
       compare: [rna.deB, rna.deA],
       fdr: rna.fdr,
     },
     view: rec ? { record: rec.name, start: Math.round(app.start), end: Math.round(app.end) } : null,
     settings: { ...app.settings },
+    bookmarks: [...app.bookmarks],
+    ...(app.notes.length ? { notes: [...app.notes] } : {}),
+    fileTracks: tracks.list.flatMap((track) => {
+      const path = tracks.filePaths[track.id];
+      return path ? [{ path, hidden: tracks.hidden.includes(track.id) }] : [];
+    }),
+    ...(pred.evidence.length ? { regulatoryEvidenceTsv: evidenceTsv(pred.evidence) } : {}),
   };
 }
 
@@ -50,8 +67,25 @@ export async function saveProject(): Promise<void> {
   if (!isDesktop && !p.genome.includes('/') && !p.genome.includes('\\')) {
     notify('In the browser the project does not know where the genome file is: save it from the desktop app to keep the full path', 'info', 7000);
   }
-  if (await saveText(`${base}.${PROJECT_EXT}`, JSON.stringify(p, null, 2), PROJECT_EXT, 'GBX project')) {
-    notify('Project saved');
+  const genomeId = app.genome?.id;
+  try {
+    const contents = JSON.stringify(p, null, 2);
+    if (new TextEncoder().encode(contents).length > 20_000_000) {
+      notify('Project exceeds the 20 MB reader limit. Export the notebook and evidence separately before reducing the project.', 'error', 9000);
+      return;
+    }
+    if (await saveText(`${base}.${PROJECT_EXT}`, contents, PROJECT_EXT, 'GBX project')) {
+      if (app.genome?.id !== genomeId) return;
+      if (JSON.stringify(app.notes) === JSON.stringify(p.notes ?? [])) app.notesDirty = false;
+      const issues = [];
+      const sessionTracks = tracks.list.length - (p.fileTracks?.length ?? 0);
+      if (sessionTracks > 0) issues.push(`${sessionTracks} session-only tracks need to be reopened or rebuilt`);
+      if (app.edits) issues.push('save GenBank separately to keep annotation edits');
+      if (app.noteDraft?.body.trim()) issues.push('record the open note draft to save it');
+      notify(issues.length ? `Project saved. ${issues.join('. ')}.` : 'Project saved');
+    }
+  } catch (e) {
+    notify(`Could not save project: ${e instanceof Error ? e.message : e}`, 'error', 9000);
   }
 }
 
@@ -79,13 +113,13 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
   } catch {
     throw new Error('the project file cannot be read');
   }
-  if (p.locus !== 1 || !p.genome) throw new Error('this is not a GBX project');
+  if (!p || p.locus !== 1 || typeof p.genome !== 'string' || !p.genome) throw new Error('this is not a GBX project');
   const gpath = await resolve(p.genome, projectPath);
   if (!gpath) throw new Error(`cannot find the genome of the project: ${p.genome}`);
   const g = await call<GenomeInfo>('open_path', { path: gpath });
   // settings first, so the view draws with them
   if (p.settings) {
-    app.settings = { ...app.settings, ...p.settings };
+    app.settings = { ...app.settings, ...p.settings, appearance: app.settings.appearance, showArtwork: app.settings.showArtwork, standBanter: app.settings.standBanter, standLanguage: app.settings.standLanguage };
     saveSettings();
   }
   const r = p.rna ?? ({} as ProjectFile['rna']);
@@ -97,7 +131,18 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
   rna.countMultimapping = r.countMultimapping ?? false;
   rna.groupTracks = r.groupTracks ?? false;
   rna.fdr = r.fdr ?? 0.05;
+  rna.deMethod = r.deMethod === 'deseq2' ? 'deseq2' : 'builtin';
   onGenome(g);
+  app.bookmarks = readBookmarks(p.bookmarks, g.records);
+  app.notes = readNotes(p.notes, g.records);
+  let evidenceError = '';
+  if (typeof p.regulatoryEvidenceTsv === 'string') {
+    try {
+      pred.evidence = parseRegulatoryEvidence(p.regulatoryEvidenceTsv, g.records);
+    } catch (e) {
+      evidenceError = e instanceof Error ? e.message : String(e);
+    }
+  }
   // the compared conditions, once the samples (and their conditions) are back
   if (r.compare) {
     rna.deB = r.compare[0];
@@ -126,6 +171,24 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
     const ri = g.records.findIndex((x) => x.name === p.view!.record);
     if (ri >= 0) showRecord(ri, p.view.start, p.view.end);
   }
-  if (missing.length) notify(`Project opened, but ${missing.length} BAM files are missing: ${missing.slice(0, 3).join(', ')}`, 'error', 9000);
+  const trackIssues: string[] = [];
+  for (const saved of Array.isArray(p.fileTracks) ? p.fileTracks : []) {
+    if (!saved || typeof saved.path !== 'string' || !isTrackFile(saved.path)) continue;
+    try {
+      const path = await resolve(saved.path, projectPath);
+      const [track] = path ? await addTrackPaths([path], true) : [];
+      if (!track) { trackIssues.push(basename(saved.path)); continue; }
+      if (saved.hidden === true) tracks.hidden = [...tracks.hidden, track.id];
+    } catch {
+      trackIssues.push(basename(saved.path));
+    }
+  }
+  const rejected = found.filter((candidate) => !rna.samples.some((s) => s.path === candidate.path));
+  const issues = [];
+  if (trackIssues.length) issues.push(`${trackIssues.length} tracks could not be restored (${trackIssues.slice(0, 3).join(', ')})`);
+  if (rejected.length) issues.push(`${rejected.length} BAM files could not be loaded (${rejected.slice(0, 3).map((s) => s.name).join(', ')})`);
+  if (missing.length) issues.push(`${missing.length} BAM files are missing (${missing.slice(0, 3).join(', ')})`);
+  if (evidenceError) issues.push(`regulatory evidence was skipped (${evidenceError})`);
+  if (issues.length) notify(`Project opened with issues: ${issues.join('. ')}`, 'error', 9000);
   else notify(`Project opened: ${g.name}${found.length ? ` with ${found.length} samples` : ''}`);
 }

@@ -1,0 +1,7 @@
+# Synthetic UI fixture for the GBX example assembly. These are illustrative positions and scores.
+contig	contig_length	start	end	strand	kind	status	label	method	source	factor	score	p_value	q_value
+NZ_TSY010000001	60709	1040	1040	+	TSS	candidate	Illustrative TSS	Simulated coordinate	GBX synthetic demo				
+NZ_TSY010000001	60709	1004	1017	+	TFBS	candidate	Illustrative motif hit	Simulated PWM output	GBX synthetic demo	Demo factor A	14.2	0.00012	0.018
+NZ_TSY010000001	60709	1455	1580	.	peak	candidate	Illustrative signal peak	Simulated interval	GBX synthetic demo				
+NZ_TSY010000002	10273	230	230	-	TSS	candidate	Reverse-strand TSS example	Simulated coordinate	GBX synthetic demo				
+NZ_TSY010000003	3758	40	55	-	TFBS	candidate	Reverse-strand motif example	Simulated PWM output	GBX synthetic demo	Demo factor B	8.6	0.004	0.06

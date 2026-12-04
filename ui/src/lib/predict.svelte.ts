@@ -3,6 +3,7 @@
 import { call } from './api';
 import { app, notify } from './store.svelte';
 import { rna } from './samples.svelte';
+import type { RegulatoryEvidence } from './regulation';
 
 export interface PGene {
   id: number;
@@ -89,42 +90,80 @@ export interface MotifHit {
 export const pred = $state({
   data: null as Predictions | null,
   busy: false,
+  error: '',
+  evidence: [] as RegulatoryEvidence[],
   motif: null as null | { pattern: string; mismatches: number; hits: MotifHit[]; total: number },
   motifBusy: false,
 });
 
+function predictionInputs() {
+  const genomeId = app.genome?.id;
+  if (genomeId === undefined) return null;
+  const sampleIds = rna.samples.filter((sample) => sample.status === 'done').map((sample) => sample.id);
+  const library = rna.library;
+  const key = JSON.stringify([genomeId, app.version, rna.countRevision, library, sampleIds]);
+  return { key, args: { genomeId, sampleIds, library } };
+}
+
+export function currentPredictions(): Predictions | null {
+  return pred.data?.key === predictionInputs()?.key ? pred.data : null;
+}
+
+let pendingPrediction = '';
+let predictionRequest = 0;
+let motifRequest = 0;
+
 export async function runPredictions(): Promise<void> {
-  const g = app.genome;
-  if (!g) return;
-  const done = rna.samples.filter((s) => s.status === 'done');
-  const key = `${g.id}:${app.version}:${rna.library}:${done.map((s) => s.id).join(',')}`;
-  if (pred.data?.key === key || pred.busy) return;
+  const input = predictionInputs();
+  if (!input || input.key === pendingPrediction || pred.data?.key === input.key) return;
+  const { key, args } = input;
+  const request = ++predictionRequest;
+  pendingPrediction = key;
+  pred.data = null;
+  pred.error = '';
   pred.busy = true;
   try {
-    const r = await call<Omit<Predictions, 'key'>>('predict_elements', { genomeId: g.id, sampleIds: done.map((s) => s.id), library: rna.library });
-    pred.data = { ...r, key };
+    const result = await call<Omit<Predictions, 'key'>>('predict_elements', args);
+    if (request === predictionRequest && predictionInputs()?.key === key) pred.data = { ...result, key };
   } catch (e) {
-    notify(`Predictions: ${e instanceof Error ? e.message : e}`, 'error', 8000);
+    if (request === predictionRequest && predictionInputs()?.key === key) {
+      pred.error = e instanceof Error ? e.message : String(e);
+    }
   } finally {
-    pred.busy = false;
+    if (request === predictionRequest) {
+      pendingPrediction = '';
+      pred.busy = false;
+    }
   }
 }
 
 export async function runMotif(pattern: string, mismatches: number): Promise<void> {
   const g = app.genome;
-  if (!g || !pattern.trim()) return;
+  pattern = pattern.trim().toUpperCase();
+  if (!g || !pattern) return;
+  const version = app.version;
+  const request = ++motifRequest;
+  const current = () => request === motifRequest && app.genome?.id === g.id && app.version === version;
+  pred.motif = null;
   pred.motifBusy = true;
   try {
     const r = await call<{ hits: MotifHit[]; total: number }>('motif_search', { genomeId: g.id, pattern, mismatches, limit: 2000 });
-    pred.motif = { pattern: pattern.trim().toUpperCase(), mismatches, ...r };
+    if (current()) pred.motif = { pattern, mismatches, ...r };
   } catch (e) {
-    notify(`Motif search: ${e instanceof Error ? e.message : e}`, 'error', 8000);
+    if (current()) notify(`Motif search: ${e instanceof Error ? e.message : e}`, 'error', 8000);
   } finally {
-    pred.motifBusy = false;
+    if (request === motifRequest) pred.motifBusy = false;
   }
 }
 
 export function resetPredictions() {
+  predictionRequest++;
+  motifRequest++;
+  pendingPrediction = '';
   pred.data = null;
+  pred.error = '';
+  pred.busy = false;
   pred.motif = null;
+  pred.motifBusy = false;
+  pred.evidence = [];
 }

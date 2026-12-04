@@ -457,10 +457,10 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
       },
       {
         heading: 'How to read the results',
-        body: `- **padj** below the chosen threshold (usually 0.05) = the gene is called **differentially expressed**. With padj < 0.05, about 5% of the called genes are expected to be false positives (this is the false discovery rate, FDR).
+        body: `- **padj** below the chosen threshold (usually 0.05) = the gene is called **differentially expressed**. An FDR target of 5% concerns the expected false-discovery proportion across repeated experiments under the assumptions of the method. The fraction in any one result table can differ.
 - **log2FC** tells direction and size (see [[log2fc]]). Positive = higher in the compared condition.
 - **Base mean** is the average normalised count: low values mean few reads and less reliable results.
-- Genes without padj were filtered out because their expression was too low to have a chance of being significant (independent filtering), or they have no reads.`,
+- An adjusted p-value can be missing when a gene has all zero counts, was independently filtered, or was flagged as an outlier by DESeq2.`,
       },
       {
         heading: 'How reliable is it?',
@@ -594,6 +594,179 @@ The resolution is 32 bp: region ends are approximate, so check them on the cover
     ],
   },
   {
+    id: 'locus-notebook',
+    group: 'Genome',
+    title: 'Locus notebook: notes attached to coordinates',
+    summary: 'Write observations, tags and follow-up tasks on regions of the genome, keep them in the project and share them as files.',
+    sections: [
+      {
+        heading: 'What it does',
+        body: `A lab notebook tied to the genome: each note remembers its contig, start and end, a title, free text (several lines are fine), tags (for example *qPCR*, *operon?*) and a status: **Open**, **Follow-up** (something still to do) or **Reviewed**. "Reviewed" is only a workflow label: it does not mean the observation was confirmed experimentally.`,
+      },
+      {
+        heading: 'How to use it',
+        body: `- Select a gene or drag over a region, then choose **Note at locus** in the side panel; or open the **Notebook** tab and pin the current selection or the visible window.
+- Filter by text, tag or status; **Visible window** keeps only the notes that overlap what you are looking at.
+- Click a note to go back to its region. Notes marked *Follow-up* also appear in the [[project-overview]].`,
+      },
+      {
+        heading: 'Keep and share',
+        body: `- **Save project** stores the notes inside the .gbx file with the genome.
+- **Export filtered TSV** gives a table for Excel (coordinates 1-based, both ends included: a note on bases 1–100 covers the first 100 bases).
+- **Share filtered JSON** writes the filtered notes in a file another GBX user can import. **Import notebook JSON** adds them to your notebook.`,
+      },
+      {
+        heading: 'What happens on import',
+        body: `GBX first checks that the file was made on the same assembly: contig names, accessions and lengths must match, otherwise nothing is imported (it does not compare the sequences themselves, so two different assemblies with identical names and lengths would not be noticed). Then, note by note: a note identical to one you already have is skipped (*duplicate*); a note with the same identifier but different content is a *conflict* and **your local note is kept**; malformed rows are counted as invalid and skipped. A message reports how many notes were added, skipped and kept.`,
+      },
+    ],
+  },
+  {
+    id: 'project-overview',
+    group: 'Genome',
+    title: 'Project overview',
+    summary: 'One page with the state of the project: RNA-seq scans, extra evidence, unsaved changes, follow-up notes and recent bookmarks.',
+    sections: [
+      {
+        heading: 'What it shows',
+        body: `- **RNA-seq**: how many BAM files have finished scanning and whether any failed, with shortcuts to the samples and to [[qc]].
+- **Evidence**: how many user tracks ([[user-tracks]]) and imported regulatory observations ([[regulatory-evidence]]) are loaded.
+- **Project**: whether there are annotation edits or notebook changes not yet saved, with a **Save project** button.
+- **Follow-up**: the notes marked *Follow-up* in the [[locus-notebook]]; **Recent bookmarks**: the last places you bookmarked. Click any of them to jump there.`,
+      },
+      {
+        heading: 'When to use it',
+        body: `When you reopen a project after a few days, to see at a glance what was done and what is left. It computes nothing new: every number comes from the other panels. In Manga mode the same page is called the *Case Board* and carries a joke; the content is identical.`,
+      },
+    ],
+  },
+  {
+    id: 'bookmarks',
+    group: 'Genome',
+    title: 'Bookmarks',
+    summary: 'Save places of the genome with a name and come back to them with one click.',
+    sections: [
+      {
+        heading: 'How to use them',
+        body: `Open **Bookmarks** in the top bar and add the current selection or the visible window, giving it a name. Choose a bookmark to jump back. Bookmarks are saved in the .gbx project together with the contig name and length, so a bookmark from another assembly is recognised and not opened in the wrong place. They are also the quickest way to pick the two regions of [[locus-compare]].`,
+      },
+    ],
+  },
+  {
+    id: 'sample-sheet',
+    group: 'RNA-seq',
+    title: 'Sample sheet: names and conditions of all BAM files at once',
+    summary: 'Export, edit and re-import a small file with the display name and the condition of every loaded BAM.',
+    sections: [
+      {
+        heading: 'Why',
+        body: `With 6, 12 or more BAM files, renaming samples and typing conditions one by one is slow and error-prone. The sample sheet does it in one step and can be reused for the same files later.`,
+      },
+      {
+        heading: 'How to use it',
+        body: `1. Load the BAM files, then open **Sample sheet** in the Samples tab and choose **Export JSON**.
+2. Open the file in a text editor: for each BAM (identified by its file name) change \`name\` (the label shown in GBX) and \`condition\` (the group used by [[differential-expression]]), and save.
+3. Choose **Preview import**: GBX shows the changes and applies them only when you press **Apply**.`,
+      },
+      {
+        heading: 'Safety checks',
+        body: `The whole file is checked before anything changes. It is refused, with a message naming the problem, if a row lacks a name or condition, if a file name is not among the loaded BAMs, or if two loaded BAMs have the same file name (rename one of the files first). Changing only the names does not change the analysis; changing the conditions changes the groups compared by the differential expression, which is recomputed.`,
+      },
+    ],
+  },
+  {
+    id: 'reference-audit',
+    group: 'RNA-seq',
+    title: 'BAM reference check (reference audit)',
+    summary: 'For every sequence named in a BAM file, GBX shows which contig of the open genome it was matched to, and why some were excluded.',
+    sections: [
+      {
+        heading: 'Why it matters',
+        body: `Reads are only meaningful on the exact sequence they were aligned to. If the BAM was made on a different assembly (another strain, another version), the coverage and the counts land in the wrong places without any visible error. GBX therefore matches each BAM sequence to the genome by **name and length**, never by length alone.`,
+      },
+      {
+        heading: 'Reading the table',
+        body: `- **Exact**: the BAM name equals the contig name, accession or accession.version, and the lengths are equal: used.
+- **Unversioned**: the BAM uses the accession without version (NZ_ABC01000001 for NZ_ABC01000001.1) and only one contig fits: used.
+- **Length mismatch**: the name matches but the length differs: excluded. Almost always a different assembly version; align the reads again to the genome you opened.
+- **Ambiguous**: the name fits more than one contig: excluded.
+- **Duplicate mapping**: two BAM sequences point to the same contig: both excluded.
+- **Unmatched**: no contig with that name (often a plasmid missing from the GenBank file, or contigs renamed by the assembler): excluded.
+Reads on excluded sequences are not counted. **Export TSV** saves the table for a methods section or for troubleshooting.`,
+      },
+    ],
+  },
+  {
+    id: 'shortcuts',
+    group: 'Start',
+    title: 'Finding functions quickly: analysis finder and shortcuts',
+    summary: 'Press Ctrl+K (⌘+K on Mac) and type what you want to do, in English or Italian.',
+    sections: [
+      {
+        heading: 'Analysis finder (Ctrl/⌘+K)',
+        body: `The **Analysis** button or Ctrl+K opens a search box listing every analysis and export. Type a few letters (*qual*, *volcano*, *primer*, *copia posizione*): accents and Italian synonyms are understood. ↑ and ↓ choose, Enter opens, Esc closes. The last five commands used appear first.`,
+      },
+      {
+        heading: 'Useful commands',
+        body: `- **Copy locus coordinates**: copies the selection, or the visible window when nothing is selected, as *contig:start-end* with 1-based inclusive coordinates, ready to paste in a notebook, a primer tool or an e-mail.
+- **Export session provenance**: saves a small JSON file describing the session (genome file and contigs, counting settings, samples and their conditions, BAM reference check, view) to document how a result was obtained. It contains no reads, no notes and no full paths.
+- **Focus**: hides the side panels and the tables to give all the space to the genome view; press it again to restore them.`,
+      },
+      {
+        heading: 'Keyboard',
+        body: `+ and − zoom, ← → move, 0 shows the whole contig, [ and ] go to the previous/next gene, PageUp/PageDown change contig, / or Ctrl+F search, Ctrl+O open, Ctrl+S save project, F1 or ? open this guide, Esc clears the selection.`,
+      },
+    ],
+  },
+  {
+    id: 'appearance',
+    group: 'Start',
+    title: 'Appearance: Classic and Manga mode',
+    summary: 'Classic is the standard look. Manga is an optional fun mode; every analysis and number is identical in both.',
+    sections: [
+      {
+        heading: 'Choosing',
+        body: `Open **Settings** (the sliders icon at the top right) → **Appearance**. **Classic** is the default, sober look, suited to teaching and to screenshots for papers. **Manga (fun mode)** adds comic-book colours, an illustration on some empty pages and short jokes inspired by *JoJo's Bizarre Adventure* (the Stands are a running gag: Echoes listens to the noise in Sample QC, Heaven's Door reads the regulation, Crazy Diamond fixes the variants), told by GBX's mascot, a detective bacterium.`,
+      },
+      {
+        heading: 'What changes and what does not',
+        body: `Only colours, pictures and jokes change. Buttons keep the same names and do the same things, results, files and exports are identical, and saved projects open the same way in both modes (the appearance is a preference of your computer, not of the project). The illustrations and the jokes can be switched off separately, and the jokes can be in Italian or English. Images saved with **Save image** never contain illustrations or jokes.`,
+      },
+    ],
+  },
+  {
+    id: 'locus-compare',
+    group: 'Genome',
+    title: 'Compare loci',
+    summary: 'Put two regions of the open assembly next to each other on a shared base-pair scale.',
+    sections: [
+      {
+        heading: 'Choose two regions',
+        body: `Pick two saved bookmarks, or capture the active selection or visible window for either slot. Longer regions occupy more of the lane. The lanes follow ascending genomic coordinates and display annotation segments clipped to each window.`,
+      },
+      {
+        heading: 'Read the results',
+        body: `Compare the annotated features, strand and local GC fraction. This comparison does not align sequences or assign homology. Export a TSV with the two windows and the returned annotation coordinates in 1-based inclusive format.`,
+      },
+    ],
+  },
+  {
+    id: 'regulatory-evidence',
+    group: 'Genome',
+    title: 'Regulatory evidence at a locus',
+    summary: 'Inspect sequence candidates and imported observations alongside the genome and RNA-seq tracks.',
+    sections: [
+      {
+        heading: 'Read the evidence',
+        body: `GBX labels a sequence match as a **candidate**. Imported experimental rows carry the evidence label supplied by the file author. A TFBS or a binding peak alone cannot show whether a factor activates or represses a promoter. RNA-seq coverage provides context. A mapped **transcription start site** (TSS) is distinct from the **translation start** used to describe an RBS.`,
+      },
+      {
+        heading: 'Import and reuse',
+        body: `Download the TSV template from **Locus evidence**. Use 1-based inclusive coordinates for TSV rows, a contig name or accession and the exact contig length. Write a method and source on every row. The optional factor, score, p-value and q-value report values supplied by the source. GBX does not recalculate them. Use + or − for TSS and record it as one coordinate. Export BED or use **Show as track** for a snapshot of the imported rows. Save the .gbx project to restore imported evidence with the assembly. Save a separate TSV for use in other projects.`,
+      },
+    ],
+  },
+  {
     id: 'operons',
     group: 'Genome',
     title: 'Operons (polycistronic units)',
@@ -608,7 +781,7 @@ The resolution is 32 bp: region ends are approximate, so check them on the cover
         body: `For every pair of neighbouring genes on the same strand with no gene between them:
 1. **With stranded RNA-seq**: GBX measures the mean coverage in the inner part of the gap (ignoring 30 bp at each end, where reads overhang the genes) and compares it with the weaker of the two genes. 30% or more = continuous transcript, same operon; below 10% = the transcript stops, different units.
 2. **A strong terminator** (estimated ΔG ≤ −10) in the gap splits the pair.
-3. **Otherwise, distance**: genes closer than 40 bp (or overlapping, as in ATGA) are called the same operon. This simple rule is right for about 80% of gene pairs in well-studied bacteria; operons rarely have gaps above 150 bp.
+3. **Otherwise, distance**: genes closer than 40 bp (or overlapping, as in ATGA) are called the same operon. Treat distance-only links as candidates. Intergenic distances vary across organisms and transcription units.
 Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "distance".`,
       },
       {
@@ -625,7 +798,7 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
     sections: [
       {
         heading: 'What it is',
-        body: `Bacterial RNA polymerase with σ70 recognises two short sequences upstream of the transcription start: the **−35 box** (consensus TTGACA) and the **−10 box** or Pribnow box (TATAAT, the bacterial counterpart of the eukaryotic TATA box), separated by a 15–19 bp spacer (17 is optimal). An extra TG just before the −10 box ("extended −10") can replace a weak −35.`,
+        body: `Bacterial RNA polymerase with σ70 recognises two short sequences upstream of the transcription start: the **−35 box** (consensus TTGACA) and the **−10 box** or Pribnow box (consensus TATAAT), separated by a 15–19 bp spacer (17 is optimal). An extra TG just before the −10 box ("extended −10") can replace a weak −35.`,
       },
       {
         heading: 'How GBX finds them',
@@ -722,7 +895,7 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
         heading: 'The measures',
         body: `- **GC3**: GC content at the third codon position, the most free to vary. It follows the genome GC content closely; a gene with a very different GC3 may come from another organism.
 - **RSCU** (relative synonymous codon usage): how often a codon is used compared with its synonyms. 1 = used as expected if all synonyms were equal; 2 = twice as often; 0 = never used.
-- **CAI** (codon adaptation index, Sharp & Li 1987): from 0 to 1, how similar a gene's codons are to those of highly expressed genes. GBX uses the ribosomal proteins as the reference set when the genome has at least 10, otherwise all genes. High CAI suggests high expression.
+- **CAI** (codon adaptation index, Sharp & Li 1987): from 0 to 1, how similar a gene's codons are to those of highly expressed genes. GBX uses the ribosomal proteins as the reference set when the genome has at least 10, otherwise all genes. A high CAI indicates codon usage similar to that reference set. Expression depends on the condition and should be measured separately.
 - **ENC** (effective number of codons, Wright 1990): from 20 (one codon per amino acid, extreme bias) to 61 (all codons used equally). Short genes give unreliable values.`,
       },
       {
@@ -809,7 +982,7 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
       },
       {
         heading: 'Using the table',
-        body: `The **Variants** tab lists every variant: filter by effect ("Changes the protein" keeps only those that alter the amino acid sequence), gene, minimum frequency, PASS; click a row to see it in the view with the gene selected. **Export CSV** saves the filtered table with the effects for Excel or R.`,
+        body: `The **Variants** tab lists every variant: filter by effect ("Changes the protein" keeps only those that alter the amino acid sequence), gene, minimum frequency and explicit PASS (a dot means filters were not applied); click a row to see it in the view with the gene selected. **Export CSV** saves the filtered table with the effects for Excel or R.`,
       },
     ],
   },

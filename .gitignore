@@ -4,3 +4,7 @@ ui/dist/
 src-tauri/gen/
 *.log
 .DS_Store
+
+# optional Manga illustration pack (third-party characters): local only
+ui/src/assets/manga/*
+!ui/src/assets/manga/LEGGIMI.txt

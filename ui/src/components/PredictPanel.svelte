@@ -4,11 +4,13 @@
   import { saveText } from '../lib/api';
   import { num, dec } from '../lib/format';
   import { rna } from '../lib/samples.svelte';
-  import { pred, runPredictions, runMotif, type PGene } from '../lib/predict.svelte';
+  import { pred, currentPredictions, runPredictions, runMotif, type PGene } from '../lib/predict.svelte';
+  import { untrack } from 'svelte';
   import HelpButton from './HelpButton.svelte';
+  import RegulationLocus from './RegulationLocus.svelte';
 
-  type Sub = 'operons' | 'promoters' | 'rbs' | 'terminators' | 'motif';
-  let sub = $state<Sub>('operons');
+  type Sub = 'locus' | 'operons' | 'promoters' | 'rbs' | 'terminators' | 'motif';
+  let sub = $state<Sub>('locus');
   let text = $state('');
   let pattern = $state('TTGACA');
   let mism = $state(0);
@@ -18,10 +20,11 @@
     void app.version;
     void rna.samples.map((s) => s.id + s.status).join();
     void rna.library;
-    if (app.genome) runPredictions();
+    void rna.countRevision;
+    if (app.genome) untrack(() => void runPredictions());
   });
 
-  const d = $derived(pred.data);
+  const d = $derived(currentPredictions());
   const G = $derived(d?.genes ?? []);
   const rec = (i: number) => app.genome?.records[i]?.name ?? String(i);
   const str = (s: number) => (s > 0 ? '+' : s < 0 ? '−' : '');
@@ -60,24 +63,28 @@
   async function exportGff() {
     if (!d) return;
     const L: string[] = ['##gff-version 3'];
-    const st = (s: number) => (s > 0 ? '+' : '-');
-    d.operons.forEach((o, i) => L.push(`${rec(o.record)}\tGBX\toperon\t${o.start + 1}\t${o.end}\t.\t${st(o.strand)}\t.\tID=gbx_operon_${i + 1};genes=${o.genes.map((g) => G[g].label).join(',')};evidence=${o.evidence}`));
+    const st = (s: number) => (s > 0 ? '+' : s < 0 ? '-' : '.');
+    const esc = (value: string) => encodeURIComponent(value);
+    d.operons.forEach((o, i) => L.push(`${esc(rec(o.record))}\tGBX\toperon\t${o.start + 1}\t${o.end}\t.\t${st(o.strand)}\t.\tID=gbx_operon_${i + 1};genes=${o.genes.map((g) => esc(G[g].label)).join(',')};evidence=${o.evidence}`));
     d.promoters.forEach((p, i) => {
       const lo = Math.min(p.box35, p.box10), hi = Math.max(p.box35, p.box10) + 6;
-      L.push(`${rec(p.record)}\tGBX\tpromoter\t${lo + 1}\t${hi}\t${p.score}\t${st(p.strand)}\t.\tID=gbx_promoter_${i + 1};box35=${p.seq35};box10=${p.seq10};spacer=${p.spacer};gene=${G[p.gene].label}`);
+      L.push(`${esc(rec(p.record))}\tGBX\tpromoter\t${lo + 1}\t${hi}\t${p.score}\t${st(p.strand)}\t.\tID=gbx_promoter_${i + 1};box35=${p.seq35};box10=${p.seq10};spacer=${p.spacer};gene=${esc(G[p.gene].label)}`);
     });
-    d.rbs.filter((r) => r.strength !== 'none').forEach((r, i) => L.push(`${rec(G[r.gene].record)}\tGBX\tShine_Dalgarno_sequence\t${r.start + 1}\t${r.end}\t${r.score}\t${st(G[r.gene].strand)}\t.\tID=gbx_rbs_${i + 1};site=${r.site};spacing=${r.spacing};gene=${G[r.gene].label}`));
-    d.terminators.forEach((t, i) => L.push(`${rec(t.record)}\tGBX\tterminator\t${t.start + 1}\t${t.end}\t${t.dg.toFixed(1)}\t${st(t.strand)}\t.\tID=gbx_terminator_${i + 1};dG=${t.dg.toFixed(1)};gene=${G[t.gene].label}`));
+    d.rbs.filter((r) => r.strength !== 'none').forEach((r, i) => L.push(`${esc(rec(G[r.gene].record))}\tGBX\tShine_Dalgarno_sequence\t${r.start + 1}\t${r.end}\t${r.score}\t${st(G[r.gene].strand)}\t.\tID=gbx_rbs_${i + 1};site=${r.site};spacing=${r.spacing};gene=${esc(G[r.gene].label)}`));
+    d.terminators.forEach((t, i) => L.push(`${esc(rec(t.record))}\tGBX\tterminator\t${t.start + 1}\t${t.end}\t${t.dg.toFixed(1)}\t${st(t.strand)}\t.\tID=gbx_terminator_${i + 1};dG=${t.dg.toFixed(1)};gene=${esc(G[t.gene].label)}`));
     if (await saveText(`${base()}_predicted_elements.gff3`, L.join('\n') + '\n', 'gff3', 'GFF3')) notify(`Exported ${L.length - 1} predicted elements`);
   }
   async function exportMotif() {
     const m = pred.motif;
     if (!m) return;
-    const lines = ['contig,start,end,strand,sequence,mismatches,context', ...m.hits.map((h) => `${rec(h.record)},${h.start + 1},${h.end},${str(h.strand)},${h.seq},${h.mismatches},"${h.context}"`)];
+    const csv = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
+    const lines = ['contig,start,end,strand,sequence,mismatches,context', ...m.hits.map((h) =>
+      [rec(h.record), h.start + 1, h.end, str(h.strand), h.seq, h.mismatches, h.context].map(csv).join(','))];
     if (await saveText(`${base()}_motif_${m.pattern}.csv`, lines.join('\n') + '\n', 'csv', 'CSV')) notify(`Exported ${m.hits.length} hits`);
   }
 
   const SUBS: { id: Sub; label: string; help: string }[] = [
+    { id: 'locus', label: 'Locus evidence', help: 'regulatory-evidence' },
     { id: 'operons', label: 'Operons', help: 'operons' },
     { id: 'promoters', label: 'Promoters', help: 'promoters' },
     { id: 'rbs', label: 'Ribosome binding sites', help: 'rbs' },
@@ -100,21 +107,26 @@
       {/each}
     </div>
     <span class="sp"></span>
-    {#if sub !== 'motif'}
+    {#if sub !== 'motif' && sub !== 'locus'}
       <input type="search" placeholder="Filter by gene" bind:value={text} aria-label="Filter by gene" />
       <button onclick={exportGff} disabled={!d} title="All predictions as GFF3, to load in other tools">Export GFF3</button>
     {/if}
     <HelpButton id={SUBS.find((s) => s.id === sub)?.help ?? 'operons'} label="How is this predicted?" />
   </div>
 
-  {#if pred.busy && !d}
-    <p class="none">Scanning the genome…</p>
-  {:else if d}
+  {#if pred.busy}
+    <p class="none" role="status">Scanning the genome for candidate elements…</p>
+  {:else if pred.error}
+    <p class="none" role="status">Candidate scan failed: {pred.error} <button onclick={() => runPredictions()}>Retry</button></p>
+  {/if}
+  {#if sub === 'locus'}
+    <div class="body"><RegulationLocus /></div>
+  {:else if d || sub === 'motif'}
     <div class="body">
-      {#if sub === 'operons'}
+      {#if sub === 'operons' && d}
         <p class="summary">
-          <strong>{num(d.operons.length)}</strong> predicted operons with {num(d.operons.reduce((a, o) => a + o.genes.length, 0))} genes; {num(G.length - inOperon.size)} genes are transcribed alone.
-          {#if d.usedRnaSeq}Evidence: intergenic distance and RNA-seq coverage across each gap (mean of {rna.samples.filter((s) => s.status === 'done').length} samples).{:else}Based on intergenic distance only: add stranded RNA-seq samples to confirm or split operons with coverage.{/if}
+          <strong>{num(d.operons.length)}</strong> predicted operons with {num(d.operons.reduce((a, o) => a + o.genes.length, 0))} genes; {num(G.length - inOperon.size)} genes fall outside the predicted operons.
+          {#if d.usedRnaSeq}Evidence: intergenic distance and RNA-seq coverage across each gap (mean of {rna.samples.filter((s) => s.status === 'done').length} samples).{:else}Based on intergenic distance only: stranded RNA-seq coverage can support or challenge candidate boundaries.{/if}
         </p>
         <table>
           <thead><tr><th class="l">Genes</th><th>Size</th><th class="l">Location</th><th class="l">Evidence</th></tr></thead>
@@ -144,9 +156,9 @@
             {/each}
           </tbody>
         </table>
-      {:else if sub === 'promoters'}
+      {:else if sub === 'promoters' && d}
         <p class="summary">
-          <strong>{num(d.promoters.length)}</strong> candidate σ70 promoters upstream of genes, matching the −35 box (TTGACA) and the −10 box (TATAAT, the bacterial counterpart of the TATA box) with a 15–19 bp spacer. Score: matches out of 12, minus 0.5 per base of spacer away from 17, plus 1 for an extended −10 (TG). Many real promoters score lower and many high scores are chance matches: use them as hints, ideally together with RNA-seq.
+          <strong>{num(d.promoters.length)}</strong> candidate σ70 promoters upstream of genes, matching the −35 box (TTGACA) and the −10 box (TATAAT, Pribnow box) with a 15–19 bp spacer. Score: matches out of 12, minus 0.5 per base of spacer away from 17, plus 1 for an extended −10 (TG). Many real promoters score lower and many high scores are chance matches: treat these as sequence candidates and check against independently mapped TSS when available.
         </p>
         <table>
           <thead><tr><th class="l">Gene</th><th class="l">−35</th><th>Spacer</th><th class="l">−10</th><th>Score</th><th title="Bases from the end of the −10 box to the start codon">To start</th><th class="l">Location</th></tr></thead>
@@ -164,9 +176,9 @@
             {/each}
           </tbody>
         </table>
-      {:else if sub === 'rbs'}
+      {:else if sub === 'rbs' && d}
         <p class="summary">
-          Shine–Dalgarno sequence (consensus <span class="mono">AGGAGG</span>, complementary to the 3′ end of 16S rRNA) searched 4–21 bases upstream of each CDS start: <strong>{rbsCount.strong}</strong> strong (≥ 5 of 6 bases), <strong>{rbsCount.weak}</strong> weak (4 of 6), {num((d.rbs ?? []).length - rbsCount.strong - rbsCount.weak)} without a recognisable site. The optimal spacing to the start codon is about 5–9 bases. Genes without an RBS may be leaderless, translationally coupled in an operon, or have a wrong start codon in the annotation.
+          Shine–Dalgarno sequence (consensus <span class="mono">AGGAGG</span>, complementary to the 3′ end of 16S rRNA) searched 4–21 bases upstream of each CDS start: <strong>{rbsCount.strong}</strong> strong (≥ 5 of 6 bases), <strong>{rbsCount.weak}</strong> weak (4 of 6), {num((d.rbs ?? []).length - rbsCount.strong - rbsCount.weak)} without a recognisable site. The optimal spacing to the start codon is about 5–9 bases. The absence of a match means no canonical site was detected by this rule. Leaderless translation requires separate evidence.
         </p>
         <table>
           <thead><tr><th class="l">Gene</th><th class="l">Site</th><th>Matches</th><th title="Bases between the site and the start codon">Spacing</th><th class="l">Start codon</th><th class="l">Strength</th></tr></thead>
@@ -184,7 +196,7 @@
             {/each}
           </tbody>
         </table>
-      {:else if sub === 'terminators'}
+      {:else if sub === 'terminators' && d}
         <p class="summary">
           <strong>{num(d.terminators.length)}</strong> candidate rho-independent terminators just after genes: a GC-rich hairpin (stem 4–16 bp, loop 3–8) followed by a tract of at least 4 U in 8 bases. ΔG is a simple estimate (more negative = more stable hairpin); in the structure, stem bases are uppercase. Rho-dependent terminators have no clear sequence signal and are not predicted.
         </p>
@@ -204,7 +216,7 @@
             {/each}
           </tbody>
         </table>
-      {:else}
+      {:else if sub === 'motif'}
         <div class="motif">
           <label>Motif <input class="mono" bind:value={pattern} placeholder="e.g. TTGACA or TGTNNNNNNACA" onkeydown={(e) => e.key === 'Enter' && runMotif(pattern, mism)} /></label>
           <label>Mismatches <select bind:value={mism}>{#each [0, 1, 2, 3] as v (v)}<option value={v}>{v}</option>{/each}</select></label>
@@ -215,7 +227,7 @@
         {#if pred.motif}
           <p class="summary">
             <strong>{num(pred.motif.total)}</strong> matches of <span class="mono">{pred.motif.pattern}</span> with up to {pred.motif.mismatches} mismatches on both strands{pred.motif.total > pred.motif.hits.length ? ` (first ${num(pred.motif.hits.length)} shown)` : ''}.
-            A short motif occurs by chance about once every 4ⁿ bases per strand (n = defined letters): look at the context column for hits upstream of genes.
+            Match frequency depends on base composition, degeneracy and allowed mismatches. The context column describes position, while binding and regulatory effect require separate evidence.
           </p>
           <table>
             <thead><tr><th class="l">Location</th><th class="l">Strand</th><th class="l">Sequence</th><th>Mismatches</th><th class="l">Context</th></tr></thead>

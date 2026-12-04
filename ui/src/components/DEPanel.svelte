@@ -3,14 +3,18 @@
   import { app, focusFeature, notify, recordPlace } from '../lib/store.svelte';
   import { saveText } from '../lib/api';
   import { num, dec, foldWords } from '../lib/format';
-  import { rna, conditions, conditionColor, runDe, defaultComparison, checkR, logNormalized } from '../lib/samples.svelte';
+  import { rna, currentDe, currentDeError, conditions, conditionColor, runDe, defaultComparison, checkR, logNormalized } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
+  import StandQuip from './StandQuip.svelte';
   import { exportPlot, slug } from '../lib/figure';
   import { tick } from 'svelte';
   let svgEl = $state<SVGSVGElement>();
 
   const conds = $derived(conditions());
   const done = $derived(rna.samples.filter((s) => s.status === 'done'));
+  const selectedSamples = $derived(rna.samples.filter((s) => s.condition === rna.deA || s.condition === rna.deB));
+  const pendingSamples = $derived(selectedSamples.some((s) => s.status === 'running'));
+  const failedSamples = $derived(selectedSamples.filter((s) => s.status === 'failed'));
   const nA = $derived(done.filter((s) => s.condition === rna.deA).length);
   const nB = $derived(done.filter((s) => s.condition === rna.deB).length);
 
@@ -30,7 +34,8 @@
     if (rna.counts && rna.deA && rna.deB && rna.deA !== rna.deB && nA && nB) runDe();
   });
 
-  const res = $derived(rna.de && rna.de.a === rna.deA && rna.de.b === rna.deB ? rna.de : null);
+  const res = $derived(currentDe());
+  const error = $derived(currentDeError());
 
   interface Row {
     id: number;
@@ -51,9 +56,10 @@
     const c = rna.counts;
     if (!d || !c) return [];
     return d.featureIds.map((id, i) => {
-      const f = c.features[c.row.get(id) ?? 0];
+      const index = c.row.get(id);
+      const f = index === undefined ? undefined : c.features[index];
       const g = d.genes[i];
-      return { id, label: f.label, name: f.name, product: f.product, baseMean: g.baseMean, meanA: g.meanA, meanB: g.meanB, lfc: g.log2fc, padj: g.padj, pvalue: g.pvalue, shrunk: g.shrunkLfc ?? null };
+      return { id, label: f?.label ?? String(id), name: f?.name ?? '', product: f?.product ?? '', baseMean: g.baseMean, meanA: g.meanA, meanB: g.meanB, lfc: g.log2fc, padj: g.padj, pvalue: g.pvalue, shrunk: g.shrunkLfc ?? null };
     });
   });
 
@@ -198,11 +204,11 @@
   async function exportCsv() {
     const d = res;
     if (!d) return;
-    const head = ['gene_id', 'name', 'product', 'baseMean', `mean_${d.a}`, `mean_${d.b}`, 'log2FoldChange', 'pvalue', 'padj', 'shrunk_log2FoldChange', 'method'];
+    const head = ['gene_id', 'name', 'product', 'baseMean', `mean_${d.a}`, `mean_${d.b}`, 'log2FoldChange', 'pvalue', 'padj', 'shrunk_log2FoldChange', 'method', 'fdr_target', 'n_reference', 'n_compared', 'reference', 'compared', 'tested'];
     const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
     const lines = [head.join(',')];
     for (const r of [...rows].sort((a, b) => (a.padj ?? 2) - (b.padj ?? 2)))
-      lines.push([r.label, r.name, r.product, r.baseMean.toFixed(3), r.meanA.toFixed(3), r.meanB.toFixed(3), r.lfc.toFixed(4), r.pvalue ?? '', r.padj ?? '', r.shrunk === null ? '' : r.shrunk.toFixed(4), d.method].map((x) => esc(String(x))).join(','));
+      lines.push([r.label, r.name, r.product, r.baseMean.toFixed(3), r.meanA.toFixed(3), r.meanB.toFixed(3), r.lfc.toFixed(4), r.pvalue ?? '', r.padj ?? '', r.shrunk === null ? '' : r.shrunk.toFixed(4), d.method, rna.fdr, d.nA, d.nB, d.a, d.b, d.tested].map((x) => esc(String(x))).join(','));
     const base = (app.genome?.name ?? 'genome').replace(/\.(gb|gbk|gbff|genbank|embl|gff3?|fa|fasta|fna)(\.gz)?$/i, '');
     if (await saveText(`${base}_DE_${d.b}_vs_${d.a}.csv`, lines.join('\n') + '\n', 'csv', 'CSV')) notify(`Exported ${num(rows.length)} genes`);
   }
@@ -213,6 +219,7 @@
     <p class="none">
       Add BAM files in the Samples tab and give each one a condition: here GBX will test which genes change between two conditions.
       <HelpButton id="differential-expression" label="What is differential expression?" />
+      <StandQuip line="de" />
     </p>
   {:else if conds.length < 2}
     <p class="none">
@@ -223,7 +230,7 @@
     <div class="toolbar">
       <label>Compare <select bind:value={rna.deB}>{#each conds as c (c)}<option value={c}>{c}</option>{/each}</select></label>
       <label>against <select bind:value={rna.deA}>{#each conds as c (c)}<option value={c}>{c}</option>{/each}</select></label>
-      <label title="False discovery rate: the share of false positives you accept among the genes called">
+      <label title="Target false discovery rate across repeated experiments">
         FDR
         <select bind:value={rna.fdr}>
           {#each [0.01, 0.05, 0.1] as v (v)}<option value={v}>{v * 100}%</option>{/each}
@@ -251,11 +258,15 @@
           <li>Open R and run: <code>install.packages("BiocManager"); BiocManager::install(c("DESeq2", "apeglm"))</code></li>
           <li>Come back here and choose DESeq2 again. GBX finds R by itself.</li>
         </ol>
-        Meanwhile the built-in method gives nearly identical results. <HelpButton id="deseq2" />
+        GBX built-in is available for exploratory analysis. <HelpButton id="deseq2" />
       </div>
     {/if}
     {#if rna.deA === rna.deB}
       <p class="none">Choose two different conditions.</p>
+    {:else if failedSamples.length}
+      <p class="none" role="status">Review these failed samples in the Samples panel before comparing: {failedSamples.map((s) => s.name).join(', ')}.</p>
+    {:else if pendingSamples}
+      <p class="none" role="status">Waiting for all samples in this comparison to finish scanning…</p>
     {:else if res}
       <div class="summary" class:untested={!res.tested}>
         {#if res.tested}
@@ -265,13 +276,13 @@
           </p>
           <p class="method">Method: {res.method}{rna.deMethod === 'deseq2' && rna.deBusy ? ' · running DESeq2 in R…' : ''}</p>
           <p>
-            Adjusted p-value below {rna.fdr} ({rna.fdr * 100}% false discovery rate) among {num(testedN)} genes tested. Of these, {num(up2)} up and {num(down2)} down change at least two-fold.
+            Adjusted p-value below {rna.fdr} ({rna.fdr * 100}% FDR target) among {num(testedN)} genes with adjusted p-values. Of these, {num(up2)} up and {num(down2)} down change at least two-fold.
             {#if res.nA < 3 || res.nB < 3}<span class="warn">With fewer than three samples per condition the test has little power: many real changes may be missed. <HelpButton id="replicates" /></span>{/if}
           </p>
         {:else}
-          <p class="big">Fold changes only: {res.nA === 1 && res.nB === 1 ? 'one sample per condition' : 'no replicates'}</p>
+          <p class="big">Fold changes only: {res.nA === 1 && res.nB === 1 ? 'one sample per condition' : 'limited replication'}</p>
           <p>
-            {res.note} Genes with at least a two-fold change are listed as candidates; confirm them with replicates or by qPCR.
+            {res.note} Genes with at least a two-fold change are listed as candidates; use independent biological replicates for follow-up.
             <HelpButton id="replicates" label="Why replicates?" />
           </p>
         {/if}
@@ -406,10 +417,12 @@
           </div>
           <p class="sf">
             Size factors (depth correction):
-            {#each res.sizeFactors as s (s.name)}<span><i style:background={conditionColor(s.condition)}></i>{s.name} {dec(s.factor)}</span>{/each}
+            {#each res.sizeFactors as s (s.sampleId)}<span><i style:background={conditionColor(s.condition)}></i>{s.name} {dec(s.factor)}</span>{/each}
           </p>
         </div>
       </div>
+    {:else if error}
+      <p class="none" role="status">Comparison failed: {error} <button onclick={async () => { if (rna.deMethod === 'deseq2') void checkR(true); await runDe(true); }}>Retry comparison</button></p>
     {:else if !rna.deBusy}
       <p class="none">Waiting for the counts…</p>
     {/if}
