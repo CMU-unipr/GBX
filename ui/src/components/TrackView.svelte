@@ -10,6 +10,7 @@
   import { CoverageData, READS_MAX_SPAN, type ReadView } from '../lib/covdata';
   import { canvasPng } from '../lib/figure';
   import { pred } from '../lib/predict.svelte';
+  import { tracks, loadTrackRegions, EFFECT_COLORS, type TrackInfo } from '../lib/tracks.svelte';
 
   // ---- layout (CSS pixels) ----
   const RULER_H = 30;
@@ -250,6 +251,129 @@
     return out;
   }
 
+  // ------- user tracks -------
+  const USER_H: Record<TrackInfo['kind'], number> = { intervals: 38, signal: 54, variants: 40 };
+  let userRows: { t: TrackInfo; y: number; h: number }[] = [];
+
+  function drawUserTracks(ctx: CanvasRenderingContext2D, P: Pal) {
+    for (const r of userRows) {
+      const d = tracks.region[r.t.id]?.data;
+      ctx.fillStyle = P.band;
+      ctx.globalAlpha = 0.5;
+      ctx.fillRect(0, r.y, width, r.h - 2);
+      ctx.globalAlpha = 1;
+      if (d?.kind === 'signal') {
+        const key = tracks.region[r.t.id].key.split(':').map(Number);
+        const [, a, b] = key;
+        const n = d.bins.length;
+        const mx = Math.max(r.t.max, 1e-9), mn = Math.min(0, r.t.min);
+        const top = r.y + 14, h = r.h - 18;
+        const Y = (v: number) => top + h - ((v - mn) / (mx - mn)) * h;
+        ctx.fillStyle = '#3a6ea5';
+        ctx.globalAlpha = 0.75;
+        for (let i = 0; i < n; i++) {
+          const v = d.bins[i];
+          if (v === null) continue;
+          const x0 = X(a + ((b - a) * i) / n), x1 = X(a + ((b - a) * (i + 1)) / n);
+          if (x1 < 0 || x0 > width) continue;
+          const y0 = Y(Math.max(0, v)), y1 = Y(Math.min(0, v));
+          ctx.fillRect(x0, Math.min(y0, y1), Math.max(1, x1 - x0), Math.max(1, Math.abs(y1 - y0)));
+        }
+        ctx.globalAlpha = 1;
+      } else if (d?.kind === 'intervals') {
+        // up to 2 rows of boxes, names inside when they fit
+        const rowsEnd: number[] = [];
+        ctx.font = `10.5px ${sans}`;
+        for (const it of d.items) {
+          const x0 = X(it.start), x1 = Math.max(X(it.end), x0 + 1.5);
+          if (x1 < 0 || x0 > width) continue;
+          let row = rowsEnd.findIndex((e) => e + 2 <= x0);
+          if (row < 0) {
+            row = rowsEnd.length < 2 ? rowsEnd.length : 1;
+            rowsEnd[row] = x1;
+          } else rowsEnd[row] = x1;
+          const yy = r.y + 14 + row * 11;
+          ctx.fillStyle = it.strand < 0 ? '#c2417a' : it.strand > 0 ? '#2f73c0' : '#5b6b7a';
+          ctx.globalAlpha = 0.8;
+          ctx.fillRect(x0, yy, x1 - x0, 9);
+          ctx.globalAlpha = 1;
+          if (it.name && x1 - x0 > ctx.measureText(it.name).width + 6) {
+            ctx.fillStyle = '#fff';
+            ctx.fillText(it.name, x0 + 3, yy + 8);
+          }
+        }
+      } else if (d?.kind === 'variants') {
+        const base = r.y + r.h - 6;
+        for (const v of d.items) {
+          const x0 = X(v.pos), x1 = Math.max(X(v.pos + v.reference.length), x0 + 2);
+          if (x1 < -4 || x0 > width + 4) continue;
+          const xc = (x0 + x1) / 2;
+          const c = EFFECT_COLORS[v.effect] ?? '#5b6b7a';
+          const hgt = 8 + (v.freq ?? 1) * (r.h - 26);
+          ctx.strokeStyle = c;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(xc, base);
+          ctx.lineTo(xc, base - hgt);
+          ctx.stroke();
+          ctx.fillStyle = c;
+          ctx.beginPath();
+          ctx.arc(xc, base - hgt, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          if (x1 - x0 > 4) {
+            ctx.globalAlpha = 0.3;
+            ctx.fillRect(x0, base - 2, x1 - x0, 3);
+            ctx.globalAlpha = 1;
+          }
+        }
+        ctx.lineWidth = 1;
+      }
+      // label chip
+      ctx.font = `600 11px ${sans}`;
+      const label = `${r.t.name}${d?.kind === 'signal' ? `  ·  max ${fmtDepth(r.t.max)}` : ''}`;
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = P.bg;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(4, r.y + 1, tw + 10, 13);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = P.muted;
+      ctx.fillText(label, 9, r.y + 11);
+    }
+  }
+
+  function userTip(r: { t: TrackInfo; y: number; h: number }, x: number): string[] {
+    const d = tracks.region[r.t.id]?.data;
+    const pos = posAt(x);
+    const tol = bpPerPx() * 4;
+    if (d?.kind === 'variants') {
+      const v = d.items.filter((v) => pos >= v.pos - tol && pos <= v.pos + v.reference.length + tol).slice(0, 3);
+      return v.flatMap((v) => [
+        `${num(v.pos + 1)}  ${v.reference}>${v.alt}  ·  ${v.effect}${v.gene ? ` in ${v.gene}` : ''}`,
+        `${v.change}${v.codon ? `  (${v.codon})` : ''}${v.freq !== null ? `  ·  frequency ${Math.round(v.freq * 100)}%` : ''}${v.depth !== null ? `  ·  depth ${v.depth}` : ''}`,
+      ]);
+    }
+    if (d?.kind === 'intervals') {
+      return d.items.filter((it) => pos >= it.start - tol && pos <= it.end + tol).slice(0, 4).map((it) => `${it.name || '(no name)'}  ${num(it.start + 1)}–${num(it.end)}${it.strand ? ` (${it.strand > 0 ? '+' : '−'})` : ''}${it.score !== null ? `  score ${it.score}` : ''}`);
+    }
+    if (d?.kind === 'signal') {
+      const [, a, b] = tracks.region[r.t.id].key.split(':').map(Number);
+      const i = Math.floor(((pos - a) / (b - a)) * d.bins.length);
+      const v = d.bins[i];
+      return v === null || v === undefined ? [] : [`${r.t.name}: ${fmtDepth(v)} at ${num(Math.floor(pos) + 1)}`];
+    }
+    return [];
+  }
+
+  $effect(() => {
+    void app.record;
+    void app.start;
+    void app.end;
+    void app.version;
+    void tracks.list.length;
+    void tracks.hidden.length;
+    if (tracks.list.length) loadTrackRegions(width);
+  });
+
   // ------- drawing -------
   let raf = 0;
   /** pixel ratio used while exporting an image (0 = screen) */
@@ -316,6 +440,8 @@
 
     // RNA-seq tracks: coverage per sample, reads for the expanded one
     const doneSamples = rna.samples.filter((s) => s.status === 'done');
+    const visTracks = tracks.list.filter((t) => !tracks.hidden.includes(t.id));
+    const userH = visTracks.reduce((h, t) => h + USER_H[t.kind], visTracks.length ? 6 : 0);
     // one track per sample, or one per condition (mean of its replicates)
     const shown = doneSamples.filter((s) => !rna.hiddenSamples.includes(s.id));
     const groups: { s: Sample; members: Sample[]; label: string }[] = [];
@@ -348,14 +474,14 @@
     const gcBlock = (showGc ? GC_H : 0) + (showSkew ? SKEW_H : 0) + (showGcFrame ? GCF_H : 0);
     {
       // fit the sample tracks in the panel when possible (26–60 px each)
-      const others = RULER_H + gcBlock + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH;
+      const others = RULER_H + gcBlock + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH + userH;
       COV_H = groups.length ? Math.max(26, Math.min(60, Math.floor((host.clientHeight - others) / groups.length))) : 60;
     }
     let rnaH = groups.length ? 12 + readsH : 0;
     for (const _ of groups) rnaH += COV_H;
 
     // vertical layout, fitted to the panel height when possible
-    const fixed = RULER_H + gcBlock + 6 + (app.primerMarks ? 22 : 0) + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 10 + rnaH;
+    const fixed = RULER_H + gcBlock + 6 + (app.primerMarks ? 22 : 0) + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 10 + rnaH + userH;
     const avail = host.clientHeight;
     const lanes = fwd.lanes + rev.lanes;
     laneH = Math.max(MIN_LANE_H, Math.min(LANE_H, Math.floor((avail - fixed) / lanes)));
@@ -374,6 +500,15 @@
     const seqY = y; y += SEQ_H;
     const framesRevY = y; if (showFrames) y += 3 * FRAME_H;
     const revY = y; y += rev.lanes * laneH;
+    // user tracks (BED, bedGraph, WIG, VCF), right under the genes
+    userRows = [];
+    if (visTracks.length) {
+      y += 6;
+      for (const t of visTracks) {
+        userRows.push({ t, y, h: USER_H[t.kind] });
+        y += USER_H[t.kind];
+      }
+    }
     covTracks = [];
     if (groups.length) {
       y += 12;
@@ -462,6 +597,7 @@
       drawPredictions(ctx, P, yPlus, yMinus, glyphH);
     }
     if (covTracks.length) drawCoverage(ctx, P, ppb);
+    if (userRows.length) drawUserTracks(ctx, P);
     if (marks) drawPrimers(ctx, P, primerY, marks.items);
 
     const sel = hits.find((h) => h.f.id === app.selected);
@@ -1374,7 +1510,11 @@
     cursor = f ? 'pointer' : y < RULER_H ? 'zoom-in' : e.shiftKey ? 'text' : 'grab';
     tooltip = f ? { x, y, f } : null;
     covTip = null;
-    if (!f && covTracks.length && y >= covTracks[0].y) {
+    const ur = userRows.find((r) => y >= r.y && y < r.y + r.h);
+    if (!f && ur) {
+      const lines = userTip(ur, x);
+      if (lines.length) covTip = { x, y, lines };
+    } else if (!f && covTracks.length && y >= covTracks[0].y) {
       const pos = posAt(x);
       const lines: string[] = [];
       for (const t of covTracks) {
@@ -1464,7 +1604,7 @@
     }
     data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc || s.showGcSkew);
     const ids = rna.samples.filter((x) => x.status === 'done').map((x) => x.id);
-    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void pred.data; void app.settings.showPredictions; void rna.groupTracks; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
+    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void pred.data; void tracks.version; void tracks.hidden.length; void app.settings.showPredictions; void rna.groupTracks; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
     cov.ensure(ids, rna.version, record, start, end, width, rna.expanded);
     schedule();
   });

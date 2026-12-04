@@ -30,6 +30,7 @@ export async function chooseFile(): Promise<string | null> {
     directory: false,
     filters: [
       { name: 'Genomes and projects (GenBank, EMBL, GFF3, FASTA, .gbx)', extensions: [...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS] },
+      { name: 'Tracks for the open genome (BED, bedGraph, WIG, VCF)', extensions: ['bed', 'bedgraph', 'bdg', 'wig', 'vcf', 'gz'] },
       { name: 'All files', extensions: ['*'] },
     ],
   });

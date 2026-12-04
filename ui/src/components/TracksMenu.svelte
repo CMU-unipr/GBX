@@ -4,6 +4,7 @@
   import { app, saveSettings } from '../lib/store.svelte';
   import { rna, conditionColor } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
+  import { tracks, chooseTracks, removeTrack } from '../lib/tracks.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
   let panel: HTMLDivElement;
@@ -16,6 +17,10 @@
   function onlyCondition(c: string | null) {
     rna.hiddenSamples = c === null ? [] : done.filter((s) => s.condition !== c).map((s) => s.id);
   }
+  function toggleTrack(id: number) {
+    tracks.hidden = tracks.hidden.includes(id) ? tracks.hidden.filter((x) => x !== id) : [...tracks.hidden, id];
+  }
+  const KIND = { intervals: 'regions', signal: 'signal', variants: 'variants' };
   const conds = $derived([...new Set(done.map((s) => s.condition))]);
 
   onMount(() => {
@@ -72,9 +77,31 @@
       <p class="dim">Add BAM files in the Samples tab to show coverage tracks.</p>
     {/if}
   </section>
+  <section>
+    <h4>Your tracks (BED, bedGraph, WIG, VCF) <HelpButton id="user-tracks" /></h4>
+    {#each tracks.list as t (t.id)}
+      <div class="trk">
+        <label title={t.path}><input type="checkbox" checked={!tracks.hidden.includes(t.id)} onchange={() => toggleTrack(t.id)} /> {t.name} <span class="dim">{t.count.toLocaleString('en-US')} {KIND[t.kind]}</span></label>
+        <button class="link" onclick={() => removeTrack(t.id)} aria-label={`Remove ${t.name}`}>remove</button>
+      </div>
+      {#if t.unmatched.length}<p class="dim warn">Sequence names not in this genome: {t.unmatched.slice(0, 4).join(', ')}{t.unmatched.length > 4 ? '…' : ''}</p>{/if}
+    {/each}
+    <button onclick={chooseTracks}>Load a track file…</button>
+    <p class="dim">Peaks, ChIP-seq or Term-seq signal, regions from other tools, mutations from Snippy or breseq. You can also drag the file onto the window.</p>
+  </section>
 </div>
 
 <style>
+  .trk {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: center;
+  }
+  .warn {
+    margin: 0 0 0 22px;
+    color: var(--danger, #b4232a);
+  }
   .menu {
     position: absolute;
     right: 0;

@@ -22,6 +22,7 @@ pub mod primer;
 pub mod rbridge;
 pub mod search;
 pub mod seq;
+pub mod tracks;
 pub mod transcripts;
 
 pub use api::State;

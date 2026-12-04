@@ -17,6 +17,8 @@
   import CodonPanel from './components/CodonPanel.svelte';
   import MapPanel from './components/MapPanel.svelte';
   import { resetPredictions } from './lib/predict.svelte';
+  import { addTrackFiles, addTrackPaths, isTrackFile, resetTracks } from './lib/tracks.svelte';
+  import VariantsPanel from './components/VariantsPanel.svelte';
   import TracksMenu from './components/TracksMenu.svelte';
   import SequencePane from './components/SequencePane.svelte';
   import HelpCenter from './components/HelpCenter.svelte';
@@ -63,6 +65,7 @@
     { id: 'map', label: 'Genome map', desc: 'Circular map with genes, GC content, GC skew, fold changes' },
     { id: 'codons', label: 'Codon usage & ORFs', desc: 'CAI, ENC, GC3, atypical genes; ORFs not in the annotation' },
     { id: 'regulation', label: 'Operons & regulation', desc: 'Operons (with RNA-seq), promoters, RBS, terminators, motif search' },
+    { id: 'variants', label: 'Variants (VCF)', desc: 'Mutations from a VCF file with their effect on genes (missense, nonsense, frameshift…)' },
     { id: 'qc', label: 'Sample QC', desc: 'Library quality, PCA, correlation between samples' },
     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
     { id: 'features', label: 'Feature table', desc: 'All annotated features: filter, sort, export' },
@@ -90,7 +93,7 @@
   let warningsOpen = $state(false);
   let tableH = $state(Math.round(Math.max(250, window.innerHeight * 0.33)));
   let railTab = $state<'contigs' | 'samples'>('contigs');
-  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'qc' | 'contigs';
+  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs';
   let bottomTab = $state<BottomTab>('features');
   let tableMax = $state(false);
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
@@ -101,6 +104,7 @@
     { id: 'map', label: 'Genome map', help: 'genome-map', tip: 'Circular map: genes, GC content and GC skew; genes coloured by fold change' },
     { id: 'codons', label: 'Codons & ORFs', help: 'codon-usage', tip: 'Codon usage (CAI, ENC, GC3), atypical genes, open reading frames missing from the annotation' },
     { id: 'regulation', label: 'Operons & regulation', help: 'operons', tip: 'Predicted operons, promoters, ribosome binding sites, terminators; motif search' },
+    { id: 'variants', label: 'Variants', help: 'variants', tip: 'Mutations from a VCF file and their effect on genes' },
     { id: 'qc', label: 'Sample QC', help: 'qc', tip: 'Are the libraries healthy? Do replicates agree?' },
     { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
   ];
@@ -124,6 +128,7 @@
     resetHistory();
     resetSamples();
     resetPredictions();
+    resetTracks();
     setGenome(g);
     refreshSamples().then(() => {
       if (rna.samples.length) {
@@ -204,6 +209,7 @@
       const text = await call<string>('read_text', { path });
       return openProjectText(text, path);
     }
+    if (isTrackFile(path) && app.genome) return addTrackPaths([path]);
     return run(() => openPath(path));
   }
 
@@ -219,6 +225,7 @@
     fileInput.value = '';
     if (!f) return;
     if (isProject(f.name)) openProjectText(await f.text(), f.name);
+    else if (isTrackFile(f.name) && app.genome) addTrackFiles([f]);
     else run(() => openFileObject(f));
   }
 
@@ -315,6 +322,7 @@
     const f = e.dataTransfer?.files?.[0];
     if (!f) return;
     if (isProject(f.name)) f.text().then((t) => openProjectText(t, f.name));
+    else if (isTrackFile(f.name) && app.genome) addTrackFiles([...(e.dataTransfer?.files ?? [])].filter((x) => isTrackFile(x.name)));
     else run(() => openFileObject(f));
   }
 
@@ -348,6 +356,7 @@
             if (p.paths[0]) {
               const path = p.paths[0];
               if (path.toLowerCase().endsWith('.bam') && app.genome) addBams(p.paths.filter((x) => x.toLowerCase().endsWith('.bam')));
+              else if (isTrackFile(path) && app.genome) addTrackPaths(p.paths.filter(isTrackFile));
               else openAnyPath(path);
             }
           }
@@ -382,7 +391,7 @@
     </div>
     <button class="primary" onclick={openFile} disabled={app.busy}>{app.busy ? 'Opening…' : 'Open file'}</button>
     <button onclick={saveProject} disabled={!app.genome} title="Save project: genome, BAM files, conditions and position (Ctrl+S)">Save project</button>
-    <input bind:this={fileInput} type="file" hidden accept={[...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS].map((e) => '.' + e).join(',')} onchange={onFilePicked} />
+    <input bind:this={fileInput} type="file" hidden accept={[...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS, 'bed', 'bedgraph', 'bdg', 'wig', 'vcf', 'gz'].map((e) => '.' + e).join(',')} onchange={onFilePicked} />
     <div class="nav" role="group" aria-label="History">
       <button class="icon" onclick={historyBack} disabled={!app.genome} title="Back (Alt+←)" aria-label="Back">‹</button>
       <button class="icon" onclick={historyForward} disabled={!app.genome} title="Forward (Alt+→)" aria-label="Forward">›</button>
@@ -492,6 +501,7 @@
             {:else if bottomTab === 'de'}<DEPanel />
             {:else if bottomTab === 'novel'}<NovelPanel />
             {:else if bottomTab === 'regulation'}<PredictPanel />
+            {:else if bottomTab === 'variants'}<VariantsPanel />
             {:else if bottomTab === 'codons'}<CodonPanel />
             {:else if bottomTab === 'map'}<MapPanel />
             {:else if bottomTab === 'qc'}<SampleQC />

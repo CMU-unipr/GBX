@@ -17,6 +17,15 @@ simulated_unannotated_transcripts.tsv
                        small intergenic RNAs, two antisense RNAs), to try
                        the "Unannotated transcripts" tab.
 
+example_variants.vcf   Nine mutations of a hypothetical mutant strain (missense,
+                       frameshift, in-frame deletion, start codon change,
+                       upstream...) to try the Variants tab.
+example_regions.bed    The six hidden transcripts as a BED file.
+example_signal.bedgraph
+                       A synthetic ChIP-seq-like signal with peaks upstream
+                       of some genes. Drag these three files onto GBX after
+                       opening example_genome.gbk (scripts/make_example_tracks.py).
+
 What to expect: 11 genes were simulated as changed (log2 fold change of
 ±1.5 to ±3). With three replicates GBX calls 9 of them at padj < 0.05 and
 no false positives; the two it misses are weakly expressed, so their few

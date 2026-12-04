@@ -101,3 +101,29 @@ fn example_finds_the_simulated_signals() {
     assert!(s == "TTGACA" || rc == "TTGACA", "{s}");
     assert!(regions.len() <= 10, "too many regions: {}", regions.len());
 }
+
+#[test]
+fn example_tracks_load_and_variants_are_annotated() {
+    let st = State::new();
+    let info = st.dispatch("open_path", json!({ "path": path("example_genome.gbk") })).unwrap();
+    let gid = info["id"].as_u64().unwrap();
+    // VCF names the contig with its version (.1), the BED file without: both must match
+    let vcf = st.dispatch("add_track", json!({ "genomeId": gid, "path": path("example_variants.vcf") })).unwrap();
+    assert_eq!(vcf["count"], 9);
+    assert!(vcf["unmatched"].as_array().unwrap().is_empty());
+    let bed = st.dispatch("add_track", json!({ "genomeId": gid, "path": path("example_regions.bed") })).unwrap();
+    assert_eq!(bed["count"], 6);
+    assert!(bed["unmatched"].as_array().unwrap().is_empty());
+    let sig = st.dispatch("add_track", json!({ "genomeId": gid, "path": path("example_signal.bedgraph") })).unwrap();
+    assert_eq!(sig["kind"], "signal");
+    assert!(sig["max"].as_f64().unwrap() > 20.0);
+    let v: Value = st.dispatch("list_variants", json!({ "trackId": vcf["id"] })).unwrap();
+    let effects: Vec<&str> = v["items"].as_array().unwrap().iter().map(|x| x["effect"].as_str().unwrap()).collect();
+    for e in ["missense", "frameshift", "in-frame deletion", "upstream", "synonymous", "start changed"] {
+        assert!(effects.contains(&e), "missing {e}: {effects:?}");
+    }
+    // the signal has a peak somewhere: max per bin over the first contig
+    let r: Value = st.dispatch("track_region", json!({ "trackId": sig["id"], "record": 0, "start": 0, "end": 60709, "bins": 100 })).unwrap();
+    let mx = r["bins"].as_array().unwrap().iter().filter_map(|b| b.as_f64()).fold(0.0, f64::max);
+    assert!(mx > 10.0);
+}

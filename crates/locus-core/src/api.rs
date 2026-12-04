@@ -79,6 +79,8 @@ impl LoadedGenome {
 pub struct State {
     genomes: Mutex<HashMap<u32, Arc<LoadedGenome>>>,
     samples: Mutex<HashMap<u32, Arc<Sample>>>,
+    /// user tracks (BED, bedGraph, WIG, VCF): id -> (genome id, track)
+    tracks: Mutex<HashMap<u32, (u32, Arc<crate::tracks::UserTrack>)>>,
     next_id: AtomicU32,
 }
 
@@ -339,6 +341,39 @@ struct PrimerArg {
     end: Option<u64>,
     #[serde(default)]
     settings: Option<crate::primer::PrimerSettings>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrackArg {
+    #[serde(default)]
+    genome_id: u32,
+    #[serde(default)]
+    track_id: u32,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    record: usize,
+    #[serde(default)]
+    start: u64,
+    #[serde(default)]
+    end: u64,
+    #[serde(default)]
+    bins: Option<usize>,
+}
+
+fn track_summary(t: &crate::tracks::UserTrack) -> Value {
+    use crate::tracks::TrackData;
+    let (kind, count, min, max) = match &t.data {
+        TrackData::Intervals { items } => ("intervals", items.iter().map(|r| r.len()).sum::<usize>(), 0.0, 0.0),
+        TrackData::Signal { items, min, max } => ("signal", items.iter().map(|r| r.len()).sum::<usize>(), *min, *max),
+        TrackData::Variants { items } => ("variants", items.len(), 0.0, 0.0),
+    };
+    json!({"id": t.id, "name": t.name, "path": t.path, "format": t.format, "kind": kind, "count": count, "min": min, "max": max, "unmatched": t.unmatched, "warnings": t.warnings})
 }
 
 #[derive(Deserialize)]
@@ -798,6 +833,89 @@ impl State {
                 let res = crate::de::run(&cols, &groups, a.fdr.unwrap_or(0.05))?;
                 Ok(json!({"featureIds": features, "result": res}))
             }
+            "add_track" | "add_track_text" => {
+                let a: TrackArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let (path, bytes) = if cmd == "add_track" {
+                    let p = a.path.ok_or("path missing")?;
+                    let b = std::fs::read(&p).map_err(|e| format!("cannot read '{}': {}", p, e))?;
+                    (p, b)
+                } else {
+                    (a.name.unwrap_or_else(|| "track.bed".into()), a.text.unwrap_or_default().into_bytes())
+                };
+                let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+                let t = crate::tracks::load(id, &path, bytes, &g.genome, &g.count_model)?;
+                let empty = match &t.data {
+                    crate::tracks::TrackData::Intervals { items } => items.iter().all(|r| r.is_empty()),
+                    crate::tracks::TrackData::Signal { items, .. } => items.iter().all(|r| r.is_empty()),
+                    crate::tracks::TrackData::Variants { items } => items.is_empty(),
+                };
+                if empty {
+                    return Err(if t.unmatched.is_empty() {
+                        format!("no usable lines found in '{}'", t.name)
+                    } else {
+                        format!("the sequence names in '{}' ({}) do not match this genome", t.name, t.unmatched.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
+                    });
+                }
+                let sum = track_summary(&t);
+                self.tracks.lock().unwrap().insert(id, (a.genome_id, Arc::new(t)));
+                Ok(sum)
+            }
+            "list_tracks" => {
+                let a: TrackArg = parse(args)?;
+                let mut v: Vec<Value> = self.tracks.lock().unwrap().values().filter(|(gid, _)| *gid == a.genome_id).map(|(_, t)| track_summary(t)).collect();
+                v.sort_by_key(|x| x["id"].as_u64());
+                Ok(Value::Array(v))
+            }
+            "remove_track" => {
+                let a: TrackArg = parse(args)?;
+                self.tracks.lock().unwrap().remove(&a.track_id);
+                Ok(Value::Null)
+            }
+            "track_region" => {
+                use crate::tracks::TrackData;
+                let a: TrackArg = parse(args)?;
+                let t = self.tracks.lock().unwrap().get(&a.track_id).map(|x| x.1.clone()).ok_or("track not loaded")?;
+                let (s0, e0) = (a.start, a.end.max(a.start + 1));
+                Ok(match &t.data {
+                    TrackData::Intervals { items } => {
+                        let list: Vec<&crate::tracks::Interval> = items.get(a.record).map(|r| r.iter().filter(|x| x.end > s0 && x.start < e0).take(5000).collect()).unwrap_or_default();
+                        json!({"kind": "intervals", "items": list})
+                    }
+                    TrackData::Signal { items, .. } => {
+                        // maximum per bin, so peaks stay visible when zoomed out
+                        let bins = a.bins.unwrap_or(1000).clamp(10, 4000);
+                        let mut out: Vec<Option<f64>> = vec![None; bins];
+                        let w = (e0 - s0) as f64 / bins as f64;
+                        if let Some(r) = items.get(a.record) {
+                            let first = r.partition_point(|x| x.1 <= s0);
+                            for x in &r[first..] {
+                                if x.0 >= e0 {
+                                    break;
+                                }
+                                let b0 = ((x.0.max(s0) - s0) as f64 / w) as usize;
+                                let b1 = (((x.1.min(e0) - s0) as f64 / w).ceil() as usize).min(bins);
+                                for o in out.iter_mut().take(b1.max(b0 + 1)).skip(b0) {
+                                    *o = Some(o.map_or(x.2, |p| p.max(x.2)));
+                                }
+                            }
+                        }
+                        json!({"kind": "signal", "bins": out})
+                    }
+                    TrackData::Variants { items } => {
+                        let list: Vec<&crate::tracks::Variant> = items.iter().filter(|v| v.record == a.record && v.pos + v.reference.len() as u64 > s0 && v.pos < e0).take(5000).collect();
+                        json!({"kind": "variants", "items": list})
+                    }
+                })
+            }
+            "list_variants" => {
+                let a: TrackArg = parse(args)?;
+                let t = self.tracks.lock().unwrap().get(&a.track_id).map(|x| x.1.clone()).ok_or("track not loaded")?;
+                match &t.data {
+                    crate::tracks::TrackData::Variants { items } => Ok(json!({"items": items.iter().take(50_000).collect::<Vec<_>>(), "total": items.len()})),
+                    _ => Err("not a variant track".into()),
+                }
+            }
             "predict_elements" => {
                 let a: PredictArg = parse(args)?;
                 let g = self.get(a.genome_id)?;
@@ -843,6 +961,18 @@ impl State {
                 };
                 let lg = Arc::new(LoadedGenome::new(a.genome_id, ng));
                 self.genomes.lock().unwrap().insert(a.genome_id, lg.clone());
+                // variant effects depend on the genes: recompute them
+                for (gid, t) in self.tracks.lock().unwrap().values_mut() {
+                    if *gid == a.genome_id {
+                        if let crate::tracks::TrackData::Variants { items } = &t.data {
+                            let mut items = items.clone();
+                            crate::tracks::annotate(&mut items, &lg.genome, &lg.count_model);
+                            let mut nt = (**t).clone();
+                            nt.data = crate::tracks::TrackData::Variants { items };
+                            *t = Arc::new(nt);
+                        }
+                    }
+                }
                 // counts follow the features: read the BAM files again with their settings
                 let list: Vec<Arc<Sample>> = self.samples.lock().unwrap().values().filter(|s| s.genome_id == a.genome_id).cloned().collect();
                 for smp in list {

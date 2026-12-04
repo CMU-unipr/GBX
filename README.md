@@ -38,6 +38,11 @@ GBX is also meant to teach: every panel has a **?** button that explains what it
 - **ORFs missing from the annotation**, ranked by a coding score (codon usage of the annotated genes vs base composition) shown as a percentile of the annotated genes, with the score's accuracy (AUC) on the open genome, RBS, GC3 and RNA-seq depth.
 - **Circular genome map** with genes by strand, GC content and GC skew, exportable as SVG/PNG.
 
+### Your own data
+
+- **Tracks from other tools**: BED regions (peaks, TSS, predictions), bedGraph/WIG signals (ChIP-seq, Term-seq, Ribo-seq) and VCF variants, plain or gzipped, drawn under the genes; sequence names matched by record name or accession with or without version.
+- **Variant effects** from a VCF (Snippy, breseq, bcftools…): synonymous, missense, nonsense, frameshift, in-frame indel, start lost/changed, stop lost, upstream (≤300 bp before a gene), with protein changes such as p.Glu70Lys; checked against Biopython on a real genome. Filterable table with CSV export.
+
 ### Annotation
 
 - **Add, edit and delete features** (from any selected region, prefilled from ORF, transcript and regulation tables) and **save the annotation as GenBank**; the writer is checked by round trips of real GenBank files.

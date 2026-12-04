@@ -205,3 +205,36 @@ fn edit_and_genbank_round_trip() {
     assert_eq!(d["genome"]["featureCount"].as_u64().unwrap(), n0);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn variant_effects_match_biopython() {
+    use locus_core::State;
+    use serde_json::json;
+    let st = State::new();
+    let dir = format!("{}/../../testdata", env!("CARGO_MANIFEST_DIR"));
+    let info = st.dispatch("open_path", json!({ "path": format!("{dir}/small_multi.gbk") })).unwrap();
+    let gid = info["id"].as_u64().unwrap();
+    let t = st.dispatch("add_track", json!({ "genomeId": gid, "path": format!("{dir}/variants_test.vcf") })).unwrap();
+    let v = st.dispatch("list_variants", json!({ "trackId": t["id"] })).unwrap();
+    let items = v["items"].as_array().unwrap();
+    let exp = std::fs::read_to_string(format!("{dir}/variants_expected.tsv")).unwrap();
+    let aa3 = |c: char| match c {
+        'A' => "Ala", 'R' => "Arg", 'N' => "Asn", 'D' => "Asp", 'C' => "Cys", 'Q' => "Gln", 'E' => "Glu", 'G' => "Gly", 'H' => "His", 'I' => "Ile",
+        'L' => "Leu", 'K' => "Lys", 'M' => "Met", 'F' => "Phe", 'P' => "Pro", 'S' => "Ser", 'T' => "Thr", 'W' => "Trp", 'Y' => "Tyr", 'V' => "Val", _ => "Ter",
+    };
+    let mut n = 0;
+    for (line, x) in exp.lines().skip(1).zip(items) {
+        let c: Vec<&str> = line.split('\t').collect();
+        assert_eq!(x["pos"].as_u64().unwrap(), c[0].parse::<u64>().unwrap());
+        assert_eq!(x["effect"], c[1], "{line}");
+        assert_eq!(x["gene"], c[2], "{line}");
+        let ch: Vec<char> = c[3].chars().collect();
+        let (a, b) = (ch[0], ch[ch.len() - 1]);
+        let num: String = ch[1..ch.len() - 1].iter().collect();
+        let want = if a == b { format!("p.{}{}=", aa3(a), num) } else { format!("p.{}{}{}", aa3(a), num, aa3(b)) };
+        assert_eq!(x["change"], want.as_str(), "{line}");
+        n += 1;
+    }
+    assert_eq!(n, items.len());
+    assert!(n >= 20);
+}

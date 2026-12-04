@@ -756,6 +756,64 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
     ],
   },
   {
+    id: 'user-tracks',
+    group: 'Genome',
+    title: 'Your own tracks: BED, bedGraph, WIG and VCF files',
+    summary: 'Show results from other tools (peaks, signals, regions, mutations) under the genome, aligned with the genes and the RNA-seq coverage.',
+    sections: [
+      {
+        heading: 'What you can load',
+        body: `- **BED** (.bed): regions, for example ChIP-seq or Term-seq peaks, transcription start sites, regions predicted by another program. Drawn as boxes, blue on the + strand, pink on the − strand, grey without strand. The name is written inside the box when it fits.
+- **bedGraph** (.bedgraph, .bdg) and **WIG** (.wig): a number along the genome, for example ChIP-seq enrichment, Ribo-seq or Term-seq coverage, conservation scores. Drawn as a bar plot; when zoomed out each bar shows the highest value in that stretch, so short peaks stay visible.
+- **VCF** (.vcf): mutations from a variant caller (Snippy, breseq, bcftools, GATK). Each variant is a lollipop coloured by its effect; the height shows the share of reads carrying it. See [[variants]].
+- Compressed files (.gz) are read too.`,
+      },
+      {
+        heading: 'How to load them',
+        body: `Open a genome first, then drag the files onto the window, or use **Tracks ▾ → Load a track file**. In the same menu you can hide or remove each track. Point at a track to read its values.`,
+      },
+      {
+        heading: 'Pitfalls',
+        body: `- The first column (sequence name) must match the genome's records: GBX accepts the record name, the accession with or without version (NZ_ABC01000001 or NZ_ABC01000001.1) and, for single-record genomes, names like "chr" or "1". Names that match nothing are listed in the Tracks menu: their lines are not shown.
+- BED and bedGraph count positions from 0 (the first base is 0), VCF and WIG from 1. GBX converts them, so a BED region 0–100 is shown as bases 1–100.
+- The track must be made on the same genome version you opened: coordinates from another assembly fall in the wrong place without any warning.`,
+      },
+    ],
+  },
+  {
+    id: 'variants',
+    group: 'Genome',
+    title: 'Variants (VCF): mutations and their effect on genes',
+    summary: 'GBX reads the mutations in a VCF file and tells, for each one, what it does to the gene it falls in.',
+    sections: [
+      {
+        heading: 'What a VCF file is',
+        body: `A VCF is the standard output of variant callers: one line per difference between your reads (for example a mutant or an evolved strain) and the reference genome, with position, reference base(s) (REF), new base(s) (ALT), quality and often the read depth (DP) and the share of reads with the variant (AF). Make it with the same genome file you open in GBX, for example with Snippy or breseq.`,
+      },
+      {
+        heading: 'How the effect is computed',
+        body: `GBX applies the change to the gene sequence and translates it with the genome's genetic code (table 11 for bacteria, or the one written in the CDS):
+- **synonymous** (green): the codon changes but the amino acid does not (silent).
+- **missense** (orange): one amino acid is replaced, for example p.Glu70Lys = glutamate 70 becomes lysine.
+- **nonsense** (red): a stop codon appears, the protein is truncated.
+- **frameshift** (red): an insertion or deletion not multiple of 3 shifts the reading frame; everything after it is wrong and a premature stop usually follows.
+- **start lost** / **stop lost** (red): the start codon is destroyed, or the stop codon disappears and the protein is extended.
+- **start changed** (orange): the start codon becomes another codon that can still start translation (for example ATG to GTG or CTG); the protein is the same but usually less is made.
+- **in-frame insertion / deletion** (orange): amino acids are added or removed without shifting the frame.
+- **upstream** (purple): up to 300 bases before the start of a gene, where the promoter and the ribosome binding site are; such changes can alter how much the gene is expressed.
+- **non-coding gene**: inside a tRNA, rRNA or ncRNA. **intergenic** (grey): far from any gene.`,
+      },
+      {
+        heading: 'How reliable it is',
+        body: `On a real bacterial genome the effects matched an independent calculation with Biopython for every variant tested. The effect describes the DNA change, not its biological importance: a missense change can be harmless, an upstream change can be decisive. Check quality: low depth (under ~10 reads), low frequency or a FILTER other than PASS suggest sequencing errors; frequencies around 50% in a haploid bacterium suggest a mixed population or a repeated region (reads from two copies mapped to one place). Variants in repeated regions (IS elements, rRNA operons) are often false.`,
+      },
+      {
+        heading: 'Using the table',
+        body: `The **Variants** tab lists every variant: filter by effect ("Changes the protein" keeps only those that alter the amino acid sequence), gene, minimum frequency, PASS; click a row to see it in the view with the gene selected. **Export CSV** saves the filtered table with the effects for Excel or R.`,
+      },
+    ],
+  },
+  {
     id: 'primers',
     group: 'Tools',
     title: 'Designing qPCR primers',
@@ -849,6 +907,10 @@ export const GLOSSARY: [string, string][] = [
   ['FDR', 'False discovery rate: expected share of false positives among called genes.'],
   ['Fragment', 'The piece of RNA/DNA sequenced; in paired-end data both reads come from one fragment.'],
   ['Frameshift', 'A shift of the reading frame inside a gene.'],
+  ['BED / bedGraph / WIG', 'Text files of regions (BED) or values along the genome (bedGraph, WIG) made by other tools.'],
+  ['Missense', 'A mutation that replaces one amino acid with another.'],
+  ['Nonsense', 'A mutation that creates a stop codon and truncates the protein.'],
+  ['VCF', 'Variant Call Format: the standard file of mutations found by variant callers.'],
   ['GC content', 'Share of G and C bases.'],
   ['Locus tag', 'Unique identifier of a gene in a genome annotation.'],
   ['log2FC', 'Base-2 logarithm of the fold change: 1 = 2×, −1 = half.'],
