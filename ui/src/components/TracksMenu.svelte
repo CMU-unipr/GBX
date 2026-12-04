@@ -20,7 +20,7 @@
   function toggleTrack(id: number) {
     tracks.hidden = tracks.hidden.includes(id) ? tracks.hidden.filter((x) => x !== id) : [...tracks.hidden, id];
   }
-  const KIND = { intervals: 'regions', signal: 'signal', variants: 'variants' };
+  const KIND = { intervals: 'regions', signal: 'values', variants: 'variants' };
   const conds = $derived([...new Set(done.map((s) => s.condition))]);
 
   onMount(() => {
@@ -81,8 +81,9 @@
     <h4>Your tracks (BED, bedGraph, WIG, VCF) <HelpButton id="user-tracks" /></h4>
     {#each tracks.list as t (t.id)}
       <div class="trk">
-        <label title={t.path}><input type="checkbox" checked={!tracks.hidden.includes(t.id)} onchange={() => toggleTrack(t.id)} /> {t.name} <span class="dim">{t.count.toLocaleString('en-US')} {KIND[t.kind]}</span></label>
-        <button class="link" onclick={() => removeTrack(t.id)} aria-label={`Remove ${t.name}`}>remove</button>
+        <label title={t.path}><input type="checkbox" checked={!tracks.hidden.includes(t.id)} onchange={() => toggleTrack(t.id)} /> <span class="tn">{t.name}</span></label>
+        <span class="dim nw">{t.count.toLocaleString('en-US')} {KIND[t.kind]}</span>
+        <button class="link" onclick={() => removeTrack(t.id)} aria-label={`Remove ${t.name}`} title="Remove this track">remove</button>
       </div>
       {#if t.unmatched.length}<p class="dim warn">Sequence names not in this genome: {t.unmatched.slice(0, 4).join(', ')}{t.unmatched.length > 4 ? '…' : ''}</p>{/if}
     {/each}
@@ -94,9 +95,25 @@
 <style>
   .trk {
     display: flex;
-    justify-content: space-between;
     gap: 8px;
     align-items: center;
+    min-width: 0;
+  }
+  .trk label {
+    flex: 1;
+    min-width: 0;
+  }
+  .tn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .nw {
+    white-space: nowrap;
+  }
+  section {
+    min-width: 0;
   }
   .warn {
     margin: 0 0 0 22px;
@@ -116,6 +133,7 @@
     box-shadow: 0 14px 40px rgb(10 20 30 / 0.2);
     z-index: 45;
     font-size: 13px;
+    white-space: normal;
   }
   section {
     display: grid;
