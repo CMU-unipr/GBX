@@ -51,6 +51,8 @@ export const app = $state({
   start: 0,
   end: 1,
   selected: null as number | null,
+  /** region selected with Shift+drag, 0-based half-open */
+  region: null as { record: number; start: number; end: number } | null,
   detail: null as FeatureDetail | null,
   hoverPos: null as number | null,
   busy: false,
@@ -83,7 +85,9 @@ export function setGenome(g: GenomeInfo) {
   app.genome = g;
   app.selected = null;
   app.detail = null;
+  app.region = null;
   app.version++;
+  app.railOpen = g.records.length > 1;
   // start on the largest record (usually the chromosome)
   let best = 0;
   g.records.forEach((r, i) => {
@@ -126,6 +130,7 @@ export function pan(deltaBp: number) {
 
 export async function selectFeature(id: number | null) {
   app.selected = id;
+  if (id !== null) app.region = null;
   if (id === null || !app.genome) {
     app.detail = null;
     return;
@@ -223,4 +228,41 @@ export function resetHistory() {
   back.length = 0;
   fwd.length = 0;
   last = null;
+}
+
+export function selectRegion(start: number, end: number) {
+  app.selected = null;
+  app.detail = null;
+  app.region = { record: app.record, start: Math.max(0, Math.floor(start)), end: Math.ceil(end) };
+  app.detailOpen = true;
+}
+
+/** Select the next (+1) or previous (-1) feature on the current sequence. */
+export async function stepFeature(direction: 1 | -1) {
+  const g = app.genome;
+  if (!g) return;
+  const current = app.detail && app.detail.feature.record === app.record ? app.selected : null;
+  const f = await call<FeatureLite | null>('neighbor_feature', {
+    genomeId: g.id,
+    record: app.record,
+    featureId: current,
+    position: Math.floor(direction > 0 ? app.start : app.end),
+    direction,
+    hiddenKinds: app.settings.hiddenKinds,
+    mergeGenes: app.settings.mergeGenes,
+  });
+  if (!f) {
+    notify(direction > 0 ? 'Nessuna feature successiva su questa sequenza' : 'Nessuna feature precedente su questa sequenza');
+    return;
+  }
+  // keep the current zoom if the feature fits, otherwise frame it
+  const span = app.end - app.start;
+  if (f.end - f.start < span * 0.9 && !f.wraps) {
+    const c = (f.start + f.end) / 2;
+    setView(c - span / 2, c + span / 2);
+    selectFeature(f.id);
+  } else {
+    focusFeature(f);
+  }
+  recordPlace();
 }

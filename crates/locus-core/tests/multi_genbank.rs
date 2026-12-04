@@ -116,3 +116,24 @@ fn csv_export() {
     assert!(csv.starts_with("record,type,locus_tag"));
     assert!(csv.lines().count() > 50);
 }
+
+#[test]
+fn next_and_previous_feature() {
+    let (st, id, _) = open();
+    let first = st
+        .dispatch("neighbor_feature", json!({ "genomeId": id, "record": 0, "position": 0, "direction": 1,
+                                               "hiddenKinds": ["source"], "mergeGenes": true }))
+        .unwrap();
+    assert_ne!(first["kind"], "source");
+    assert_ne!(first["kind"], "gene");
+    let second = st
+        .dispatch("neighbor_feature", json!({ "genomeId": id, "record": 0, "featureId": first["id"], "direction": 1,
+                                               "hiddenKinds": ["source"], "mergeGenes": true }))
+        .unwrap();
+    assert!(second["start"].as_u64() >= first["start"].as_u64());
+    let back = st
+        .dispatch("neighbor_feature", json!({ "genomeId": id, "record": 0, "featureId": second["id"], "direction": -1,
+                                               "hiddenKinds": ["source"], "mergeGenes": true }))
+        .unwrap();
+    assert_eq!(back["id"], first["id"]);
+}

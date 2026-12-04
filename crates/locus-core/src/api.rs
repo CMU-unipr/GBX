@@ -20,6 +20,8 @@ pub struct LoadedGenome {
     pub genome: Genome,
     pub indexes: Vec<IntervalIndex>,
     pub search: SearchIndex,
+    /// Feature ids of each record sorted by start, for next/previous.
+    pub by_start: Vec<Vec<u32>>,
 }
 
 impl LoadedGenome {
@@ -43,11 +45,24 @@ impl LoadedGenome {
             })
             .collect();
         let search = SearchIndex::build(&genome);
+        let by_start = genome
+            .records
+            .iter()
+            .map(|r| {
+                let mut ids = r.features.clone();
+                ids.sort_by_key(|&i| {
+                    let l = &genome.features[i as usize].location;
+                    (l.min_start(), l.max_end())
+                });
+                ids
+            })
+            .collect();
         LoadedGenome {
             id,
             genome,
             indexes,
             search,
+            by_start,
         }
     }
 }
@@ -110,6 +125,9 @@ pub struct FeatureLite {
     pub partial3: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub wraps: bool,
+    /// 1-based codon start of a CDS, only when it is not 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codon_start: Option<u8>,
 }
 
 impl FeatureLite {
@@ -138,6 +156,10 @@ impl FeatureLite {
             partial5: l.partial5,
             partial3: l.partial3,
             wraps: l.wraps_origin(),
+            codon_start: f
+                .qualifier("codon_start")
+                .and_then(|v| v.trim().parse::<u8>().ok())
+                .filter(|&c| c == 2 || c == 3),
         }
     }
 }
@@ -213,6 +235,25 @@ struct ExportArg {
     path: String,
     #[serde(default)]
     ids: Option<Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NeighborArg {
+    genome_id: u32,
+    record: u32,
+    /// current feature, if any
+    #[serde(default)]
+    feature_id: Option<u32>,
+    /// position used when no feature is given
+    #[serde(default)]
+    position: u64,
+    /// +1 next, -1 previous
+    direction: i8,
+    #[serde(default)]
+    hidden_kinds: Vec<String>,
+    #[serde(default)]
+    merge_genes: bool,
 }
 
 #[derive(Deserialize)]
@@ -389,6 +430,40 @@ impl State {
                 let a: ExportArg = parse(args)?;
                 let g = self.get(a.genome_id)?;
                 Ok(Value::String(features_csv(&g, a.ids.as_deref())))
+            }
+            "neighbor_feature" => {
+                let a: NeighborArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let ids = g.by_start.get(a.record as usize).ok_or("no such record")?;
+                let ok_kind = |f: &Feature| {
+                    !a.hidden_kinds.iter().any(|k| k == &f.kind)
+                        && !(a.merge_genes && f.kind == "gene" && f.has_child)
+                };
+                let pos_of = |i: u32| g.genome.features[i as usize].location.min_start();
+                let cur = a.feature_id.and_then(|fid| ids.iter().position(|&i| i == fid));
+                let found = if a.direction >= 0 {
+                    let from = match cur {
+                        Some(c) => c + 1,
+                        None => ids.partition_point(|&i| pos_of(i) <= a.position),
+                    };
+                    ids[from.min(ids.len())..]
+                        .iter()
+                        .find(|&&i| ok_kind(&g.genome.features[i as usize]))
+                } else {
+                    let to = match cur {
+                        Some(c) => c,
+                        None => ids.partition_point(|&i| pos_of(i) < a.position),
+                    };
+                    ids[..to]
+                        .iter()
+                        .rev()
+                        .find(|&&i| ok_kind(&g.genome.features[i as usize]))
+                };
+                Ok(match found {
+                    Some(&i) => serde_json::to_value(FeatureLite::from(&g.genome.features[i as usize]))
+                        .map_err(|e| e.to_string())?,
+                    None => Value::Null,
+                })
             }
             "genetic_codes" => Ok(json!(seq::GENETIC_CODES
                 .iter()

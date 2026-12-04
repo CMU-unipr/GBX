@@ -9,13 +9,16 @@ Un genome browser desktop moderno per Windows, macOS e Linux, pensato come alter
 - Apre **GenBank multi-record** per intero (tutti i contig, non solo il primo), EMBL, GFF3 (anche con `##FASTA`) e FASTA, anche compressi `.gz`.
 - Elenco dei contig con lunghezza e numero di feature, filtro e ordinamento.
 - Vista del locus con zoom fluido dal contig intero alla singola base: righello, contenuto GC, feature per filamento con frecce, introni/join, pseudogeni tratteggiati, feature che attraversano l'origine dei plasmidi circolari.
-- Codoni di stop e ATG nei **6 frame** (fino a 250 kb), traduzione per codone e sequenza dei due filamenti a zoom alto. Codice genetico selezionabile (11 di default).
+- **Vista a frame come in Artemis**: ogni CDS è disegnata anche sulla riga del suo frame di lettura (+1…−3), sopra la "barcode" dei codoni di stop e ATG, quindi gli ORF si leggono a colpo d'occhio e un frameshift (es. prfB) si vede come un salto di riga. Da vicino i frame mostrano gli amminoacidi, in grassetto quelli dentro una CDS; sotto i ~200 bp compaiono le basi dei due filamenti. Codice genetico selezionabile (11 di default).
+- Etichette dei geni accanto alle frecce quando non ci stanno dentro; legenda dei colori; il pannello laterale si apre solo quando c'è qualcosa da mostrare, così la vista ha più spazio orizzontale.
+- **Selezione di una regione** con Maiusc+trascina: lunghezza, GC, copia della sequenza o della complementare inversa, traduzione in uno dei 6 frame.
+- Feature precedente e successiva con `[` e `]` o dai pulsanti nel pannello dettagli.
 - **Ricerca istantanea** su gene, locus_tag, old_locus_tag, prodotto, protein_id, note, in tutti i contig; vai a posizione con `contig:1.000-2.000` o `1000..2000`.
 - Pannello dettagli: tutti i qualifier, location, proteina (annotata o calcolata, con avviso se non coincidono), copia DNA o proteina in FASTA.
 - Tabella delle feature filtrabile e ordinabile, esportazione CSV.
 - Cronologia avanti/indietro, tema chiaro/scuro, trascina e rilascia dei file, apertura da riga di comando o con doppio clic (associazione file).
 
-Scorciatoie: `Ctrl/Cmd+O` apri · `/` o `Ctrl+F` cerca · `←` `→` sposta (`Shift` per passi lunghi) · `+` `−` zoom · `0` contig intero · `Alt+←/→` cronologia · `Esc` deseleziona. Nella vista: trascina per spostarti, rotella per lo zoom, trascina sul righello per ingrandire una regione, doppio clic su una feature per centrarla.
+Scorciatoie: `Ctrl/Cmd+O` apri · `/` o `Ctrl+F` cerca · `←` `→` sposta (`Shift` per passi lunghi) · `+` `−` zoom · `0` contig intero · `[` `]` feature precedente/successiva · `Alt+←/→` cronologia · `Esc` deseleziona. Nella vista: trascina per spostarti, rotella per lo zoom, trascina sul righello per ingrandire una regione, Maiusc+trascina per selezionarla, doppio clic su una feature per centrarla.
 
 ## Struttura
 

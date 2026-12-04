@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, currentRecord, focusFeature, isDark, pan, recordPlace, selectFeature, setView, zoom } from '../lib/store.svelte';
+  import { app, currentRecord, focusFeature, isDark, pan, recordPlace, selectFeature, selectRegion, setView, zoom } from '../lib/store.svelte';
   import { ViewData, SEQ_MAX_SPAN } from '../lib/viewdata';
   import { kindStyle, BASE_COLORS } from '../lib/colors';
   import { aaAt, codeById, complement, forwardFrame, reverseFrame } from '../lib/seq';
@@ -9,13 +9,16 @@
 
   // ---- layout (CSS pixels) ----
   const RULER_H = 30;
-  const GC_H = 46;
-  const LANE_H = 21;
-  const GLYPH_H = 13;
-  const FRAME_H = 15;
-  const SEQ_H = 34;
+  const GC_H = 44;
+  const LANE_H = 26; // preferred lane height; shrinks to fit the panel
+  const MIN_LANE_H = 17;
+  const FRAME_H = 19;
+  const SEQ_H = 42;
   const MAX_LANES = 14;
-  const PAD_X = 0;
+  /** px per base from which bases are written as letters */
+  const LETTERS_PPB = 5.5;
+  /** px per codon from which amino acids are written as letters */
+  const AA_CODON_PX = 9.5;
 
   let host: HTMLDivElement;
   let canvas: HTMLCanvasElement;
@@ -36,18 +39,19 @@
   }
   let hits: Hit[] = [];
   let lastGenome = -1;
+  let laneH = LANE_H;
 
-  // geometry of the last drawn frame, used by mouse handlers
-  let geo = { rulerY: 0, gcY: 0, fwdY: 0, fwdLanes: 0, framesFwdY: 0, seqY: 0, framesRevY: 0, revY: 0, revLanes: 0 };
+  const sans = '"Atkinson Hyperlegible Next", system-ui, sans-serif';
+  const mono = '"Atkinson Hyperlegible Mono", ui-monospace, monospace';
 
   function bpPerPx() {
     return (app.end - app.start) / Math.max(1, width);
   }
   function X(pos: number) {
-    return PAD_X + ((pos - app.start) / (app.end - app.start)) * (width - 2 * PAD_X);
+    return ((pos - app.start) / (app.end - app.start)) * width;
   }
   function posAt(x: number) {
-    return app.start + ((x - PAD_X) / (width - 2 * PAD_X)) * (app.end - app.start);
+    return app.start + (x / width) * (app.end - app.start);
   }
 
   function palette() {
@@ -67,6 +71,7 @@
       dark: isDark(),
     };
   }
+  type Pal = ReturnType<typeof palette>;
 
   // ------- feature filtering & lane packing -------
   function visibleFeatures(): FeatureLite[] {
@@ -84,39 +89,74 @@
   interface Placed {
     f: FeatureLite;
     lane: number;
+    /** label drawn after the glyph (outside) */
+    outside: boolean;
   }
 
   const CODING = new Set(['CDS', 'gene', 'mRNA', 'exon']);
+  const LABEL_FONT = `600 11.5px ${sans}`;
 
-  function pack(list: FeatureLite[]): { placed: Placed[]; lanes: number } {
-    // Far out, packing thousands of 1-px features is noise: use one lane for
+  function pack(ctx: CanvasRenderingContext2D, list: FeatureLite[]): { placed: Placed[]; lanes: number } {
+    // Far out, packing thousands of 1-px features is noise: one lane for
     // coding features and one for everything else.
     if (bpPerPx() > 250) {
-      const placed = list.map((f) => ({ f, lane: CODING.has(f.kind) ? 0 : 1 }));
+      const placed = list.map((f) => ({ f, lane: CODING.has(f.kind) ? 0 : 1, outside: false }));
       placed.sort((p, q) => p.lane - q.lane);
       return { placed, lanes: placed.some((p) => p.lane === 1) ? 2 : 1 };
     }
+    ctx.font = LABEL_FONT;
+    const withLabels = bpPerPx() <= 60;
     const sorted = [...list].sort((p, q) => p.start - q.start || q.end - p.end);
     const ends: number[] = [];
     const placed: Placed[] = [];
     for (const f of sorted) {
       const x0 = f.wraps ? -1e9 : X(f.start);
       const x1 = f.wraps ? 1e9 : X(f.end);
-      let lane = ends.findIndex((e) => e + 3 <= x0);
+      let reach = x1;
+      let outside = false;
+      if (withLabels && !f.wraps) {
+        const tw = ctx.measureText(f.name).width;
+        if (tw + 14 > x1 - x0) {
+          outside = true;
+          reach = Math.max(x1, Math.max(x0, 0)) + 5 + tw;
+        }
+      }
+      let lane = ends.findIndex((e) => e + 4 <= x0);
       if (lane < 0) {
         if (ends.length < MAX_LANES) {
           lane = ends.length;
-          ends.push(x1);
+          ends.push(reach);
         } else {
           lane = ends.indexOf(Math.min(...ends));
-          ends[lane] = Math.max(ends[lane], x1);
+          ends[lane] = Math.max(ends[lane], reach);
+          outside = false;
         }
       } else {
-        ends[lane] = x1;
+        ends[lane] = reach;
       }
-      placed.push({ f, lane });
+      placed.push({ f, lane, outside });
     }
     return { placed, lanes: Math.max(1, ends.length) };
+  }
+
+  /** Reading-frame row of each span of a CDS (Artemis-style frame view). */
+  function cdsFrames(f: FeatureLite, recLen: number): { s: number; e: number; frame: number }[] {
+    const spans: [number, number, number][] = f.spans ?? [[f.start, f.end, f.strand]];
+    const out: { s: number; e: number; frame: number }[] = [];
+    // spans arrive in biological order; consumed nt sets the phase of the next span
+    let acc = -((f.codonStart ?? 1) - 1);
+    for (const [s, e, st] of spans) {
+      const skip = (((-acc) % 3) + 3) % 3; // bases before the first full codon
+      if (st >= 0) {
+        const first = s + skip;
+        out.push({ s, e, frame: forwardFrame(first) });
+      } else {
+        const lastEnd = e - skip; // codon ends here on the reverse strand
+        out.push({ s, e, frame: reverseFrame(lastEnd - 3, recLen) });
+      }
+      acc += e - s;
+    }
+    return out;
   }
 
   // ------- drawing -------
@@ -161,22 +201,27 @@
 
     // features & lanes
     const vis = visibleFeatures();
-    const fwd = pack(vis.filter((f) => f.strand >= 0));
-    const rev = pack(vis.filter((f) => f.strand < 0));
+    const fwd = pack(ctx, vis.filter((f) => f.strand >= 0));
+    const rev = pack(ctx, vis.filter((f) => f.strand < 0));
 
-    // vertical layout
+    // vertical layout, fitted to the panel height when possible
+    const fixed = RULER_H + (showGc ? GC_H : 0) + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 10;
+    const avail = host.clientHeight;
+    const lanes = fwd.lanes + rev.lanes;
+    laneH = Math.max(MIN_LANE_H, Math.min(LANE_H, Math.floor((avail - fixed) / lanes)));
+    const glyphH = Math.round(laneH * 0.62);
+
     let y = 0;
     const rulerY = y; y += RULER_H;
     const gcY = y; if (showGc) y += GC_H;
     y += 6;
-    const fwdY = y; y += fwd.lanes * LANE_H;
+    const fwdY = y; y += fwd.lanes * laneH;
     const framesFwdY = y; if (showFrames) y += 3 * FRAME_H;
     const seqY = y; y += SEQ_H;
     const framesRevY = y; if (showFrames) y += 3 * FRAME_H;
-    const revY = y; y += rev.lanes * LANE_H;
+    const revY = y; y += rev.lanes * laneH;
     y += 10;
-    geo = { rulerY, gcY, fwdY, fwdLanes: fwd.lanes, framesFwdY, seqY, framesRevY, revY, revLanes: rev.lanes };
-    const H = Math.max(y, host.clientHeight);
+    const H = Math.max(y, avail);
     if (H !== height) height = H;
 
     const dpr = window.devicePixelRatio || 1;
@@ -191,88 +236,87 @@
     ctx.fillStyle = P.bg;
     ctx.fillRect(0, 0, width, H);
     ctx.textBaseline = 'middle';
-    const sans = '"Atkinson Hyperlegible Next", system-ui, sans-serif';
-    const mono = '"Atkinson Hyperlegible Mono", ui-monospace, monospace';
 
-    // ---- ruler ----
-    drawRuler(ctx, P, rulerY, sans, span);
+    // selected region band (behind everything)
+    const region = app.region && app.region.record === app.record ? app.region : null;
+    if (region) {
+      const a = X(region.start), b = X(region.end);
+      ctx.fillStyle = P.accent;
+      ctx.globalAlpha = 0.1;
+      ctx.fillRect(a, RULER_H, Math.max(1, b - a), H - RULER_H);
+      ctx.globalAlpha = 0.7;
+      ctx.fillRect(a, RULER_H, Math.max(1, b - a), 3);
+      ctx.globalAlpha = 1;
+    }
 
-    // ---- GC ----
-    if (showGc) drawGc(ctx, P, gcY, sans);
+    drawRuler(ctx, P, rulerY, span);
+    if (showGc) drawGc(ctx, P, gcY);
 
-    // ---- frames ----
     if (showFrames) {
-      drawFrames(ctx, P, framesFwdY, false, seqReady, ppb, mono, sans, rec.length);
-      drawFrames(ctx, P, framesRevY, true, seqReady, ppb, mono, sans, rec.length);
+      const cds = vis.filter((f) => f.kind === 'CDS');
+      drawFrames(ctx, P, framesFwdY, false, seqReady, ppb, rec.length, cds);
+      drawFrames(ctx, P, framesRevY, true, seqReady, ppb, rec.length, cds);
     }
 
-    // ---- sequence / axis ----
-    drawSequence(ctx, P, seqY, seqReady, ppb, mono, hasSeq);
-    if (framesHint) {
-      const msg = `Codoni di stop nei 6 frame sotto i ${bp(SEQ_MAX_SPAN)}: avvicina lo zoom`;
-      ctx.font = `11.5px ${sans}`;
-      const tw = ctx.measureText(msg).width;
-      const mid = seqY + SEQ_H / 2;
-      ctx.fillStyle = P.bg;
-      ctx.fillRect(width / 2 - tw / 2 - 10, mid - 9, tw + 20, 18);
-      ctx.fillStyle = P.faint;
-      ctx.textAlign = 'center';
-      ctx.fillText(msg, width / 2, mid + 0.5);
-      ctx.textAlign = 'left';
-    }
+    drawSequence(ctx, P, seqY, seqReady, ppb, hasSeq);
+    if (framesHint) centeredNote(ctx, P, `Codoni di stop e traduzione nei 6 frame sotto i ${bp(SEQ_MAX_SPAN)}: avvicina lo zoom`, seqY + SEQ_H / 2);
 
     // ---- features ----
     hits = [];
-    ctx.font = `600 11px ${sans}`;
-    for (const { f, lane } of fwd.placed) {
-      const cy = fwdY + (fwd.lanes - 1 - lane) * LANE_H + LANE_H / 2;
-      drawFeature(ctx, P, f, cy, rec.length);
+    for (const p of fwd.placed) {
+      const cy = fwdY + (fwd.lanes - 1 - p.lane) * laneH + laneH / 2;
+      drawFeature(ctx, P, p, cy, glyphH, rec.length);
     }
-    for (const { f, lane } of rev.placed) {
-      const cy = revY + lane * LANE_H + LANE_H / 2;
-      drawFeature(ctx, P, f, cy, rec.length);
+    for (const p of rev.placed) {
+      const cy = revY + p.lane * laneH + laneH / 2;
+      drawFeature(ctx, P, p, cy, glyphH, rec.length);
     }
-    // selected on top
     const sel = hits.find((h) => h.f.id === app.selected);
     if (sel) {
       ctx.strokeStyle = P.accent;
       ctx.lineWidth = 2;
-      roundRect(ctx, sel.x0 - 2, sel.y0 - 2, sel.x1 - sel.x0 + 4, sel.y1 - sel.y0 + 4, 4);
+      roundRect(ctx, sel.x0 - 2.5, sel.y0 - 2.5, sel.x1 - sel.x0 + 5, sel.y1 - sel.y0 + 5, 4);
       ctx.stroke();
+      ctx.lineWidth = 1;
     }
-
-    // strand labels
-    ctx.font = `11px ${sans}`;
-    ctx.fillStyle = P.faint;
-    ctx.textAlign = 'right';
-    ctx.fillText('+', width - 6, fwdY + 8);
-    ctx.fillText('−', width - 6, revY + rev.lanes * LANE_H - 8);
-    ctx.textAlign = 'left';
 
     // hover line
     if (app.hoverPos !== null && dragMode === 'none') {
       const hx = X(Math.floor(app.hoverPos) + (ppb > 4 ? 0.5 : 0));
       ctx.strokeStyle = P.faint;
-      ctx.lineWidth = 1;
       ctx.setLineDash([2, 3]);
       ctx.beginPath();
-      ctx.moveTo(Math.round(hx) + 0.5, rulerY + RULER_H);
+      ctx.moveTo(Math.round(hx) + 0.5, RULER_H);
       ctx.lineTo(Math.round(hx) + 0.5, H);
       ctx.stroke();
       ctx.setLineDash([]);
     }
 
-    // region selection on the ruler
-    if (dragMode === 'region') {
+    // band while dragging a region
+    if (dragMode === 'zoom' || dragMode === 'select') {
       const a = Math.min(dragX0, dragX1), b = Math.max(dragX0, dragX1);
       ctx.fillStyle = P.accent;
       ctx.globalAlpha = 0.14;
       ctx.fillRect(a, 0, b - a, H);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = P.accent;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(a + 0.5, 0.5, b - a - 1, H - 1);
+      ctx.strokeRect(a + 0.5, 0.5, Math.max(1, b - a - 1), H - 1);
+      ctx.font = `600 12px ${sans}`;
+      ctx.fillStyle = P.accent;
+      const len = Math.round(posAt(b)) - Math.round(posAt(a));
+      ctx.fillText(`${dragMode === 'zoom' ? 'Zoom su' : 'Selezione'} ${num(len)} bp`, a + 6, RULER_H + 12);
     }
+  }
+
+  function centeredNote(ctx: CanvasRenderingContext2D, P: Pal, msg: string, y: number) {
+    ctx.font = `12px ${sans}`;
+    const tw = ctx.measureText(msg).width;
+    ctx.fillStyle = P.bg;
+    ctx.fillRect(width / 2 - tw / 2 - 10, y - 9, tw + 20, 18);
+    ctx.fillStyle = P.muted;
+    ctx.textAlign = 'center';
+    ctx.fillText(msg, width / 2, y + 0.5);
+    ctx.textAlign = 'left';
   }
 
   function niceStep(raw: number): number {
@@ -281,7 +325,7 @@
     return 10 * p;
   }
 
-  function drawRuler(ctx: CanvasRenderingContext2D, P: ReturnType<typeof palette>, y: number, sans: string, span: number) {
+  function drawRuler(ctx: CanvasRenderingContext2D, P: Pal, y: number, span: number) {
     ctx.fillStyle = P.band;
     ctx.fillRect(0, y, width, RULER_H);
     ctx.strokeStyle = P.line;
@@ -318,11 +362,9 @@
     ctx.textAlign = 'left';
   }
 
-  function drawGc(ctx: CanvasRenderingContext2D, P: ReturnType<typeof palette>, y: number, sans: string) {
+  function drawGc(ctx: CanvasRenderingContext2D, P: Pal, y: number) {
     const gc = data.gc;
     const top = y + 6, h = GC_H - 14;
-    ctx.fillStyle = P.faint;
-    ctx.font = `11px ${sans}`;
     if (!gc || gc.record !== app.record) return;
     const vals = gc.gc.filter((v) => v >= 0);
     if (!vals.length) return;
@@ -333,7 +375,6 @@
     const Y = (v: number) => top + h - ((v - lo) / (hi - lo)) * h;
     const n = gc.gc.length;
     const bx = (i: number) => X(gc.start + ((gc.end - gc.start) * (i + 0.5)) / n);
-    // mean line
     ctx.strokeStyle = P.faint;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
@@ -341,7 +382,6 @@
     ctx.lineTo(width, Math.round(Y(gc.mean)) + 0.5);
     ctx.stroke();
     ctx.setLineDash([]);
-    // area
     ctx.beginPath();
     let started = false;
     for (let i = 0; i < n; i++) {
@@ -357,115 +397,148 @@
     ctx.lineWidth = 1.25;
     ctx.stroke();
     ctx.lineWidth = 1;
+    ctx.font = `11px ${sans}`;
     ctx.fillStyle = P.muted;
     ctx.fillText(`GC ${(gc.mean * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 })}% medio`, 8, y + GC_H - 5);
   }
 
-  function drawFrames(ctx: CanvasRenderingContext2D, P: ReturnType<typeof palette>, y: number, reverse: boolean, ready: boolean, ppb: number, mono: string, sans: string, recLen: number) {
+  function drawFrames(ctx: CanvasRenderingContext2D, P: Pal, y: number, reverse: boolean, ready: boolean, ppb: number, recLen: number, cds: FeatureLite[]) {
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = i % 2 === 0 ? P.band : P.bg;
       ctx.fillRect(0, y + i * FRAME_H, width, FRAME_H);
     }
-    if (!ready || !data.marks) return;
-    const code = codeById(app.settings.geneticCode);
-    const codonPx = ppb * 3;
-    const lettersMode = codonPx >= 10;
-    for (let i = 0; i < 3; i++) {
-      const frame = reverse ? 3 + i : i;
-      const rowY = y + i * FRAME_H;
-      if (lettersMode) {
-        ctx.font = `${Math.min(12, codonPx * 0.8)}px ${mono}`;
-        ctx.textAlign = 'center';
-        const first = Math.floor(app.start) - 3;
-        for (let pos = first; pos < app.end + 3; pos++) {
-          const f = reverse ? reverseFrame(pos, recLen) : forwardFrame(pos);
-          if (f !== frame) continue;
-          const aa = aaAt(data.seq, data.seqStart, pos, reverse, code);
-          if (!aa) continue;
-          const x0 = X(pos), x1 = X(pos + 3);
-          if (aa === '*') {
-            ctx.fillStyle = P.stop;
-            ctx.fillRect(x0, rowY + 1, x1 - x0, FRAME_H - 2);
-            ctx.fillStyle = '#fff';
-          } else if (aa === 'M') {
-            ctx.fillStyle = P.start;
-            ctx.globalAlpha = 0.22;
-            ctx.fillRect(x0, rowY + 1, x1 - x0, FRAME_H - 2);
-            ctx.globalAlpha = 1;
-            ctx.fillStyle = P.ink;
-          } else {
-            ctx.fillStyle = P.muted;
+    // CDS drawn on their reading frame, as in Artemis
+    const bands: { a: number; b: number; frame: number; f: FeatureLite }[] = [];
+    for (const f of cds) {
+      if (f.wraps) continue;
+      if ((f.strand < 0) !== reverse) continue;
+      for (const s of cdsFrames(f, recLen)) {
+        if (s.frame < 3 === reverse) continue;
+        bands.push({ a: s.s, b: s.e, frame: s.frame, f });
+      }
+    }
+    for (const bd of bands) {
+      const row = reverse ? bd.frame - 3 : bd.frame;
+      const color = kindStyle('CDS').fill;
+      const x0 = X(bd.a), x1 = X(bd.b);
+      const selected = bd.f.id === app.selected;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = selected ? 0.34 : 0.16;
+      ctx.fillRect(x0, y + row * FRAME_H, Math.max(1, x1 - x0), FRAME_H);
+      ctx.globalAlpha = selected ? 1 : 0.55;
+      ctx.fillRect(x0, y + row * FRAME_H, Math.max(1, x1 - x0), 1.5);
+      ctx.fillRect(x0, y + (row + 1) * FRAME_H - 1.5, Math.max(1, x1 - x0), 1.5);
+      ctx.globalAlpha = 1;
+    }
+    if (ready && data.marks) {
+      const code = codeById(app.settings.geneticCode);
+      const codonPx = ppb * 3;
+      const lettersMode = codonPx >= AA_CODON_PX;
+      for (let i = 0; i < 3; i++) {
+        const frame = reverse ? 3 + i : i;
+        const rowY = y + i * FRAME_H;
+        if (lettersMode) {
+          const fs = Math.min(13, Math.max(8.5, codonPx * 0.62));
+          const inBand = (pos: number) => bands.some((bd) => bd.frame === frame && pos >= bd.a && pos + 3 <= bd.b);
+          ctx.textAlign = 'center';
+          const first = Math.floor(app.start) - 3;
+          for (let pos = first; pos < app.end + 3; pos++) {
+            const f = reverse ? reverseFrame(pos, recLen) : forwardFrame(pos);
+            if (f !== frame) continue;
+            const aa = aaAt(data.seq, data.seqStart, pos, reverse, code);
+            if (!aa) continue;
+            const x0 = X(pos), x1 = X(pos + 3);
+            const coding = inBand(pos);
+            if (aa === '*') {
+              ctx.fillStyle = P.stop;
+              ctx.fillRect(x0 + 0.5, rowY + 1, x1 - x0 - 1, FRAME_H - 2);
+              ctx.fillStyle = '#fff';
+            } else if (aa === 'M') {
+              ctx.fillStyle = P.start;
+              ctx.globalAlpha = 0.25;
+              ctx.fillRect(x0 + 0.5, rowY + 1, x1 - x0 - 1, FRAME_H - 2);
+              ctx.globalAlpha = 1;
+              ctx.fillStyle = P.ink;
+            } else {
+              ctx.fillStyle = coding ? P.ink : P.muted;
+            }
+            ctx.font = `${coding || aa === '*' ? 700 : 400} ${fs}px ${mono}`;
+            ctx.fillText(aa, (x0 + x1) / 2, rowY + FRAME_H / 2 + 1);
           }
-          ctx.fillText(aa, (x0 + x1) / 2, rowY + FRAME_H / 2 + 1);
-        }
-        ctx.textAlign = 'left';
-      } else {
-        const stops = data.marks.stops[frame];
-        // thin dark ticks like Artemis; open reading frames read as gaps
-        ctx.fillStyle = codonPx >= 2 ? P.stop : P.ink;
-        ctx.globalAlpha = codonPx >= 2 ? 1 : Math.min(0.75, Math.max(0.28, codonPx * 0.9));
-        const w = Math.max(1, codonPx);
-        for (const pos of stops) {
-          if (pos + 3 < app.start || pos > app.end) continue;
-          ctx.fillRect(Math.floor(X(pos)), rowY + 1, w, FRAME_H - 2);
-        }
-        ctx.globalAlpha = 1;
-        if (ppb > 0.04) {
-          ctx.fillStyle = P.start;
-          for (const pos of data.marks.starts[frame]) {
+          ctx.textAlign = 'left';
+        } else {
+          const stops = data.marks.stops[frame];
+          ctx.fillStyle = codonPx >= 2 ? P.stop : P.ink;
+          ctx.globalAlpha = codonPx >= 2 ? 1 : Math.min(0.75, Math.max(0.3, codonPx * 0.9));
+          const w = Math.max(1, codonPx);
+          for (const pos of stops) {
             if (pos + 3 < app.start || pos > app.end) continue;
-            ctx.fillRect(Math.floor(X(pos)), rowY + FRAME_H - 5, Math.max(1, codonPx), 4);
+            ctx.fillRect(Math.floor(X(pos)), rowY + 1, w, FRAME_H - 2);
+          }
+          ctx.globalAlpha = 1;
+          if (ppb > 0.04) {
+            ctx.fillStyle = P.start;
+            for (const pos of data.marks.starts[frame]) {
+              if (pos + 3 < app.start || pos > app.end) continue;
+              ctx.fillRect(Math.floor(X(pos)), rowY + FRAME_H - 5, Math.max(1.5, codonPx), 4);
+            }
           }
         }
       }
+    }
+    for (let i = 0; i < 3; i++) {
+      const rowY = y + i * FRAME_H;
       ctx.fillStyle = i % 2 === 0 ? P.band : P.bg;
-      ctx.fillRect(0, rowY, 20, FRAME_H);
+      ctx.fillRect(0, rowY, 22, FRAME_H);
       ctx.fillStyle = P.muted;
-      ctx.font = `10px ${sans}`;
+      ctx.font = `600 10.5px ${sans}`;
       ctx.fillText(reverse ? `−${i + 1}` : `+${i + 1}`, 4, rowY + FRAME_H / 2 + 1);
     }
   }
 
-  function drawSequence(ctx: CanvasRenderingContext2D, P: ReturnType<typeof palette>, y: number, ready: boolean, ppb: number, mono: string, hasSeq: boolean) {
+  function drawSequence(ctx: CanvasRenderingContext2D, P: Pal, y: number, ready: boolean, ppb: number, hasSeq: boolean) {
     const mid = y + SEQ_H / 2;
-    if (ready && ppb >= 1.2 && app.settings.showSequence) {
+    if (ready && ppb >= LETTERS_PPB && app.settings.showSequence) {
       const first = Math.max(Math.floor(app.start), data.seqStart);
       const last = Math.min(Math.ceil(app.end), data.seqStart + data.seq.length);
-      const letters = ppb >= 8;
-      ctx.font = `${Math.min(13, ppb * 0.85)}px ${mono}`;
+      const fs = Math.min(15, Math.max(8.5, ppb / 0.62));
+      ctx.font = `700 ${fs}px ${mono}`;
       ctx.textAlign = 'center';
+      ctx.fillStyle = P.band;
+      ctx.fillRect(0, mid - 19, width, 38);
       for (let pos = first; pos < last; pos++) {
         const b = data.seq[pos - data.seqStart];
         const c = complement(b);
-        const x0 = X(pos), x1 = X(pos + 1);
-        if (letters) {
-          ctx.fillStyle = BASE_COLORS[b] ?? P.muted;
-          ctx.fillText(b, (x0 + x1) / 2, mid - 8);
-          ctx.fillStyle = BASE_COLORS[c] ?? P.muted;
-          ctx.globalAlpha = 0.75;
-          ctx.fillText(c, (x0 + x1) / 2, mid + 8);
-          ctx.globalAlpha = 1;
-        } else {
-          ctx.fillStyle = BASE_COLORS[b] ?? P.muted;
-          ctx.fillRect(x0, mid - 13, Math.max(1, x1 - x0), 10);
-          ctx.fillStyle = BASE_COLORS[c] ?? P.muted;
-          ctx.globalAlpha = 0.6;
-          ctx.fillRect(x0, mid + 3, Math.max(1, x1 - x0), 10);
-          ctx.globalAlpha = 1;
-        }
+        const xc = (X(pos) + X(pos + 1)) / 2;
+        ctx.fillStyle = BASE_COLORS[b] ?? P.muted;
+        ctx.fillText(b, xc, mid - 9);
+        ctx.fillStyle = BASE_COLORS[c] ?? P.muted;
+        ctx.globalAlpha = 0.7;
+        ctx.fillText(c, xc, mid + 10);
+        ctx.globalAlpha = 1;
       }
+      ctx.textAlign = 'left';
+      ctx.font = `600 10px ${sans}`;
+      ctx.fillStyle = P.faint;
+      ctx.fillText("5'", 4, mid - 9);
+      ctx.fillText("3'", 4, mid + 10);
+      ctx.textAlign = 'right';
+      ctx.fillText("3'", width - 4, mid - 9);
+      ctx.fillText("5'", width - 4, mid + 10);
       ctx.textAlign = 'left';
       return;
     }
     // double-strand spine
     ctx.strokeStyle = hasSeq ? P.muted : P.line;
-    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, Math.round(mid - 3) + 0.5);
     ctx.lineTo(width, Math.round(mid - 3) + 0.5);
     ctx.moveTo(0, Math.round(mid + 3) + 0.5);
     ctx.lineTo(width, Math.round(mid + 3) + 0.5);
     ctx.stroke();
+    if (ready && app.settings.showSequence && ppb >= LETTERS_PPB / 8) {
+      centeredNote(ctx, P, `Basi leggibili sotto i ${num(Math.floor(width / LETTERS_PPB))} bp: avvicina lo zoom`, mid);
+    }
   }
 
   function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -473,21 +546,19 @@
     ctx.roundRect(x, y, Math.max(w, 1), h, Math.min(r, w / 2, h / 2));
   }
 
-  function drawFeature(ctx: CanvasRenderingContext2D, P: ReturnType<typeof palette>, f: FeatureLite, cy: number, recLen: number) {
+  function drawFeature(ctx: CanvasRenderingContext2D, P: Pal, p: Placed, cy: number, glyphH: number, recLen: number) {
+    const f = p.f;
     const style = kindStyle(f.kind);
     const spans: [number, number, number][] = f.spans ?? [[f.start, f.end, f.strand]];
-    const y0 = cy - GLYPH_H / 2;
+    const y0 = cy - glyphH / 2;
     const selected = f.id === app.selected;
-    // order spans left to right for drawing
     const parts = spans
       .map((s) => ({ a: X(s[0]), b: X(s[1]), s }))
-      .filter((p) => p.b >= -50 && p.a <= width + 50)
-      .sort((p, q) => p.a - q.a);
+      .filter((q) => q.b >= -50 && q.a <= width + 50)
+      .sort((q, r) => q.a - r.a);
     if (!parts.length) return;
-    // connectors (introns) between neighbouring spans
     if (parts.length > 1) {
       ctx.strokeStyle = style.fill;
-      ctx.lineWidth = 1;
       ctx.beginPath();
       for (let i = 1; i < parts.length; i++) {
         const gapBp = parts[i].s[0] - parts[i - 1].s[1];
@@ -502,27 +573,27 @@
     const rightmost = parts[parts.length - 1];
     const arrowRight = f.strand > 0 && !f.partial3;
     const arrowLeft = f.strand < 0 && !f.partial3;
-    for (const p of parts) {
-      const a = Math.max(p.a, -10), b = Math.min(Math.max(p.b, a + 1), width + 10);
+    for (const q of parts) {
+      const a = Math.max(q.a, -10), b = Math.min(Math.max(q.b, a + 1.5), width + 10);
       const w = b - a;
-      const head = Math.min(7, w * 0.45);
+      const head = Math.min(glyphH * 0.55, w * 0.5);
       ctx.beginPath();
-      if (arrowRight && p === rightmost && p.b <= width + 10 && w > 2) {
+      if (arrowRight && q === rightmost && q.b <= width + 10 && w > 2) {
         ctx.moveTo(a, y0);
         ctx.lineTo(b - head, y0);
         ctx.lineTo(b, cy);
-        ctx.lineTo(b - head, y0 + GLYPH_H);
-        ctx.lineTo(a, y0 + GLYPH_H);
+        ctx.lineTo(b - head, y0 + glyphH);
+        ctx.lineTo(a, y0 + glyphH);
         ctx.closePath();
-      } else if (arrowLeft && p === leftmost && p.a >= -10 && w > 2) {
+      } else if (arrowLeft && q === leftmost && q.a >= -10 && w > 2) {
         ctx.moveTo(b, y0);
         ctx.lineTo(a + head, y0);
         ctx.lineTo(a, cy);
-        ctx.lineTo(a + head, y0 + GLYPH_H);
-        ctx.lineTo(b, y0 + GLYPH_H);
+        ctx.lineTo(a + head, y0 + glyphH);
+        ctx.lineTo(b, y0 + glyphH);
         ctx.closePath();
       } else {
-        ctx.rect(a, y0, w, GLYPH_H);
+        ctx.rect(a, y0, w, glyphH);
       }
       if (f.pseudo) {
         ctx.fillStyle = P.bg;
@@ -530,41 +601,42 @@
         ctx.fillStyle = stripes(ctx, style.fill);
         ctx.fill();
         ctx.strokeStyle = style.fill;
-        ctx.lineWidth = 1;
         ctx.stroke();
       } else {
         ctx.fillStyle = style.fill;
-        ctx.globalAlpha = selected ? 1 : P.dark ? 0.85 : 0.9;
+        ctx.globalAlpha = selected ? 1 : P.dark ? 0.86 : 0.92;
         ctx.fill();
         ctx.globalAlpha = 1;
       }
     }
     const x0 = Math.max(leftmost.a, 0);
     const x1 = Math.min(rightmost.b, width);
-    hits.push({ x0, x1: Math.max(x1, x0 + 2), y0, y1: y0 + GLYPH_H, f });
-    // label inside the body when it fits
+    hits.push({ x0, x1: Math.max(x1, x0 + 2), y0, y1: y0 + glyphH, f });
+    // label: inside when it fits, otherwise after the glyph if packing left room
+    ctx.font = LABEL_FONT;
+    const label = f.name;
+    const tw = ctx.measureText(label).width;
     const w = x1 - x0;
-    if (w > 28) {
-      const label = f.name;
-      const tw = ctx.measureText(label).width;
-      if (tw + 14 <= w) {
-        ctx.fillStyle = f.pseudo ? P.ink : '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.fillText(label, (x0 + x1) / 2 + (f.strand > 0 ? -2 : f.strand < 0 ? 2 : 0), cy + 0.5);
-        ctx.textAlign = 'left';
-      }
+    if (tw + 14 <= w) {
+      ctx.fillStyle = f.pseudo ? P.ink : '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, (x0 + x1) / 2 + (f.strand > 0 ? -2 : f.strand < 0 ? 2 : 0), cy + 0.5);
+      ctx.textAlign = 'left';
+    } else if (p.outside && x1 + 5 + tw < width + 2) {
+      ctx.fillStyle = selected ? P.ink : P.muted;
+      ctx.fillText(label, x1 + 5, cy + 0.5);
+      hits[hits.length - 1].x1 = x1 + 5 + tw; // label is clickable too
     }
   }
 
   // ------- interaction -------
-  type DragMode = 'none' | 'pan' | 'region';
+  type DragMode = 'none' | 'pan' | 'zoom' | 'select';
   let dragMode: DragMode = 'none';
   let dragX0 = 0;
   let dragX1 = 0;
   let dragStart0 = 0;
   let dragEnd0 = 0;
   let moved = false;
-  let downOnRuler = false;
 
   function hitAt(x: number, y: number): FeatureLite | null {
     for (let i = hits.length - 1; i >= 0; i--) {
@@ -586,8 +658,7 @@
     dragStart0 = app.start;
     dragEnd0 = app.end;
     moved = false;
-    downOnRuler = y < RULER_H || e.shiftKey;
-    dragMode = downOnRuler ? 'region' : 'pan';
+    dragMode = e.shiftKey ? 'select' : y < RULER_H ? 'zoom' : 'pan';
     if (dragMode === 'pan') cursor = 'grabbing';
     window.addEventListener('mousemove', onDragMove);
     window.addEventListener('mouseup', onUp, { once: true });
@@ -614,19 +685,22 @@
     cursor = 'grab';
     const { x, y } = local(e);
     if (!moved) {
-      if (mode === 'region' && y < RULER_H) {
-        // click on the ruler: centre there
+      if (mode === 'zoom') {
         const c = posAt(x);
         const span = app.end - app.start;
         setView(c - span / 2, c + span / 2);
       } else {
         const f = hitAt(x, y);
-        selectFeature(f ? f.id : null);
+        if (f || app.selected !== null) selectFeature(f ? f.id : null);
+        else app.region = null;
       }
-    } else if (mode === 'region') {
-      const a = posAt(Math.min(dragX0, dragX1));
-      const b = posAt(Math.max(dragX0, dragX1));
-      if (b - a >= 1) setView(a, b);
+    } else if (mode === 'zoom' || mode === 'select') {
+      const a = posAt(Math.max(0, Math.min(dragX0, dragX1)));
+      const b = posAt(Math.min(width, Math.max(dragX0, dragX1)));
+      if (b - a >= 1) {
+        if (mode === 'zoom') setView(a, b);
+        else selectRegion(Math.round(a), Math.round(b));
+      }
     }
     recordPlace();
     schedule();
@@ -637,7 +711,7 @@
     const { x, y } = local(e);
     app.hoverPos = posAt(x);
     const f = hitAt(x, y);
-    cursor = f ? 'pointer' : y < RULER_H ? 'col-resize' : 'grab';
+    cursor = f ? 'pointer' : y < RULER_H ? 'zoom-in' : e.shiftKey ? 'text' : 'grab';
     tooltip = f ? { x, y, f } : null;
     schedule();
   }
@@ -697,7 +771,7 @@
     const { start, end, record, version } = app;
     const s = app.settings;
     void s.theme; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence;
-    void app.selected; void tick; void width;
+    void app.selected; void app.region; void tick; void width;
     if (!g || !rec) return;
     if (g.id !== lastGenome) {
       data.reset();
@@ -715,18 +789,18 @@
     onmousemove={onMove}
     onmouseleave={onLeave}
     ondblclick={onDbl}
-    aria-label="Vista del locus: trascina per spostarti, rotella per lo zoom, clic su una feature per i dettagli"
+    aria-label="Vista del locus: trascina per spostarti, rotella per lo zoom, Maiusc+trascina per selezionare una regione, clic su una feature per i dettagli"
   ></canvas>
   {#if tooltip}
     {@const f = tooltip.f}
-    <div class="tip" style:left="{Math.min(tooltip.x + 14, width - 280)}px" style:top="{tooltip.y + 16}px">
+    <div class="tip" style:left="{Math.min(tooltip.x + 14, width - 290)}px" style:top="{tooltip.y + 16}px">
       <div class="tip-head">
         <span class="swatch" style:background={kindStyle(f.kind).fill}></span>
         <strong>{f.name}</strong>
-        <span class="kind">{f.kind}{f.pseudo ? ' · pseudo' : ''}</span>
+        <span class="kind">{f.kind}{f.pseudo ? ', pseudo' : ''}</span>
       </div>
       <div class="tip-loc">
-        {num(f.start + 1)}–{num(f.end)} ({strandSymbol(f.strand)}) · {bp(f.end - f.start)}
+        {num(f.start + 1)}–{num(f.end)} ({strandSymbol(f.strand)}), {bp(f.end - f.start)}
       </div>
     </div>
   {/if}
@@ -749,7 +823,7 @@
     position: absolute;
     pointer-events: none;
     z-index: 5;
-    max-width: 280px;
+    max-width: 290px;
     padding: 7px 10px;
     border-radius: 6px;
     background: var(--tip-bg);

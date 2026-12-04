@@ -39,6 +39,7 @@ export interface FeatureLite {
   partial5?: boolean;
   partial3?: boolean;
   wraps?: boolean;
+  codonStart?: number;
 }
 
 export interface FeatureDetail {

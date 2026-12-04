@@ -21,8 +21,10 @@
     selectFeature,
     setGenome,
     setView,
+    stepFeature,
     zoom,
   } from './lib/store.svelte';
+  import { kindStyle } from './lib/colors';
   import { bp, num } from './lib/format';
   import type { GenomeInfo } from './lib/types';
 
@@ -34,6 +36,13 @@
   let tableH = $state(250);
 
   const rec = $derived(currentRecord());
+  // the side panel opens when there is something to show, so the view gets the width
+  const showDetail = $derived(app.detailOpen && (app.detail !== null || app.region !== null));
+  const legend = $derived(
+    (app.genome?.kinds ?? [])
+      .filter(([k]) => k !== 'source' && !(k === 'gene' && app.settings.mergeGenes) && !app.settings.hiddenKinds.includes(k))
+      .slice(0, 7),
+  );
 
   // theme
   $effect(() => {
@@ -117,8 +126,17 @@
       case '0':
         setView(0, rec?.length ?? 1);
         break;
+      case ']':
+        stepFeature(1);
+        e.preventDefault();
+        return;
+      case '[':
+        stepFeature(-1);
+        e.preventDefault();
+        return;
       case 'Escape':
         selectFeature(null);
+        app.region = null;
         settingsOpen = false;
         return;
       default:
@@ -223,13 +241,17 @@
   </header>
 
   {#if app.genome}
-    <div class="main" class:no-rail={!app.railOpen} class:no-detail={!app.detailOpen}>
+    <div class="main" class:no-rail={!app.railOpen} class:no-detail={!showDetail}>
       {#if app.railOpen}<ContigRail />{/if}
       <div class="center" style:grid-template-rows={app.tableOpen ? `auto 1fr 6px ${tableH}px` : 'auto 1fr'}>
         <div class="record-head">
           <div class="title">
             <strong>{rec?.name}</strong>
-            <span>{rec?.definition}</span>
+            <span class="def">{rec?.definition}</span>
+            <span class="legend" aria-label="Legenda dei colori">
+              {#each legend as [k] (k)}<span><i style:background={kindStyle(k).fill}></i>{k}</span>{/each}
+              <span><i class="pseudo"></i>pseudo</span>
+            </span>
           </div>
           <Overview />
         </div>
@@ -240,7 +262,7 @@
           <FeatureTable />
         {/if}
       </div>
-      {#if app.detailOpen}<DetailPanel />{/if}
+      {#if showDetail}<DetailPanel />{/if}
     </div>
   {:else}
     <main class="empty">
@@ -252,7 +274,7 @@
         <h1>Apri un genoma</h1>
         <p>GenBank anche con molti record, EMBL, GFF3 o FASTA, anche compressi in .gz. Trascina qui il file oppure sceglilo dal disco.</p>
         <button class="primary big" onclick={openFile} disabled={app.busy}>{app.busy ? 'Apertura…' : 'Scegli un file'}</button>
-        <p class="keys">Scorciatoie: <kbd>Ctrl</kbd>+<kbd>O</kbd> apri · <kbd>/</kbd> cerca · <kbd>←</kbd><kbd>→</kbd> sposta · <kbd>+</kbd><kbd>−</kbd> zoom</p>
+        <p class="keys">Scorciatoie: <kbd>Ctrl</kbd>+<kbd>O</kbd> apri · <kbd>/</kbd> cerca · <kbd>←</kbd><kbd>→</kbd> sposta · <kbd>+</kbd><kbd>−</kbd> zoom · <kbd>[</kbd><kbd>]</kbd> feature precedente e successiva · <kbd>Maiusc</kbd>+trascina seleziona una regione</p>
       </div>
     </main>
   {/if}
@@ -378,12 +400,36 @@
     font-size: 15px;
     white-space: nowrap;
   }
-  .title span {
+  .title .def {
+    flex: 1;
+    min-width: 0;
     color: var(--ink-muted);
     font-size: 13px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .legend {
+    display: flex;
+    gap: 12px;
+    flex: none;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .legend span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+  }
+  .legend i.pseudo {
+    border: 1px solid var(--ink-muted);
+    background: repeating-linear-gradient(135deg, var(--ink-muted) 0 1.5px, transparent 1.5px 4px);
   }
   .splitter {
     cursor: row-resize;

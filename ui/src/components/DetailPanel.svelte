@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { app, focusFeature, notify, selectFeature } from '../lib/store.svelte';
+  import { app, focusFeature, notify, selectFeature, stepFeature } from '../lib/store.svelte';
+  import RegionPanel from './RegionPanel.svelte';
   import { copyText } from '../lib/api';
   import { kindStyle } from '../lib/colors';
   import { num, strandSymbol, wrap } from '../lib/format';
@@ -63,6 +64,11 @@
       <p class="warn">Parte della location si riferisce a un'altra sequenza e non è mostrata.</p>
     {/if}
 
+    <div class="step" role="group" aria-label="Feature vicine">
+      <button onclick={() => stepFeature(-1)} title="Feature precedente ([)">‹ Precedente</button>
+      <button onclick={() => stepFeature(1)} title="Feature successiva (])">Successiva ›</button>
+    </div>
+
     <div class="actions">
       <button onclick={() => focusFeature(f)}>Centra</button>
       {#if d.nucleotides}
@@ -107,10 +113,8 @@
         {/if}
       </section>
     {/if}
-  {:else}
-    <div class="empty">
-      <p>Clicca una feature nella vista o nella tabella per vederne qui qualifier e sequenze.</p>
-    </div>
+  {:else if app.region}
+    <RegionPanel />
   {/if}
 </aside>
 
@@ -200,6 +204,14 @@
     background: var(--warn-bg);
     color: var(--warn-ink);
   }
+  .step {
+    display: flex;
+    gap: 6px;
+    margin: 14px 0 0;
+  }
+  .step button {
+    flex: 1;
+  }
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -246,10 +258,5 @@
     font-weight: 700;
     color: inherit;
   }
-  .empty {
-    color: var(--ink-muted);
-    font-size: 13px;
-    line-height: 1.5;
-    padding-top: 8px;
-  }
+
 </style>
