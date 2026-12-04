@@ -14,6 +14,10 @@ export interface Settings {
   showSequence: boolean;
   geneticCode: number;
   hiddenKinds: string[];
+  /** text on gene arrows */
+  labelBy: 'locus_tag' | 'gene' | 'product';
+  /** Artemis-like base-level pane under the main view */
+  showSeqPane: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -24,11 +28,13 @@ const DEFAULT_SETTINGS: Settings = {
   showSequence: true,
   geneticCode: 11,
   hiddenKinds: ['source'],
+  labelBy: 'locus_tag',
+  showSeqPane: true,
 };
 
 function loadSettings(): Settings {
   try {
-    const raw = localStorage.getItem('locus.settings');
+    const raw = localStorage.getItem('gbx.settings');
     if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
   } catch {
     /* storage unavailable */
@@ -38,7 +44,7 @@ function loadSettings(): Settings {
 
 export function saveSettings() {
   try {
-    localStorage.setItem('locus.settings', JSON.stringify(app.settings));
+    localStorage.setItem('gbx.settings', JSON.stringify(app.settings));
   } catch {
     /* storage unavailable */
   }
@@ -62,6 +68,12 @@ export const app = $state({
   tableOpen: true,
   detailOpen: true,
   settings: loadSettings(),
+  /** guide drawer */
+  help: { open: false, topic: 'getting-started' as string | null },
+  /** centre of the sequence pane (0-based position) */
+  lensCenter: 0,
+  /** bases shown by the sequence pane (0 when hidden) */
+  lensSpan: 0,
   /** primers to highlight in the view */
   primerMarks: null as { record: number; items: { start: number; end: number; strand: number; label: string }[] } | null,
   /** bumps when features of the current genome must be re-fetched */
@@ -97,7 +109,7 @@ export function setGenome(g: GenomeInfo) {
   });
   showRecord(best);
   if (g.warnings.length) {
-    notify(`${g.warnings.length} avvisi durante la lettura del file: vedi la barra in basso`, 'info', 6000);
+    notify(`${g.warnings.length} warnings while reading the file: see the bar at the bottom`, 'info', 6000);
   }
 }
 
@@ -107,6 +119,7 @@ export function showRecord(index: number, start?: number, end?: number) {
   app.record = index;
   const len = g.records[index].length;
   setView(start ?? 0, end ?? len);
+  app.lensCenter = Math.floor((app.start + app.end) / 2);
 }
 
 export function setView(start: number, end: number) {
@@ -146,7 +159,7 @@ export async function selectFeature(id: number | null) {
 }
 
 /** Show a feature with some context around it and select it. */
-export function focusFeature(f: Pick<FeatureLite, 'id' | 'record' | 'start' | 'end'>) {
+export function focusFeature(f: Pick<FeatureLite, 'id' | 'record' | 'start' | 'end'> & { strand?: number }) {
   const len = app.genome?.records[f.record]?.length ?? 0;
   let s = f.start, e = f.end;
   if (e - s > len / 2) {
@@ -160,6 +173,8 @@ export function focusFeature(f: Pick<FeatureLite, 'id' | 'record' | 'start' | 'e
   }
   showRecord(f.record, s, e);
   selectFeature(f.id);
+  // sequence pane on the start codon (5' end) of the feature
+  app.lensCenter = (f as FeatureLite).strand < 0 ? f.end - 30 : f.start + 30;
 }
 
 export async function goto(query: string): Promise<boolean> {
@@ -167,7 +182,7 @@ export async function goto(query: string): Promise<boolean> {
   if (!g || !query.trim()) return false;
   const r = await call<GotoResult | null>('goto', { genomeId: g.id, query, currentRecord: app.record });
   if (!r) {
-    notify(`Nessun risultato per “${query.trim()}”`, 'error');
+    notify(`No result for “${query.trim()}”`, 'error');
     return false;
   }
   if (r.type === 'feature' && r.featureId !== undefined) {
@@ -254,7 +269,7 @@ export async function stepFeature(direction: 1 | -1) {
     mergeGenes: app.settings.mergeGenes,
   });
   if (!f) {
-    notify(direction > 0 ? 'Nessuna feature successiva su questa sequenza' : 'Nessuna feature precedente su questa sequenza');
+    notify(direction > 0 ? 'No next feature on this sequence' : 'No previous feature on this sequence');
     return;
   }
   // keep the current zoom if the feature fits, otherwise frame it
@@ -267,4 +282,20 @@ export async function stepFeature(direction: 1 | -1) {
     focusFeature(f);
   }
   recordPlace();
+}
+
+export function openHelp(id: string) {
+  app.help.topic = id;
+  app.help.open = true;
+}
+
+/** Show the previous (-1) or next (+1) record. */
+export function stepRecord(direction: 1 | -1) {
+  const g = app.genome;
+  if (!g) return;
+  const i = app.record + direction;
+  if (i >= 0 && i < g.records.length) {
+    showRecord(i);
+    recordPlace();
+  }
 }

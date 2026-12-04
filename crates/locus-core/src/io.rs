@@ -56,7 +56,7 @@ fn maybe_decompress(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
         flate2::read::MultiGzDecoder::new(&bytes[..])
             .read_to_end(&mut out)
-            .map_err(|e| format!("impossibile decomprimere il file gzip: {}", e))?;
+            .map_err(|e| format!("could not decompress the gzip file: {}", e))?;
         Ok(out)
     } else {
         Ok(bytes)
@@ -64,7 +64,7 @@ fn maybe_decompress(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
 }
 
 pub fn load_path(path: &str) -> Result<Genome, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("impossibile leggere '{}': {}", path, e))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read '{}': {}", path, e))?;
     let name = std::path::Path::new(path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -79,7 +79,7 @@ pub fn load_bytes(name: &str, path: &str, bytes: Vec<u8>) -> Result<Genome, Stri
         Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
     };
     let format = detect_format(&text, name)
-        .ok_or_else(|| "formato non riconosciuto (attesi GenBank, EMBL, GFF3 o FASTA)".to_string())?;
+        .ok_or_else(|| "unrecognised file format (expected GenBank, EMBL, GFF3 or FASTA)".to_string())?;
     let mut warnings = Vec::new();
     let parsed: Vec<ParsedRecord> = match format {
         Format::GenBank => parse_genbank(&text, &mut warnings),
@@ -94,7 +94,7 @@ pub fn load_bytes(name: &str, path: &str, bytes: Vec<u8>) -> Result<Genome, Stri
             .collect(),
     };
     if parsed.is_empty() {
-        return Err("nessun record trovato nel file".into());
+        return Err("no records found in the file".into());
     }
     Ok(build_genome(name, path, format, parsed, warnings))
 }
@@ -118,7 +118,7 @@ pub fn build_genome(
         *n += 1;
         if *n > 1 {
             warnings.push(format!(
-                "nome di record duplicato '{}', rinominato '{}_{}'",
+                "duplicate record name '{}', renamed '{}_{}'",
                 rec.name, rec.name, n
             ));
             rec.name = format!("{}_{}", rec.name, n);
@@ -149,7 +149,7 @@ pub fn build_genome(
     if warnings.len() > MAX_WARNINGS {
         let extra = warnings.len() - MAX_WARNINGS;
         warnings.truncate(MAX_WARNINGS);
-        warnings.push(format!("... e altri {} avvisi", extra));
+        warnings.push(format!("... and {} more warnings", extra));
     }
 
     Genome {

@@ -116,7 +116,7 @@
 </script>
 
 <div class="overview" bind:this={host}>
-  <canvas bind:this={canvas} onmousedown={onDown} aria-label="Panoramica del contig: trascina il riquadro per spostarti"></canvas>
+  <canvas bind:this={canvas} onmousedown={onDown} aria-label="Overview of the contig: drag the box to move"></canvas>
   {#if currentRecord()}
     <span class="len">{bp(currentRecord()!.length)}</span>
   {/if}

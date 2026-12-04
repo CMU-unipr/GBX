@@ -68,7 +68,7 @@ fn main() {
         }
     }
     let server = Server::http(("127.0.0.1", port)).expect("cannot bind port");
-    eprintln!("Locus dev server on http://127.0.0.1:{}", port);
+    eprintln!("GBX dev server on http://127.0.0.1:{}", port);
 
     for mut req in server.incoming_requests() {
         let url = req.url().to_string();
@@ -84,7 +84,12 @@ fn main() {
                 let _ = req.respond(Response::from_string("bad body").with_status_code(400));
                 continue;
             }
-            let result = if cmd == "open_bytes" {
+            let result = if cmd == "example_dir" {
+                let d = std::env::var("GBX_EXAMPLE_DIR").unwrap_or_else(|_| "testdata/example".into());
+                std::fs::canonicalize(&d)
+                    .map(|p| serde_json::Value::String(p.to_string_lossy().into_owned()))
+                    .map_err(|e| format!("example data not found in '{}': {}", d, e))
+            } else if cmd == "open_bytes" {
                 let name = query
                     .split('&')
                     .find_map(|kv| kv.strip_prefix("name="))

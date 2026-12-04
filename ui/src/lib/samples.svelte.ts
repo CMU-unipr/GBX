@@ -50,6 +50,8 @@ export interface CountsData {
   features: { id: number; record: number; label: string; name: string; kind: string; product: string; length: number; start: number; end: number; strand: number }[];
   samples: { id: number; name: string; library: Library; fragments: number; stats: AssignStats }[];
   counts: number[][];
+  /** reads on the opposite strand of each gene (stranded libraries), per sample */
+  antisense: (number[] | null)[];
   /** feature id -> row */
   row: Map<number, number>;
 }
@@ -72,7 +74,225 @@ export const rna = $state({
   counts: null as CountsData | null,
   /** bumps when coverage must be re-fetched */
   version: 0,
+  /** differential expression */
+  de: null as DeData | null,
+  deBusy: false,
+  /** condition compared (B) against the reference (A) */
+  deB: '',
+  deA: '',
+  fdr: 0.05,
 });
+
+export interface DeGene {
+  baseMean: number;
+  meanA: number;
+  meanB: number;
+  log2fc: number;
+  lfcSe: number | null;
+  stat: number | null;
+  pvalue: number | null;
+  padj: number | null;
+  dispersion: number | null;
+}
+
+export interface DeData {
+  key: string;
+  a: string;
+  b: string;
+  nA: number;
+  nB: number;
+  tested: boolean;
+  note: string;
+  filterThreshold: number;
+  sizeFactors: { name: string; condition: string; factor: number }[];
+  featureIds: number[];
+  genes: DeGene[];
+  /** feature id -> row */
+  row: Map<number, number>;
+}
+
+/** Run the differential expression test between rna.deB and rna.deA. */
+export async function runDe(): Promise<void> {
+  const g = app.genome;
+  const done = rna.samples.filter((s) => s.status === 'done');
+  if (!g || !rna.deA || !rna.deB || rna.deA === rna.deB) return;
+  const used = done.filter((s) => s.condition === rna.deA || s.condition === rna.deB);
+  const key = `${g.id}:${rna.library}:${used.map((s) => s.id + s.condition).join(',')}:${rna.deA}:${rna.deB}:${rna.fdr}`;
+  if (rna.de?.key === key) return;
+  rna.deBusy = true;
+  try {
+    const r = await call<{ featureIds: number[]; result: { sizeFactors: number[]; genes: DeGene[]; tested: boolean; filterThreshold: number; note: string } }>(
+      'differential_expression',
+      {
+        genomeId: g.id,
+        sampleIds: used.map((s) => s.id),
+        groups: used.map((s) => (s.condition === rna.deA ? 0 : 1)),
+        library: rna.library,
+        fdr: rna.fdr,
+      },
+    );
+    const row = new Map<number, number>();
+    r.featureIds.forEach((id, i) => row.set(id, i));
+    rna.de = {
+      key,
+      a: rna.deA,
+      b: rna.deB,
+      nA: used.filter((s) => s.condition === rna.deA).length,
+      nB: used.filter((s) => s.condition === rna.deB).length,
+      tested: r.result.tested,
+      note: r.result.note,
+      filterThreshold: r.result.filterThreshold,
+      sizeFactors: used.map((s, k) => ({ name: s.name, condition: s.condition, factor: r.result.sizeFactors[k] })),
+      featureIds: r.featureIds,
+      genes: r.result.genes,
+      row,
+    };
+  } catch (e) {
+    notify(`Differential expression: ${e instanceof Error ? e.message : e}`, 'error', 8000);
+  } finally {
+    rna.deBusy = false;
+  }
+}
+
+/** Default comparison: the second condition against the first. */
+export function defaultComparison() {
+  const c = conditions();
+  if (c.length < 2) return;
+  if (!c.includes(rna.deA)) rna.deA = c[0];
+  if (!c.includes(rna.deB) || rna.deB === rna.deA) rna.deB = c.find((x) => x !== rna.deA) ?? c[1];
+}
+
+/** log2(normalised count + 1) matrix (samples × genes), size factors by median of ratios. */
+export function logNormalized(): { names: string[]; conds: string[]; m: number[][] } | null {
+  const c = rna.counts;
+  if (!c || c.counts.length < 2) return null;
+  const n = c.counts[0].length;
+  const sf = medianRatioFactors(c.counts);
+  const names = c.samples.map((s) => rna.samples.find((x) => x.id === s.id)?.name ?? s.name);
+  const conds = c.samples.map((s) => rna.samples.find((x) => x.id === s.id)?.condition ?? '');
+  const m = c.counts.map((col, j) => {
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = Math.log2(col[i] / sf[j] + 1);
+    return out;
+  });
+  return { names, conds, m };
+}
+
+function medianRatioFactors(counts: number[][]): number[] {
+  const n = counts[0].length;
+  const logs: number[][] = counts.map(() => []);
+  for (let i = 0; i < n; i++) {
+    if (counts.some((c) => c[i] === 0)) continue;
+    const lg = counts.map((c) => Math.log(c[i]));
+    const mean = lg.reduce((a, b) => a + b, 0) / lg.length;
+    lg.forEach((v, j) => logs[j].push(v - mean));
+  }
+  const raw = logs.map((v, j) => {
+    if (!v.length) return counts[j].reduce((a, b) => a + b, 0) || 1;
+    v.sort((a, b) => a - b);
+    return Math.exp(v[Math.floor(v.length / 2)]);
+  });
+  const g = Math.exp(raw.reduce((a, b) => a + Math.log(b), 0) / raw.length);
+  return raw.map((x) => x / g);
+}
+
+/** PCA on the most variable genes. Returns coordinates and explained variance. */
+export function pca(top = 500): { names: string[]; conds: string[]; pc1: number[]; pc2: number[]; var1: number; var2: number; genes: number } | null {
+  const d = logNormalized();
+  if (!d || d.m.length < 3) return null;
+  const ns = d.m.length;
+  const n = d.m[0].length;
+  const vars: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    let mu = 0;
+    for (let j = 0; j < ns; j++) mu += d.m[j][i];
+    mu /= ns;
+    let v = 0;
+    for (let j = 0; j < ns; j++) v += (d.m[j][i] - mu) ** 2;
+    vars.push([v, i]);
+  }
+  vars.sort((a, b) => b[0] - a[0]);
+  const idx = vars.slice(0, Math.min(top, n)).filter((x) => x[0] > 0).map((x) => x[1]);
+  if (idx.length < 2) return null;
+  // centred data X (ns × k); Gram matrix G = X Xᵀ (ns × ns)
+  const X = d.m.map((row) => idx.map((i) => row[i]));
+  for (let k = 0; k < idx.length; k++) {
+    let mu = 0;
+    for (let j = 0; j < ns; j++) mu += X[j][k];
+    mu /= ns;
+    for (let j = 0; j < ns; j++) X[j][k] -= mu;
+  }
+  const G = X.map((a) => X.map((b) => a.reduce((s, v, k) => s + v * b[k], 0)));
+  const { values, vectors } = jacobiEigen(G);
+  const order = values.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+  const total = values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+  const [e1, e2] = [order[0], order[1]];
+  const s1 = Math.sqrt(Math.max(0, values[e1])), s2 = Math.sqrt(Math.max(0, values[e2]));
+  return {
+    names: d.names,
+    conds: d.conds,
+    pc1: vectors.map((row) => row[e1] * s1),
+    pc2: vectors.map((row) => row[e2] * s2),
+    var1: Math.max(0, values[e1]) / total,
+    var2: Math.max(0, values[e2]) / total,
+    genes: idx.length,
+  };
+}
+
+/** Pearson correlation between samples on log2 normalised counts. */
+export function correlations(): { names: string[]; conds: string[]; r: number[][] } | null {
+  const d = logNormalized();
+  if (!d) return null;
+  const ns = d.m.length;
+  const r = Array.from({ length: ns }, () => new Array(ns).fill(1));
+  const stats = d.m.map((v) => {
+    const mu = v.reduce((a, b) => a + b, 0) / v.length;
+    const sd = Math.sqrt(v.reduce((a, b) => a + (b - mu) ** 2, 0));
+    return { mu, sd };
+  });
+  for (let a = 0; a < ns; a++)
+    for (let b = a + 1; b < ns; b++) {
+      let s = 0;
+      for (let i = 0; i < d.m[a].length; i++) s += (d.m[a][i] - stats[a].mu) * (d.m[b][i] - stats[b].mu);
+      r[a][b] = r[b][a] = s / (stats[a].sd * stats[b].sd || 1);
+    }
+  return { names: d.names, conds: d.conds, r };
+}
+
+/** Eigen-decomposition of a small symmetric matrix (cyclic Jacobi). */
+function jacobiEigen(A: number[][]): { values: number[]; vectors: number[][] } {
+  const n = A.length;
+  const a = A.map((r) => [...r]);
+  const v: number[][] = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+  for (let sweep = 0; sweep < 100; sweep++) {
+    let off = 0;
+    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += a[p][q] ** 2;
+    if (off < 1e-18) break;
+    for (let p = 0; p < n; p++)
+      for (let q = p + 1; q < n; q++) {
+        if (Math.abs(a[p][q]) < 1e-300) continue;
+        const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+        const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < n; k++) {
+          const akp = a[k][p], akq = a[k][q];
+          a[k][p] = c * akp - s * akq;
+          a[k][q] = s * akp + c * akq;
+        }
+        for (let k = 0; k < n; k++) {
+          const apk = a[p][k], aqk = a[q][k];
+          a[p][k] = c * apk - s * aqk;
+          a[q][k] = s * apk + c * aqk;
+        }
+        for (let k = 0; k < n; k++) {
+          const vkp = v[k][p], vkq = v[k][q];
+          v[k][p] = c * vkp - s * vkq;
+          v[k][q] = s * vkp + c * vkq;
+        }
+      }
+  }
+  return { values: a.map((r, i) => r[i]), vectors: v };
+}
 
 /** Condition from a sample name: "ctrl_1", "ctrl-rep2", "ctrlR3" → "ctrl". */
 export function guessCondition(name: string): string {
@@ -141,7 +361,7 @@ export async function addBams(paths: string[]) {
         countMultimapping: rna.countMultimapping,
       });
       if (s.unmatchedReferences.length) {
-        notify(`${s.name}: ${s.unmatchedReferences.length} sequenze del BAM non corrispondono al genoma (${s.unmatchedReferences.slice(0, 3).join(', ')})`, 'info', 8000);
+        notify(`${s.name}: ${s.unmatchedReferences.length} BAM sequences do not match the genome (${s.unmatchedReferences.slice(0, 3).join(', ')})`, 'info', 8000);
       }
     } catch (e) {
       notify(`${path.split(/[\\/]/).pop()}: ${e instanceof Error ? e.message : e}`, 'error', 10000);
@@ -179,6 +399,7 @@ export async function rescan() {
 export function resetSamples() {
   rna.samples = [];
   rna.counts = null;
+  rna.de = null;
   rna.expanded = null;
   rna.version++;
 }
@@ -200,6 +421,7 @@ export async function loadCounts() {
   const row = new Map<number, number>();
   c.features.forEach((f, i) => row.set(f.id, i));
   rna.counts = { ...c, key, row };
+  defaultComparison();
 }
 
 /** Normalised values of one sample column. */
@@ -213,4 +435,4 @@ export function normalized(col: number[], lengths: number[], unit: Unit): number
   return rates.map((r) => (r * 1e6) / rs);
 }
 
-export const UNIT_LABEL: Record<Unit, string> = { raw: 'Conteggi grezzi', cpm: 'CPM', rpkm: 'RPKM', tpm: 'TPM' };
+export const UNIT_LABEL: Record<Unit, string> = { raw: 'Raw counts', cpm: 'CPM', rpkm: 'RPKM', tpm: 'TPM' };

@@ -26,7 +26,7 @@ pub fn parse_embl(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedRecord> {
         if !r.sequence.is_empty() {
             r.length = r.sequence.len() as u64;
         } else {
-            warnings.push(format!("{}: nessuna sequenza nel file", label));
+            warnings.push(format!("{}: no sequence in the file", label));
         }
         if r.length == 0 {
             r.length = t.features.iter().map(|f| f.location.max_end()).max().unwrap_or(0);
@@ -102,7 +102,7 @@ pub fn parse_embl(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedRecord> {
         }
     }
     if in_record {
-        warnings.push("il file termina senza '//' dopo l'ultimo record".into());
+        warnings.push("the file ends without '//' after the last record".into());
         finish(&mut rec, &mut ft, &mut out, warnings);
     }
     out

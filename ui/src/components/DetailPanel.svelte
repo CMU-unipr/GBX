@@ -6,18 +6,20 @@
   import { copyText } from '../lib/api';
   import { kindStyle } from '../lib/colors';
   import { num, strandSymbol, wrap } from '../lib/format';
+  import HelpButton from './HelpButton.svelte';
 
   const d = $derived(app.detail);
   const quals = $derived((d?.qualifiers ?? []).filter(([k]) => k !== 'translation'));
   const product = $derived(d?.qualifiers.find(([k]) => k === 'product')?.[1] ?? '');
+  const locusTag = $derived(d?.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? '');
   let showDna = $state(false);
 
   async function copy(text: string, what: string) {
     try {
       await copyText(text);
-      notify(`${what} copiata negli appunti`);
+      notify(`${what} copied to the clipboard`);
     } catch {
-      notify('Impossibile accedere agli appunti', 'error');
+      notify('Cannot access the clipboard', 'error');
     }
   }
 
@@ -33,7 +35,7 @@
   }
 </script>
 
-<aside class="detail" aria-label="Dettagli della feature">
+<aside class="detail" aria-label="Feature details">
   {#if d}
     {@const f = d.feature}
     <header>
@@ -41,43 +43,44 @@
         <span class="sw" style:background={kindStyle(f.kind).fill}></span>
         <span>{kindStyle(f.kind).label}</span>
         {#if f.pseudo}<span class="tag">pseudogene</span>{/if}
-        {#if f.partial5 || f.partial3}<span class="tag">parziale</span>{/if}
-        <button class="close" onclick={() => selectFeature(null)} aria-label="Chiudi dettagli">×</button>
+        {#if f.partial5 || f.partial3}<span class="tag" title="The feature continues beyond the annotated ends (partial)">partial</span>{/if}
+        <button class="close" onclick={() => selectFeature(null)} aria-label="Close details">×</button>
       </div>
       <h2>{f.name}</h2>
+      {#if locusTag && locusTag !== f.name}<p class="ltag">{locusTag}</p>{/if}
       {#if product && product !== f.name}<p class="product">{product}</p>{/if}
     </header>
 
     <dl class="facts">
-      <dt>Posizione</dt>
+      <dt>Position</dt>
       <dd>{d.recordName}:{num(f.start + 1)}–{num(f.end)}</dd>
-      <dt>Filamento</dt>
-      <dd>{f.strand > 0 ? 'diretto (+)' : f.strand < 0 ? 'complementare (−)' : 'non specificato'}</dd>
-      <dt>Lunghezza</dt>
+      <dt>Strand</dt>
+      <dd>{f.strand > 0 ? 'forward (+), read left to right' : f.strand < 0 ? 'reverse (−), read right to left' : 'not specified'}</dd>
+      <dt>Length</dt>
       <dd>{num(d.length)} nt{#if d.protein}{' · '}{num(d.protein.length)} aa{/if}</dd>
       <dt>Location</dt>
       <dd class="mono loc">{d.location}</dd>
     </dl>
 
     {#if d.translationDiffers}
-      <p class="warn">La traduzione annotata non coincide con quella calcolata dalla sequenza (tabella {d.translTable}).</p>
+      <p class="warn">The annotated translation differs from the one computed from the sequence (genetic code {d.translTable}).</p>
     {/if}
     {#if d.hasRemote}
-      <p class="warn">Parte della location si riferisce a un'altra sequenza e non è mostrata.</p>
+      <p class="warn">Part of the location refers to another sequence and is not shown.</p>
     {/if}
 
-    <div class="step" role="group" aria-label="Feature vicine">
-      <button onclick={() => stepFeature(-1)} title="Feature precedente ([)">‹ Precedente</button>
-      <button onclick={() => stepFeature(1)} title="Feature successiva (])">Successiva ›</button>
+    <div class="step" role="group" aria-label="Neighbouring features">
+      <button onclick={() => stepFeature(-1)} title="Previous feature ([)">‹ Previous</button>
+      <button onclick={() => stepFeature(1)} title="Next feature (])">Next ›</button>
     </div>
 
     <div class="actions">
-      <button onclick={() => focusFeature(f)}>Centra</button>
+      <button onclick={() => focusFeature(f)}>Centre</button>
       {#if d.nucleotides}
-        <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.nucleotides)}\n`, 'Sequenza nucleotidica (FASTA)')}>Copia DNA</button>
+        <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.nucleotides)}\n`, 'DNA sequence (FASTA)')}>Copy DNA</button>
       {/if}
       {#if d.protein}
-        <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.protein)}\n`, 'Sequenza proteica (FASTA)')}>Copia proteina</button>
+        <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.protein)}\n`, 'Protein sequence (FASTA)')}>Copy protein</button>
       {/if}
     </div>
 
@@ -88,12 +91,12 @@
     {/if}
 
     <section>
-      <h3>Qualifier</h3>
+      <h3>Qualifiers <HelpButton id="features" /></h3>
       <dl class="quals">
         {#each quals as [k, v], i (i)}
           <dt>{k}</dt>
           <dd>
-            {#if v === ''}<span class="flag">sì</span>{:else if isLink(k, v)}<span class="mono">{v}</span>{:else}{v}{/if}
+            {#if v === ''}<span class="flag">yes</span>{:else if isLink(k, v)}<span class="mono">{v}</span>{:else}{v}{/if}
           </dd>
         {/each}
       </dl>
@@ -102,8 +105,8 @@
     {#if d.protein}
       <section>
         <h3>
-          Proteina
-          <span class="src">{d.proteinSource === 'annotation' ? 'dall’annotazione' : `calcolata, tabella ${d.translTable}`}</span>
+          Protein
+          <span class="src">{d.proteinSource === 'annotation' ? 'from the annotation' : `computed, genetic code ${d.translTable}`}</span>
         </h3>
         <pre class="seq">{d.protein}</pre>
       </section>
@@ -113,7 +116,7 @@
       <section>
         <h3>
           <button class="disclose" onclick={() => (showDna = !showDna)} aria-expanded={showDna}>
-            {showDna ? '▾' : '▸'} Sequenza nucleotidica
+            {showDna ? '▾' : '▸'} DNA sequence
           </button>
         </h3>
         {#if showDna}
@@ -175,6 +178,12 @@
     line-height: 1.2;
     font-weight: 700;
     word-break: break-word;
+  }
+  .ltag {
+    margin: 0 0 2px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink-muted);
   }
   .product {
     margin: 0;

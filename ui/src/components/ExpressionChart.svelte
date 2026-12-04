@@ -1,7 +1,8 @@
 <script lang="ts">
   // Expression of one gene across samples, grouped by condition.
   import { rna, conditionColor, conditions, normalized, UNIT_LABEL } from '../lib/samples.svelte';
-  import { num } from '../lib/format';
+  import { num, foldWords, dec } from '../lib/format';
+  import HelpButton from './HelpButton.svelte';
 
   let { featureId }: { featureId: number } = $props();
 
@@ -27,7 +28,7 @@
 
   const W = 300;
   const H = 120;
-  const fmt = (v: number) => (v >= 100 ? Math.round(v).toLocaleString('it-IT') : v.toLocaleString('it-IT', { maximumFractionDigits: v >= 10 ? 1 : 2 }));
+  const fmt = (v: number) => (v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toLocaleString('en-US', { maximumFractionDigits: v >= 10 ? 1 : 2 }));
 
   const layout = $derived.by(() => {
     if (!data) return [];
@@ -48,22 +49,30 @@
     });
   });
 
+  // prefer the comparison chosen in the Differential expression tab
   const lfc = $derived.by(() => {
     if (!data || data.groups.length < 2) return null;
-    const [a, b] = data.groups;
+    const a = data.groups.find((g) => g.cond === rna.deA) ?? data.groups[0];
+    const b = data.groups.find((g) => g.cond === rna.deB && g !== a) ?? data.groups.find((g) => g !== a)!;
     return { a: a.cond, b: b.cond, v: Math.log2((b.mean + 1) / (a.mean + 1)) };
+  });
+  const de = $derived.by(() => {
+    const d = rna.de;
+    if (!d) return null;
+    const i = d.row.get(featureId);
+    return i === undefined ? null : { d, g: d.genes[i] };
   });
 </script>
 
 {#if data}
   <section class="expr">
-    <h3>Espressione <span class="unit">{UNIT_LABEL[data.unit]}</span></h3>
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Espressione del gene nei campioni">
+    <h3>Expression <span class="unit">{UNIT_LABEL[data.unit]}</span> <HelpButton id="normalization" /></h3>
+    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Expression of the gene in each sample">
       <line x1="0" x2={W} y1={H - 14} y2={H - 14} class="axis" />
       {#each layout as g (g.cond)}
         {#each g.bars as b, k (k)}
           <rect x={b.x} y={H - 14 - b.h} width={g.bw} height={Math.max(0.5, b.h)} rx="2" fill={conditionColor(g.cond)} opacity="0.85">
-            <title>{b.name}: {fmt(b.value)} ({num(b.raw)} read)</title>
+            <title>{b.name}: {fmt(b.value)} ({num(b.raw)} reads)</title>
           </rect>
         {/each}
         <line x1={g.x0 - 2} x2={g.x1 + 2} y1={g.meanY} y2={g.meanY} class="mean" />
@@ -71,10 +80,20 @@
         <text x={(g.x0 + g.x1) / 2} y={Math.max(9, g.meanY - 4)} text-anchor="middle" class="val">{fmt(g.mean)}</text>
       {/each}
     </svg>
-    {#if lfc}
+    <p class="note">Bars are samples, the line is the mean of each condition.</p>
+    {#if de && de.g.padj !== null}
+      {@const g = de.g}
+      {@const padj = de.g.padj}
       <p class="lfc">
-        log2FC {lfc.b} vs {lfc.a}: <strong>{lfc.v.toLocaleString('it-IT', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}</strong>
-        <span>(esplorativo, su CPM medi)</span>
+        <strong>{padj < rna.fdr ? 'Differentially expressed' : 'Not significant'}</strong>
+        in {de.d.b} vs {de.d.a}: log2FC {dec(g.log2fc)} ({foldWords(g.log2fc, de.d.b)}), padj {padj < 0.001 ? padj.toExponential(1) : dec(padj, 3)}.
+        <HelpButton id="differential-expression" />
+      </p>
+    {:else if lfc}
+      <p class="lfc">
+        {lfc.b} vs {lfc.a}: log2FC <strong>{dec(lfc.v)}</strong>, {foldWords(lfc.v, lfc.b)}.
+        <span>Exploratory: computed on the mean {UNIT_LABEL[data.unit]}, no statistical test. Run the test in the Differential expression tab.</span>
+        <HelpButton id="log2fc" />
       </p>
     {/if}
   </section>
@@ -83,6 +102,11 @@
 <style>
   .expr {
     margin-top: 16px;
+  }
+  .note {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
   }
   h3 {
     font-size: 13px;

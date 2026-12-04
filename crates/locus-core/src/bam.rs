@@ -192,13 +192,13 @@ impl Sample {
     pub fn open(id: u32, genome_id: u32, path: &str, g: &Genome) -> Result<Sample, String> {
         let mut reader = File::open(path)
             .map(bam::io::Reader::new)
-            .map_err(|e| format!("impossibile aprire '{}': {}", path, e))?;
+            .map_err(|e| format!("cannot open '{}': {}", path, e))?;
         let header = reader
             .read_header()
-            .map_err(|e| format!("'{}' non sembra un file BAM valido: {}", path, e))?;
+            .map_err(|e| format!("'{}' does not look like a valid BAM file: {}", path, e))?;
         let index = bam::fs::read_associated_index(path).map_err(|_| {
             format!(
-                "manca l'indice di '{}': crea il file .bai con `samtools index` e riprova",
+                "the index of '{}' is missing: create the .bai file with `samtools index` and try again",
                 path
             )
         })?;
@@ -249,7 +249,7 @@ impl Sample {
         }
         if record_to_ref.iter().all(|r| r.is_none()) {
             return Err(format!(
-                "nessuna sequenza del BAM corrisponde al genoma aperto (nel BAM: {})",
+                "no sequence of the BAM matches the open genome (the BAM has: {})",
                 refs.keys()
                     .take(3)
                     .map(|k| String::from_utf8_lossy(k).into_owned())
@@ -541,7 +541,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
 
     let mut n: u64 = 0;
     for result in reader.records() {
-        let rec = result.map_err(|e| format!("errore di lettura del BAM: {}", e))?;
+        let rec = result.map_err(|e| format!("error reading the BAM: {}", e))?;
         n += 1;
         res.records_read += 1;
         let flags = rec.flags();
@@ -596,7 +596,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
         }
         if n % 65_536 == 0 {
             if sample.cancel.load(Ordering::Relaxed) {
-                return Err("annullato".into());
+                return Err("cancelled".into());
             }
             let pos = bytes_read.load(Ordering::Relaxed);
             sample
@@ -645,7 +645,7 @@ pub fn coverage(sample: &Sample, g: &Genome, record: usize, start: u64, end: u64
     let mut rv = vec![0f32; bins];
     let per_bin = span as f64 / bins as f64;
     if per_bin >= BIN as f64 {
-        let res = sample.result().ok_or("scansione non ancora terminata")?;
+        let res = sample.result().ok_or("analysis not finished yet")?;
         let (cf, cr) = &res.coverage[record];
         for i in 0..bins {
             let a = start as f64 + per_bin * i as f64;

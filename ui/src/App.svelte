@@ -9,8 +9,14 @@
   import Settings from './components/Settings.svelte';
   import SamplesPanel from './components/SamplesPanel.svelte';
   import CountsTable from './components/CountsTable.svelte';
-  import { rna, refreshSamples, resetSamples } from './lib/samples.svelte';
-  import { call, chooseFile, isDesktop, openFileObject, openPath, GENOME_EXTENSIONS, PROJECT_EXTENSIONS } from './lib/api';
+  import DEPanel from './components/DEPanel.svelte';
+  import SampleQC from './components/SampleQC.svelte';
+  import ContigTable from './components/ContigTable.svelte';
+  import SequencePane from './components/SequencePane.svelte';
+  import HelpCenter from './components/HelpCenter.svelte';
+  import HelpButton from './components/HelpButton.svelte';
+  import { rna, addBams, refreshSamples, resetSamples } from './lib/samples.svelte';
+  import { call, chooseFile, exampleDir, isDesktop, openFileObject, openPath, GENOME_EXTENSIONS, PROJECT_EXTENSIONS } from './lib/api';
   import { loadProject, saveProject } from './lib/project';
   import {
     app,
@@ -19,13 +25,16 @@
     historyForward,
     isDark,
     notify,
+    openHelp,
     pan,
     recordPlace,
     resetHistory,
+    saveSettings,
     selectFeature,
     setGenome,
     setView,
     stepFeature,
+    stepRecord,
     zoom,
   } from './lib/store.svelte';
   import { kindStyle } from './lib/colors';
@@ -37,9 +46,18 @@
   let dragOver = $state(false);
   let settingsOpen = $state(false);
   let warningsOpen = $state(false);
-  let tableH = $state(250);
-  let railTab = $state<'contig' | 'campioni'>('contig');
-  let bottomTab = $state<'feature' | 'conteggi'>('feature');
+  let tableH = $state(Math.round(Math.max(250, window.innerHeight * 0.33)));
+  let railTab = $state<'contigs' | 'samples'>('contigs');
+  type BottomTab = 'features' | 'expression' | 'de' | 'qc' | 'contigs';
+  let bottomTab = $state<BottomTab>('features');
+  let tableMax = $state(false);
+  const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
+    { id: 'features', label: 'Features', help: 'features', tip: 'All annotated features: filter, sort, export' },
+    { id: 'expression', label: 'Gene expression', help: 'normalization', tip: 'Reads per gene in each sample, as counts, CPM, TPM or RPKM' },
+    { id: 'de', label: 'Differential expression', help: 'differential-expression', tip: 'Which genes change between two conditions' },
+    { id: 'qc', label: 'Sample QC', help: 'qc', tip: 'Are the libraries healthy? Do replicates agree?' },
+    { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
+  ];
 
   const rec = $derived(currentRecord());
   // the side panel opens when there is something to show, so the view gets the width
@@ -62,11 +80,11 @@
     setGenome(g);
     refreshSamples().then(() => {
       if (rna.samples.length) {
-        railTab = 'campioni';
+        railTab = 'samples';
         app.railOpen = true;
       }
     });
-    notify(`Aperto ${g.name}: ${g.records.length} ${g.records.length === 1 ? 'sequenza' : 'sequenze'}, ${num(g.featureCount)} feature`);
+    notify(`Opened ${g.name}: ${g.records.length} ${g.records.length === 1 ? 'sequence' : 'sequences'}, ${num(g.featureCount)} features`);
   }
 
   async function run(task: () => Promise<GenomeInfo | null>) {
@@ -79,13 +97,33 @@
         if (prev && prev.id !== g.id) call('close_genome', { genomeId: prev.id }).catch(() => {});
       }
     } catch (e) {
-      notify(`Impossibile aprire il file: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+      notify(`Cannot open the file: ${e instanceof Error ? e.message : e}`, 'error', 9000);
     } finally {
       app.busy = false;
     }
   }
 
-  const isProject = (name: string) => name.toLowerCase().endsWith('.locus');
+  const isProject = (name: string) => /\.(gbx|locus)$/i.test(name);
+
+  /** Open the bundled example: a small genome with 3 control and 3 heat samples. */
+  async function tryExample() {
+    try {
+      const dir = await exampleDir();
+      const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/';
+      const p = (f: string) => dir.replace(/[\\/]$/, '') + sep + f;
+      await run(() => openPath(p('example_genome.gbk')));
+      if (!app.genome) return;
+      await addBams(['control_1', 'control_2', 'control_3', 'heat_1', 'heat_2', 'heat_3'].map((n) => p(`${n}.bam`)));
+      railTab = 'samples';
+      app.railOpen = true;
+      app.tableOpen = true;
+      bottomTab = 'de';
+      tableH = Math.round(Math.max(280, window.innerHeight * 0.34));
+      notify('Example loaded: 3 control and 3 heat-shock samples. Open the Guide (?) to learn what each panel shows.', 'info', 9000);
+    } catch (e) {
+      notify(`Cannot open the example data: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+    }
+  }
 
   async function openProjectText(text: string, path: string) {
     app.busy = true;
@@ -96,7 +134,7 @@
         if (prev && prev.id !== g.id) call('close_genome', { genomeId: prev.id }).catch(() => {});
       });
     } catch (e) {
-      notify(`Impossibile aprire il progetto: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+      notify(`Cannot open the project: ${e instanceof Error ? e.message : e}`, 'error', 9000);
     } finally {
       app.busy = false;
     }
@@ -138,6 +176,12 @@
     if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();
       if (app.genome) saveProject();
+      return;
+    }
+    if (e.key === 'F1' || (!typing && e.key === '?')) {
+      e.preventDefault();
+      if (app.help.open && e.key === '?') app.help.open = false;
+      else openHelp(app.help.topic ?? 'getting-started');
       return;
     }
     if ((mod && e.key.toLowerCase() === 'f') || (!typing && e.key === '/')) {
@@ -182,7 +226,19 @@
         stepFeature(-1);
         e.preventDefault();
         return;
+      case 'PageDown':
+        stepRecord(1);
+        e.preventDefault();
+        return;
+      case 'PageUp':
+        stepRecord(-1);
+        e.preventDefault();
+        return;
       case 'Escape':
+        if (app.help.open) {
+          app.help.open = false;
+          return;
+        }
         selectFeature(null);
         app.region = null;
         settingsOpen = false;
@@ -233,7 +289,7 @@
             dragOver = false;
             if (p.paths[0]) {
               const path = p.paths[0];
-              if (path.toLowerCase().endsWith('.bam') && app.genome) import('./lib/samples.svelte').then((m) => m.addBams(p.paths.filter((x) => x.toLowerCase().endsWith('.bam'))));
+              if (path.toLowerCase().endsWith('.bam') && app.genome) addBams(p.paths.filter((x) => x.toLowerCase().endsWith('.bam')));
               else openAnyPath(path);
             }
           }
@@ -262,31 +318,35 @@
   ondrop={onDrop}
 >
   <header class="top">
-    <div class="brand" aria-label="Locus">
+    <div class="brand" aria-label="GBX - Genome Browser X">
       <svg viewBox="0 0 28 16" aria-hidden="true"><path d="M1 3h19l6 5-6 5H1z" /></svg>
-      <span>Locus</span>
+      <span>GBX</span>
     </div>
-    <button class="primary" onclick={openFile} disabled={app.busy}>{app.busy ? 'Apertura…' : 'Apri file'}</button>
-    <button onclick={saveProject} disabled={!app.genome} title="Salva progetto: genoma, BAM, condizioni e posizione (Ctrl+S)">Salva progetto</button>
+    <button class="primary" onclick={openFile} disabled={app.busy}>{app.busy ? 'Opening…' : 'Open file'}</button>
+    <button onclick={saveProject} disabled={!app.genome} title="Save project: genome, BAM files, conditions and position (Ctrl+S)">Save project</button>
     <input bind:this={fileInput} type="file" hidden accept={[...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS].map((e) => '.' + e).join(',')} onchange={onFilePicked} />
-    <div class="nav" role="group" aria-label="Cronologia">
-      <button class="icon" onclick={historyBack} disabled={!app.genome} title="Indietro (Alt+←)" aria-label="Indietro">‹</button>
-      <button class="icon" onclick={historyForward} disabled={!app.genome} title="Avanti (Alt+→)" aria-label="Avanti">›</button>
+    <div class="nav" role="group" aria-label="History">
+      <button class="icon" onclick={historyBack} disabled={!app.genome} title="Back (Alt+←)" aria-label="Back">‹</button>
+      <button class="icon" onclick={historyForward} disabled={!app.genome} title="Forward (Alt+→)" aria-label="Forward">›</button>
     </div>
     <SearchBox bind:this={search} />
     <div class="nav" role="group" aria-label="Zoom">
-      <button class="icon" onclick={() => { zoom(2); recordPlace(); }} disabled={!app.genome} title="Riduci (−)" aria-label="Riduci zoom">−</button>
-      <button class="icon" onclick={() => { zoom(0.5); recordPlace(); }} disabled={!app.genome} title="Ingrandisci (+)" aria-label="Aumenta zoom">+</button>
-      <button onclick={() => { setView(0, rec?.length ?? 1); recordPlace(); }} disabled={!app.genome} title="Mostra tutta la sequenza (0)">Tutto</button>
+      <button class="icon" onclick={() => { zoom(2); recordPlace(); }} disabled={!app.genome} title="Zoom out (−)" aria-label="Zoom out">−</button>
+      <button class="icon" onclick={() => { zoom(0.5); recordPlace(); }} disabled={!app.genome} title="Zoom in (+)" aria-label="Zoom in">+</button>
+      <button onclick={() => { setView(0, rec?.length ?? 1); recordPlace(); }} disabled={!app.genome} title="Show the whole sequence (0)">All</button>
     </div>
     <div class="spacer"></div>
-    <div class="nav" role="group" aria-label="Pannelli">
-      <button class="toggle" class:on={app.railOpen} onclick={() => (app.railOpen = !app.railOpen)} title="Elenco contig">Contig</button>
-      <button class="toggle" class:on={app.tableOpen} onclick={() => (app.tableOpen = !app.tableOpen)} title="Tabella delle feature">Tabella</button>
-      <button class="toggle" class:on={app.detailOpen} onclick={() => (app.detailOpen = !app.detailOpen)} title="Pannello dettagli">Dettagli</button>
+    <div class="nav" role="group" aria-label="Panels">
+      <button class="toggle" class:on={app.railOpen} onclick={() => (app.railOpen = !app.railOpen)} title="Contigs and samples (left)">Left</button>
+      <button class="toggle" class:on={app.settings.showSeqPane} onclick={() => { app.settings.showSeqPane = !app.settings.showSeqPane; saveSettings(); }} title="Sequence pane: bases and six-frame translation under the view">Sequence</button>
+      <button class="toggle" class:on={app.tableOpen} onclick={() => (app.tableOpen = !app.tableOpen)} title="Tables and analyses (bottom)">Tables</button>
+      <button class="toggle" class:on={app.detailOpen} onclick={() => (app.detailOpen = !app.detailOpen)} title="Details of the selected gene (right)">Details</button>
     </div>
+    <button class="guide-btn" class:on={app.help.open} onclick={() => (app.help.open ? (app.help.open = false) : openHelp(app.help.topic ?? 'getting-started'))} title="Guide: what every panel does and how to read the results (F1)">
+      <span aria-hidden="true">?</span> Guide
+    </button>
     <div class="settings-wrap">
-      <button class="icon" onclick={() => (settingsOpen = !settingsOpen)} aria-expanded={settingsOpen} title="Impostazioni" aria-label="Impostazioni">
+      <button class="icon" onclick={() => (settingsOpen = !settingsOpen)} aria-expanded={settingsOpen} title="Settings" aria-label="Settings">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h9M15 6h2M3 14h2M8 14h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /><circle cx="13.5" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="1.7" /><circle cx="6.5" cy="14" r="2" fill="none" stroke="currentColor" stroke-width="1.7" /></svg>
       </button>
       {#if settingsOpen}
@@ -300,40 +360,62 @@
       {#if app.railOpen}
         <div class="rail">
           <div class="tabs" role="tablist">
-            <button role="tab" aria-selected={railTab === 'contig'} class:on={railTab === 'contig'} onclick={() => (railTab = 'contig')}>
-              Contig <span>{app.genome.records.length}</span>
+            <button role="tab" aria-selected={railTab === 'contigs'} class:on={railTab === 'contigs'} onclick={() => (railTab = 'contigs')}>
+              Contigs <span>{app.genome.records.length}</span>
             </button>
-            <button role="tab" aria-selected={railTab === 'campioni'} class:on={railTab === 'campioni'} onclick={() => (railTab = 'campioni')}>
-              Campioni <span>{rna.samples.length}</span>
+            <button role="tab" aria-selected={railTab === 'samples'} class:on={railTab === 'samples'} onclick={() => (railTab = 'samples')}>
+              Samples <span>{rna.samples.length}</span>
             </button>
           </div>
-          {#if railTab === 'contig'}<ContigRail />{:else}<SamplesPanel />{/if}
+          {#if railTab === 'contigs'}<ContigRail />{:else}<SamplesPanel />{/if}
         </div>
       {/if}
-      <div class="center" style:grid-template-rows={app.tableOpen ? `auto 1fr 6px ${tableH}px` : 'auto 1fr'}>
+      <div
+        class="center"
+        style:grid-template-rows={app.tableOpen ? (tableMax ? 'auto 0px 0px 6px 1fr' : `auto 1fr auto 6px ${tableH}px`) : 'auto 1fr auto'}
+      >
         <div class="record-head">
           <div class="title">
             <strong>{rec?.name}</strong>
             <span class="def">{rec?.definition}</span>
-            <span class="legend" aria-label="Legenda dei colori">
+            {#if app.genome.records.length > 1}
+              <span class="recnav">
+                <button class="icon sm" onclick={() => stepRecord(-1)} disabled={app.record === 0} title="Previous contig (PageUp)" aria-label="Previous contig">‹</button>
+                <span>{app.record + 1}/{app.genome.records.length}</span>
+                <button class="icon sm" onclick={() => stepRecord(1)} disabled={app.record === app.genome.records.length - 1} title="Next contig (PageDown)" aria-label="Next contig">›</button>
+              </span>
+            {/if}
+            <span class="legend" aria-label="Colour legend">
               {#each legend as [k] (k)}<span><i style:background={kindStyle(k).fill}></i>{k}</span>{/each}
               <span><i class="pseudo"></i>pseudo</span>
+              <HelpButton id="locus-view" />
             </span>
           </div>
           <Overview />
         </div>
-        <TrackView />
+        <div class="tv"><TrackView /></div>
+        {#if app.settings.showSeqPane && rec?.hasSequence && !(app.tableOpen && tableMax)}<SequencePane />{:else}<div></div>{/if}
         {#if app.tableOpen}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="splitter" onmousedown={startResize} title="Trascina per ridimensionare"></div>
+          <div class="splitter" onmousedown={startResize} title="Drag to resize"></div>
           <div class="bottom">
             <div class="tabs" role="tablist">
-              <button role="tab" aria-selected={bottomTab === 'feature'} class:on={bottomTab === 'feature'} onclick={() => (bottomTab = 'feature')}>Feature</button>
-              <button role="tab" aria-selected={bottomTab === 'conteggi'} class:on={bottomTab === 'conteggi'} onclick={() => (bottomTab = 'conteggi')}>
-                Conteggi per gene{#if rna.samples.length}<span>{rna.samples.length} campioni</span>{/if}
-              </button>
+              {#each BOTTOM_TABS as t (t.id)}
+                <button role="tab" aria-selected={bottomTab === t.id} class:on={bottomTab === t.id} onclick={() => (bottomTab = t.id)} title={t.tip}>
+                  {t.label}
+                  {#if t.id === 'expression' && rna.samples.length}<span>{rna.samples.length}</span>{/if}
+                  {#if t.id === 'contigs'}<span>{app.genome.records.length}</span>{/if}
+                </button>
+              {/each}
+              <span class="tabsp"></span>
+              <HelpButton id={BOTTOM_TABS.find((t) => t.id === bottomTab)?.help ?? 'getting-started'} />
+              <button class="icon sm" onclick={() => (tableMax = !tableMax)} title={tableMax ? 'Restore the view' : 'Enlarge the table'} aria-label={tableMax ? 'Restore' : 'Enlarge'}>{tableMax ? '▾' : '▴'}</button>
             </div>
-            {#if bottomTab === 'feature'}<FeatureTable />{:else}<CountsTable />{/if}
+            {#if bottomTab === 'features'}<FeatureTable />
+            {:else if bottomTab === 'expression'}<CountsTable />
+            {:else if bottomTab === 'de'}<DEPanel />
+            {:else if bottomTab === 'qc'}<SampleQC />
+            {:else}<ContigTable />{/if}
           </div>
         {/if}
       </div>
@@ -346,11 +428,25 @@
           <path d="M4 8h70l14 12-14 12H4z" class="g1" />
           <path d="M116 26H62l-10 7 10 7h54z" class="g2" transform="translate(0 -2)" />
         </svg>
-        <h1>Apri un genoma</h1>
-        <p>GenBank anche con molti record, EMBL, GFF3 o FASTA, anche compressi in .gz, oppure un progetto .locus salvato. Trascina qui il file oppure sceglilo dal disco.</p>
-        <button class="primary big" onclick={openFile} disabled={app.busy}>{app.busy ? 'Apertura…' : 'Scegli un file'}</button>
-        <p class="keys">Scorciatoie: <kbd>Ctrl</kbd>+<kbd>O</kbd> apri · <kbd>/</kbd> cerca · <kbd>←</kbd><kbd>→</kbd> sposta · <kbd>+</kbd><kbd>−</kbd> zoom · <kbd>[</kbd><kbd>]</kbd> feature precedente e successiva · <kbd>Maiusc</kbd>+trascina seleziona una regione</p>
+        <h1>Open a genome</h1>
+        <p>GenBank (also NCBI files with many contigs), EMBL, GFF3 or FASTA, also compressed as .gz, or a saved .gbx project. Drop the file here or choose it from disk.</p>
+        <div class="startbtns">
+          <button class="primary big" onclick={openFile} disabled={app.busy}>{app.busy ? 'Opening…' : 'Choose a file'}</button>
+          <button class="big" onclick={tryExample} disabled={app.busy}>Try the example data</button>
+        </div>
+        <p class="exnote">The example is a small simulated bacterial genome with three control and three heat-shock RNA-seq samples, to try every function.</p>
       </div>
+      <section class="steps" aria-label="Getting started">
+        <h2>What you can do <HelpButton id="getting-started" label="Getting started guide" /></h2>
+        <ol>
+          <li><strong>Explore the genome.</strong> Search genes by name, locus tag or product across all contigs; read genes, reading frames, DNA and protein. <HelpButton id="locus-view" /></li>
+          <li><strong>Add RNA-seq data.</strong> Load BAM files, give each sample a condition; see coverage and individual reads. <HelpButton id="rnaseq-basics" /></li>
+          <li><strong>Measure expression.</strong> Reads per gene counted like featureCounts, as CPM, TPM or RPKM. <HelpButton id="normalization" /></li>
+          <li><strong>Compare conditions.</strong> A DESeq2-style test with MA and volcano plots, and sample quality checks with PCA. <HelpButton id="differential-expression" /></li>
+          <li><strong>Design qPCR primers</strong> to validate a gene, checked for specificity on the whole genome. <HelpButton id="primers" /></li>
+        </ol>
+        <p class="keys">Shortcuts: <kbd>Ctrl</kbd>+<kbd>O</kbd> open · <kbd>/</kbd> search · <kbd>←</kbd><kbd>→</kbd> move · <kbd>+</kbd><kbd>−</kbd> zoom · <kbd>[</kbd><kbd>]</kbd> previous/next gene · <kbd>PgUp</kbd><kbd>PgDn</kbd> previous/next contig · <kbd>Shift</kbd>+drag select a region · <kbd>F1</kbd> guide</p>
+      </section>
     </main>
   {/if}
 
@@ -358,26 +454,26 @@
     {#if app.genome}
       <span class="file" title={app.genome.path}>{app.genome.name}</span>
       <span>{app.genome.format.toUpperCase()}</span>
-      <span>{bp(app.genome.totalLength)} in {app.genome.records.length} {app.genome.records.length === 1 ? 'sequenza' : 'sequenze'}</span>
+      <span>{bp(app.genome.totalLength)} in {app.genome.records.length} {app.genome.records.length === 1 ? 'sequence' : 'sequences'}</span>
       {#if rec}
-        <span class="num">Vista {num(app.start + 1)}–{num(app.end)} ({bp(app.end - app.start)})</span>
-        {#if app.hoverPos !== null}<span class="num">Cursore {rec.name}:{num(Math.floor(app.hoverPos) + 1)}</span>{/if}
+        <span class="num">View {num(app.start + 1)}–{num(app.end)} ({bp(app.end - app.start)})</span>
+        {#if app.hoverPos !== null}<span class="num">Cursor {rec.name}:{num(Math.floor(app.hoverPos) + 1)}</span>{/if}
       {/if}
       {#if app.genome.warnings.length}
-        <button class="warnbtn" onclick={() => (warningsOpen = !warningsOpen)}>{app.genome.warnings.length} avvisi</button>
+        <button class="warnbtn" onclick={() => (warningsOpen = !warningsOpen)}>{app.genome.warnings.length} warnings</button>
       {/if}
     {:else}
-      <span>Nessun file aperto</span>
+      <span>No file open</span>
     {/if}
     <span class="spacer"></span>
     {#if app.message}<span class="msg" class:error={app.messageKind === 'error'} role="status">{app.message}</span>{/if}
   </footer>
 
   {#if warningsOpen && app.genome}
-    <div class="warnings" role="dialog" aria-label="Avvisi di lettura">
+    <div class="warnings" role="dialog" aria-label="Reading warnings">
       <header>
-        <strong>Avvisi durante la lettura</strong>
-        <button class="icon" onclick={() => (warningsOpen = false)} aria-label="Chiudi">×</button>
+        <strong>Warnings while reading the file</strong>
+        <button class="icon" onclick={() => (warningsOpen = false)} aria-label="Close">×</button>
       </header>
       <ul>
         {#each app.genome.warnings as w, i (i)}<li>{w}</li>{/each}
@@ -386,8 +482,10 @@
   {/if}
 
   {#if dragOver && app.genome}
-    <div class="dropveil">Rilascia per aprire il file</div>
+    <div class="dropveil">Drop to open the file</div>
   {/if}
+
+  {#if app.help.open}<HelpCenter />{/if}
 </div>
 
 <style>
@@ -486,6 +584,7 @@
   }
   .legend {
     display: flex;
+    align-items: center;
     gap: 12px;
     flex: none;
     font-size: 12px;
@@ -566,10 +665,102 @@
     background: var(--hover);
   }
   .empty {
-    display: grid;
-    place-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    align-content: center;
+    gap: 28px;
     padding: 24px;
     background: var(--track-bg);
+    overflow-y: auto;
+  }
+  .startbtns {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .drop .exnote {
+    font-size: 12.5px;
+    margin: 14px auto 0;
+  }
+  .steps {
+    max-width: 470px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px 24px;
+  }
+  .steps h2 {
+    font-size: 16px;
+    margin: 0 0 10px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .steps ol {
+    margin: 0;
+    padding-left: 20px;
+    display: grid;
+    gap: 9px;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .steps .keys {
+    margin: 14px 0 0;
+    font-size: 12px;
+    color: var(--ink-muted);
+    line-height: 1.8;
+  }
+  .tv {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .recnav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    flex: none;
+    align-self: center;
+  }
+  .icon.sm {
+    height: 22px;
+    width: 22px;
+    min-width: 22px;
+    font-size: 14px;
+  }
+  .tabsp {
+    flex: 1;
+  }
+  .tabs :global(.help) {
+    align-self: center;
+    margin-right: 4px;
+  }
+  .tabs .icon.sm {
+    align-self: center;
+    margin-bottom: 2px;
+  }
+  .guide-btn {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-weight: 700;
+  }
+  .guide-btn span {
+    width: 18px;
+    height: 18px;
+    line-height: 18px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 12px;
+    text-align: center;
+  }
+  .guide-btn.on {
+    border-color: var(--accent);
   }
   .drop {
     max-width: 580px;
@@ -605,10 +796,6 @@
     line-height: 1.55;
     margin: 0 auto 22px;
     max-width: 44ch;
-  }
-  .drop .keys {
-    margin: 22px 0 0;
-    font-size: 12.5px;
   }
   .status {
     display: flex;

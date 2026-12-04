@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Locus",
-  "version": "0.2.0",
-  "identifier": "app.locus.genomebrowser",
+  "productName": "GBX",
+  "version": "0.3.0",
+  "identifier": "it.unipr.gbx",
   "build": {
     "beforeDevCommand": "npm --prefix ui run dev",
     "beforeBuildCommand": "npm --prefix ui run build",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Locus",
+        "title": "GBX - Genome Browser X",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
@@ -28,8 +28,8 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
-    "shortDescription": "Genome browser",
-    "longDescription": "Locus is a modern genome browser for GenBank, EMBL, GFF3 and FASTA files.",
+    "shortDescription": "Genome Browser X",
+    "longDescription": "GBX (Genome Browser X) is a modern genome browser for GenBank, EMBL, GFF3 and FASTA files, with RNA-seq coverage, counts, differential expression and qPCR primer design, explained step by step.",
     "copyright": "MIT License",
     "icon": [
       "icons/32x32.png",
@@ -40,23 +40,43 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["gb", "gbk", "gbff", "genbank"],
+        "ext": [
+          "gb",
+          "gbk",
+          "gbff",
+          "genbank"
+        ],
         "name": "GenBank",
         "description": "GenBank genome annotation",
         "role": "Viewer"
       },
       {
-        "ext": ["embl"],
+        "ext": [
+          "embl"
+        ],
         "name": "EMBL",
         "description": "EMBL genome annotation",
         "role": "Viewer"
+      },
+      {
+        "ext": [
+          "gbx"
+        ],
+        "name": "GBX project",
+        "description": "GBX project",
+        "role": "Editor"
       }
     ],
     "macOS": {
       "minimumSystemVersion": "11.0"
     },
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" }
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    },
+    "resources": {
+      "../testdata/example/": "example/"
     }
   }
 }

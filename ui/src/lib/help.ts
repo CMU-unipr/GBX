@@ -1,0 +1,569 @@
+// In-app guide. Every panel has a "?" button that opens one of these topics.
+// Text is written for people who are new to genomics and RNA-seq.
+// Mini-markup: paragraphs separated by blank lines, "- " for list items,
+// **bold**, `code`, and [[topic-id|link text]] for links to other topics.
+
+export interface HelpTopic {
+  id: string;
+  title: string;
+  /** one-line answer shown first */
+  summary: string;
+  sections: { heading: string; body: string }[];
+  group: 'Start' | 'Genome' | 'RNA-seq' | 'Statistics' | 'Tools';
+}
+
+export const TOPICS: HelpTopic[] = [
+  {
+    id: 'getting-started',
+    group: 'Start',
+    title: 'Getting started',
+    summary: 'Open a genome, explore it, then add RNA-seq data to measure and compare gene expression.',
+    sections: [
+      {
+        heading: 'The usual path',
+        body: `1. **Open a genome**: a GenBank (.gb, .gbk, .gbff), EMBL, GFF3 or FASTA file. Multi-record files with many contigs are fully supported. See [[genome-files]].
+2. **Explore**: search a gene, zoom into a locus, read the sequence and the six reading frames. See [[locus-view]].
+3. **Add RNA-seq data**: in the **Samples** tab add your BAM files (with their .bai index) and give each one a condition, for example "control" and "heat". See [[rnaseq-basics]].
+4. **Look at expression**: the **Expression** tab lists reads per gene, normalised as CPM, TPM or RPKM. See [[normalization]].
+5. **Compare conditions**: the **Differential expression** tab tests which genes change, with plots that show the result at a glance. See [[differential-expression]].
+6. **Check your samples**: the **Sample QC** tab tells you whether the libraries look healthy and whether replicates agree. See [[qc]] and [[pca]].
+7. **Save a project** (Ctrl+S) to reopen everything later.`,
+      },
+      {
+        heading: 'No data yet?',
+        body: `Use **Try the example data** on the start screen. It opens a small synthetic bacterial genome with three "control" and three "heat" RNA-seq samples, so every function can be tried and learned without your own files.`,
+      },
+      {
+        heading: 'Moving around',
+        body: `- Drag the view to move, use the mouse wheel to zoom.
+- Drag on the ruler to zoom into a region; Shift + drag to select a region and work with its sequence.
+- Keyboard: \`/\` search, \`←\` \`→\` move, \`+\` \`−\` zoom, \`0\` whole sequence, \`[\` \`]\` previous/next gene, \`PageUp\` \`PageDown\` previous/next contig, \`Esc\` clear the selection.`,
+      },
+    ],
+  },
+  {
+    id: 'genome-files',
+    group: 'Genome',
+    title: 'Genome files and records',
+    summary: 'A genome file holds one or more records (sequences), each with its annotated features.',
+    sections: [
+      {
+        heading: 'What it is',
+        body: `A **record** is one continuous DNA sequence: a chromosome, a plasmid or a contig of a draft assembly. A **multi-record** file (common when you download an assembly from NCBI) contains many of them one after the other. GBX reads them all and lists them in the **Contigs** tab.
+
+Formats:
+- **GenBank** and **EMBL**: sequence plus annotation (genes, CDS, RNAs...) in one file.
+- **GFF3**: annotation only, optionally followed by the sequence after a \`##FASTA\` line.
+- **FASTA**: sequence only, no annotation.
+Files compressed with gzip (.gz) are opened directly.`,
+      },
+      {
+        heading: 'Warnings',
+        body: `If something in the file cannot be read (for example an unusual location), GBX skips that item and reports it in **warnings** at the bottom of the window. The rest of the file is still usable.`,
+      },
+    ],
+  },
+  {
+    id: 'contigs',
+    group: 'Genome',
+    title: 'Contigs and the contig table',
+    summary: 'Each contig is a separate sequence; the table compares their size, GC content, genes and RNA-seq coverage.',
+    sections: [
+      {
+        heading: 'What it is',
+        body: `A **contig** is a stretch of sequence assembled from sequencing reads. A finished bacterial genome usually has one circular chromosome and possibly plasmids; a draft assembly has many linear contigs.
+
+The **Contigs** tab on the left lists them with their length; click one to show it. The **Contigs** table at the bottom adds GC content, number of genes and, when samples are loaded, the mean read depth of each sample on each contig.`,
+      },
+      {
+        heading: 'How to read the table',
+        body: `- **GC %**: fraction of G and C bases. A contig with a GC content very different from the chromosome may come from a plasmid, a phage or a contaminant.
+- **Genes / CDS / RNA**: annotated features on the contig.
+- **Mean depth**: average number of reads covering each base. In RNA-seq it reflects how much the contig is transcribed; comparing a plasmid with the chromosome shows whether plasmid genes are, on average, more or less expressed.`,
+      },
+      {
+        heading: 'Searching across contigs',
+        body: `The search box at the top always searches **all contigs** at once. Results show the contig name next to each hit; choosing a result jumps to that contig.`,
+      },
+    ],
+  },
+  {
+    id: 'features',
+    group: 'Genome',
+    title: 'Features, locus tags and qualifiers',
+    summary: 'Features are annotated regions such as genes and CDS; qualifiers describe them.',
+    sections: [
+      {
+        heading: 'Common feature types',
+        body: `- **gene**: the region of a gene.
+- **CDS** (coding sequence): the part translated into protein, from the start codon to the stop codon.
+- **rRNA**, **tRNA**, **ncRNA**: RNA genes that are not translated.
+- **pseudogene** (drawn with stripes): a gene that lost its function, for example because of a frameshift or an early stop codon.
+- **misc_feature**, **repeat_region**, **mobile_element**, **regulatory**: other annotated elements.`,
+      },
+      {
+        heading: 'Qualifiers',
+        body: `Each feature has qualifiers such as:
+- **locus_tag**: a unique identifier of the gene in this genome (for example \`LBL_RS16960\`). It is the most reliable way to name a gene.
+- **gene**: the short gene name, when known (for example \`dnaA\`).
+- **product**: what the gene makes (for example "chromosome partitioning protein ParA").
+- **protein_id**, **db_xref**: links to databases.
+- **translation**: the protein sequence.
+In **Settings → Gene labels** you choose whether arrows show the locus tag, the gene name or the product.`,
+      },
+      {
+        heading: 'Why genes appear twice in the file',
+        body: `NCBI files usually contain a **gene** feature and a **CDS** (or RNA) feature for the same gene. GBX hides the gene copy by default so each gene is drawn once; turn this off in Settings if you want to see both.`,
+      },
+    ],
+  },
+  {
+    id: 'locus-view',
+    group: 'Genome',
+    title: 'Reading the locus view',
+    summary: 'From top to bottom: ruler, GC content, genes on the forward strand, reading frames, DNA, reverse frames, genes on the reverse strand, RNA-seq tracks.',
+    sections: [
+      {
+        heading: 'What you see',
+        body: `- **Ruler**: positions on the sequence (1-based, as in GenBank).
+- **GC plot**: GC content along the view; the dashed line is the average of the whole sequence.
+- **Genes above the DNA** are on the **forward (+) strand** and are read left to right; **genes below** are on the **reverse (−) strand** and are read right to left. The arrow head points to the end of the gene (3′ end).
+- **Reading frames** +1, +2, +3 and −1, −2, −3 show stop codons as dark ticks; each CDS is also drawn as a band on the frame it uses. See [[reading-frames]].
+- **DNA**: the two strands, written as letters when you zoom in enough.
+- **RNA-seq tracks** (when samples are loaded): coverage of each sample. See [[coverage]].`,
+      },
+      {
+        heading: 'The sequence pane',
+        body: `Below the main view, the **sequence pane** always shows the bases and the six-frame translation of a short window, like the lower panel of Artemis. Click a gene or an empty point of the main view to move it there, or drag inside the pane. The window it shows is outlined in the main view.`,
+      },
+      {
+        heading: 'Colours',
+        body: `Colours mark the feature type; the legend is at the top right of the view. Striped features are pseudogenes. A thick outline marks the selected feature.`,
+      },
+    ],
+  },
+  {
+    id: 'reading-frames',
+    group: 'Genome',
+    title: 'Reading frames, stop codons and ORFs',
+    summary: 'DNA can be read in three ways on each strand; long stretches without stop codons (ORFs) are where genes are.',
+    sections: [
+      {
+        heading: 'What it is',
+        body: `Proteins are encoded by **codons**, groups of three bases. Depending on where you start, each strand can be read in three **frames**, so there are six frames in total: +1, +2, +3 on the forward strand and −1, −2, −3 on the reverse strand.
+
+Three codons (TAA, TAG, TGA in the bacterial code) are **stop codons**: translation ends there. In random DNA a stop codon appears about every 20 codons, so a long region without stops in one frame — an **open reading frame (ORF)** — usually means a real gene.`,
+      },
+      {
+        heading: 'How to read it',
+        body: `- Dark ticks are stop codons, green ticks are ATG start codons.
+- Each annotated CDS is shaded on its frame: you should see a long gap between stops exactly under it.
+- A CDS that jumps from one frame row to another contains a **frameshift** (for example the prfB gene, which uses a programmed +1 frameshift).
+- Zoom in to read the amino acids: those inside a CDS are in bold, stops are red boxes, methionines (M) are green.`,
+      },
+      {
+        heading: 'Genetic code',
+        body: `Bacteria, archaea and plastids use code 11; Mycoplasma uses code 4, where TGA is not a stop. Change it in Settings if your organism uses another code.`,
+      },
+    ],
+  },
+  {
+    id: 'gc-content',
+    group: 'Genome',
+    title: 'GC content',
+    summary: 'The share of G and C bases along the sequence; unusual values point to horizontally acquired DNA.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `The purple line is the GC fraction in windows along the view; the dashed line is the average of the whole sequence. Regions clearly below or above the average for several kilobases are often **genomic islands**, prophages or plasmid-derived regions, which came from organisms with a different GC content.`,
+      },
+    ],
+  },
+  {
+    id: 'region',
+    group: 'Genome',
+    title: 'Selecting a region',
+    summary: 'Hold Shift and drag in the view to select any stretch of DNA, then copy or translate it.',
+    sections: [
+      {
+        heading: 'What you can do',
+        body: `The side panel shows the length and GC content of the selection and lets you copy the sequence, its reverse complement (the other strand read 5′→3′) or its translation in any of the six frames. Use it to check a promoter, an intergenic region or a short ORF.`,
+      },
+    ],
+  },
+  {
+    id: 'rnaseq-basics',
+    group: 'RNA-seq',
+    title: 'RNA-seq in a nutshell',
+    summary: 'RNA is converted to DNA, sequenced as short reads and aligned to the genome; more reads on a gene means more RNA from that gene.',
+    sections: [
+      {
+        heading: 'From cells to BAM files',
+        body: `1. RNA is extracted from the cells, often after removing ribosomal RNA (rRNA), which is otherwise the vast majority.
+2. It is converted to DNA and sequenced as millions of short **reads**.
+3. An aligner (for example Bowtie2, BWA or STAR) finds where each read comes from in the genome and writes a **BAM** file.
+4. The BAM is sorted by position and indexed (\`samtools index\`), which creates the **.bai** file GBX needs to jump quickly to any region.`,
+      },
+      {
+        heading: 'What GBX does with it',
+        body: `- Draws the **coverage** (how many reads cover each base) and, zoomed in, the reads themselves.
+- Counts reads per gene exactly as featureCounts does (see [[counting]]).
+- Normalises counts so samples and genes can be compared (see [[normalization]]).
+- Tests differences between conditions (see [[differential-expression]]).`,
+      },
+      {
+        heading: 'Matching BAM and genome',
+        body: `The sequence names in the BAM must correspond to the records of the genome (for example \`NZ_CP009072.1\`). GBX matches them by name, accession or version, and as a last resort by length; names that do not match are reported.`,
+      },
+    ],
+  },
+  {
+    id: 'samples',
+    group: 'RNA-seq',
+    title: 'Samples, conditions and replicates',
+    summary: 'Each BAM is a sample; samples grown in the same way form a condition; samples of one condition are replicates.',
+    sections: [
+      {
+        heading: 'Setting them up',
+        body: `Add BAM files in the **Samples** tab (or drag them into the window). GBX guesses the condition from the file name — \`heat_1\`, \`heat_2\` → "heat" — and you can change it. Name and condition are saved in the project.`,
+      },
+      {
+        heading: 'Replicates matter',
+        body: `**Biological replicates** are independent cultures grown in the same condition. They tell you how much expression varies by chance, which is what a statistical test needs. See [[replicates]].`,
+      },
+    ],
+  },
+  {
+    id: 'replicates',
+    group: 'Statistics',
+    title: 'One replicate or three?',
+    summary: 'With one sample per condition you can only see fold changes; with replicates you can tell real changes from noise.',
+    sections: [
+      {
+        heading: 'Why',
+        body: `Two cultures grown in the same way never give exactly the same counts. Without replicates there is no way to know whether a two-fold difference is a real effect or ordinary variation, so no p-value can be computed honestly.`,
+      },
+      {
+        heading: 'What GBX does',
+        body: `- **1 sample per condition**: fold changes only, shown as exploratory. Treat them as hypotheses and confirm interesting genes by qPCR (GBX can design the primers).
+- **2 samples in a condition**: a test is possible but weak.
+- **3 or more per condition**: the recommended minimum; the test can estimate the variability of each gene.`,
+      },
+    ],
+  },
+  {
+    id: 'library-types',
+    group: 'RNA-seq',
+    title: 'Library type: stranded or not',
+    summary: 'A stranded library remembers which DNA strand the RNA came from; GBX detects the type automatically.',
+    sections: [
+      {
+        heading: 'The three types',
+        body: `- **Stranded reverse** (dUTP, Illumina TruSeq Stranded, most common): read 1 lies on the strand **opposite** to the gene.
+- **Stranded forward** (for example some ligation kits): read 1 lies on the **same** strand as the gene.
+- **Unstranded**: reads come from both strands at random; you cannot tell sense from antisense RNA.`,
+      },
+      {
+        heading: 'Why it matters',
+        body: `With a stranded library GBX counts only reads in the right orientation, separates overlapping genes on opposite strands, and can measure **antisense** transcription (see [[antisense]]). Using the wrong type gives almost empty counts (or counts that belong to the other strand).`,
+      },
+      {
+        heading: 'Automatic detection',
+        body: `GBX looks at reads that fall on a single gene: if more than 75% are on the gene's strand the library is "forward", if fewer than 25% it is "reverse", otherwise "unstranded". The detected type is shown for each sample; you can override it in the Samples tab.`,
+      },
+    ],
+  },
+  {
+    id: 'coverage',
+    group: 'RNA-seq',
+    title: 'Reading the coverage tracks',
+    summary: 'The height of each track is how many reads cover each position; for stranded data, + strand RNA goes up and − strand RNA goes down.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `- One track per sample, coloured by condition.
+- **Stranded libraries**: the part above the line is RNA from the **+ strand** (genes drawn above the DNA), the paler part below the line is RNA from the **− strand**.
+- **Unstranded**: one area, both strands together.
+- All tracks share **the same scale**, written at the top right, so heights can be compared between samples.`,
+      },
+      {
+        heading: 'Normalised depth',
+        body: `With **normalised coverage** on (the default), depth is divided by the number of reads in the sample and multiplied by one million ("per million reads"). This makes a sample sequenced twice as deeply look the same as the others.`,
+      },
+      {
+        heading: 'Scale and peaks',
+        body: `rRNA genes are often thousands of times more covered than other genes. The linear scale is therefore cut near the 90th percentile of what is visible: peaks above it are flattened and marked with a dark cap. Use the **logarithmic scale** to see high and low expression together.`,
+      },
+    ],
+  },
+  {
+    id: 'reads',
+    group: 'RNA-seq',
+    title: 'Reading individual reads',
+    summary: 'Click "Reads" on a sample to see its reads when zoomed to 50 kb or less.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `- Blue reads come from RNA of the **+ strand**, orange from the **− strand** (for unstranded data: the strand the read aligned to).
+- Coloured ticks inside a read are **mismatches** to the genome (the colour is the base in the read). A mismatch at the same position in most reads suggests a real mutation (SNP) in your strain.
+- A thin dark line is a **deletion**, a purple mark an **insertion**.
+- Pale reads map to several places in the genome (multi-mapping) or have a low mapping quality; they are not counted.
+- With very many reads, an even sample is drawn and the total is shown.`,
+      },
+    ],
+  },
+  {
+    id: 'counting',
+    group: 'RNA-seq',
+    title: 'How reads are counted',
+    summary: 'A read (or read pair) is counted for a gene when it overlaps that gene, and only that gene, by at least one base — exactly as featureCounts does.',
+    sections: [
+      {
+        heading: 'The rules',
+        body: `- A read must overlap the gene by at least 1 base, on the right strand for stranded libraries.
+- A read overlapping **two genes** is **ambiguous** and not counted (common in operons where genes overlap).
+- Reads that map to several places (**multi-mapping**, NH > 1), secondary and supplementary alignments are skipped.
+- In paired-end data each **fragment** (read pair) counts once. If the two reads touch different genes, the gene touched by both wins.
+- Counted features: CDS, rRNA, tRNA and other RNA genes, plus genes without a CDS/RNA child.`,
+      },
+      {
+        heading: 'Verified',
+        body: `GBX was checked against featureCounts 2.0.6 on single-end and paired-end data, for all three library types: the counts are identical.`,
+      },
+      {
+        heading: 'Filters',
+        body: `In the Samples tab you can require a minimum mapping quality (MAPQ) or include multi-mapping reads. Changing them re-reads the BAM files.`,
+      },
+    ],
+  },
+  {
+    id: 'normalization',
+    group: 'RNA-seq',
+    title: 'Raw counts, CPM, RPKM and TPM',
+    summary: 'Raw counts depend on sequencing depth and gene length; normalised values correct for one or both.',
+    sections: [
+      {
+        heading: 'The four units',
+        body: `- **Raw counts**: reads assigned to the gene. Needed by statistical tools such as DESeq2 and edgeR. Not comparable between samples with different depth.
+- **CPM** (counts per million) = count ÷ total counted reads × 1,000,000. Corrects for sequencing depth. Use it to compare **the same gene between samples**.
+- **RPKM** (reads per kilobase per million; called FPKM for read pairs) = CPM ÷ gene length in kb. Corrects for depth and length.
+- **TPM** (transcripts per million) = (count ÷ length) rescaled so that every sample sums to 1,000,000. Like RPKM but the totals are equal in every sample, so the share of each gene is directly comparable. Use TPM to compare **different genes within a sample**.`,
+      },
+      {
+        heading: 'A worked example',
+        body: `A gene of 2,000 bp has 500 reads in a sample with 10 million counted reads.
+- CPM = 500 ÷ 10,000,000 × 1,000,000 = **50**
+- RPKM = 50 ÷ 2 kb = **25**
+A gene of 1,000 bp with 250 reads has the same RPKM (25): per base of gene it is equally expressed, even though it has half the reads.`,
+      },
+      {
+        heading: 'Pitfalls',
+        body: `- None of these units is used for statistical testing; tests use raw counts with size factors (see [[differential-expression]]).
+- If one gene takes a large share of the reads (rRNA, for example), CPM and TPM of all other genes go down. The size factors used by the test are robust to this.`,
+      },
+    ],
+  },
+  {
+    id: 'qc',
+    group: 'RNA-seq',
+    title: 'Sample quality: what the numbers mean',
+    summary: 'A healthy library has most reads assigned to genes, little rRNA (if depleted) and replicates that agree.',
+    sections: [
+      {
+        heading: 'Metrics',
+        body: `- **Reads (or pairs)**: how many passed the filters. GBX judges them as reads assigned per gene: 300 or more is plenty, below 50 counts get noisy. For a bacterium with 4,000 genes, a few million reads is plenty.
+- **Assigned**: share counted on genes. Above 70% is good; much lower values suggest the wrong library type, the wrong genome, or many intergenic reads.
+- **Ambiguous**: reads on two overlapping genes. A few percent is normal.
+- **No feature**: reads outside annotated genes (intergenic RNA, unannotated genes, genomic DNA contamination).
+- **rRNA**: share of assigned reads on rRNA genes. Total RNA without depletion is often 80–95% rRNA; after depletion 1–20% is typical. A high value leaves fewer reads for mRNA.
+- **Multi-mapping**: reads that map to repeated regions (rRNA operons, transposons); they are not counted.`,
+      },
+      {
+        heading: 'Traffic lights',
+        body: `GBX colours each value green (fine), amber (worth a look) or red (likely problem) using the ranges above. They are guidelines, not hard rules: what matters most is that samples you compare are similar to each other.`,
+      },
+    ],
+  },
+  {
+    id: 'pca',
+    group: 'Statistics',
+    title: 'PCA and sample correlation',
+    summary: 'Both show whether replicates resemble each other more than they resemble the other condition.',
+    sections: [
+      {
+        heading: 'PCA (principal component analysis)',
+        body: `Each sample is a point; samples with similar expression across many genes are close together. PC1 (horizontal) is the direction along which the samples differ the most, PC2 the second; the percentages say how much of the total variation each axis explains.
+
+**Good result**: replicates of a condition cluster together, conditions are separated, usually along PC1. **Warning signs**: a replicate far from its group (possible outlier or sample swap), or conditions mixed together (small effect, or a batch effect stronger than the condition).
+
+GBX uses the 500 most variable genes, on log2 of normalised counts plus one.`,
+      },
+      {
+        heading: 'Correlation heatmap',
+        body: `Each cell is the Pearson correlation between two samples, computed on log2 normalised counts. Values close to 1 (dark) mean very similar profiles. Replicates typically correlate above 0.95; a sample with clearly lower values than its replicates deserves a check.`,
+      },
+    ],
+  },
+  {
+    id: 'log2fc',
+    group: 'Statistics',
+    title: 'Fold change and log2 fold change',
+    summary: 'The fold change is how many times higher a gene is in one condition; log2 makes up and down changes symmetric.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `log2 fold change (log2FC) of condition B versus condition A:
+- **0**: no change
+- **1**: twice as high in B; **2**: four times; **3**: eight times
+- **−1**: half in B; **−2**: a quarter
+The fold change itself is 2^log2FC. GBX also writes it in words, for example "about 6.2× higher in heat".`,
+      },
+      {
+        heading: 'Pitfalls',
+        body: `Large fold changes on genes with very few reads are unreliable: going from 1 to 4 reads is "4×" but means little. Look at the mean expression and at the adjusted p-value, not only at the fold change.`,
+      },
+    ],
+  },
+  {
+    id: 'differential-expression',
+    group: 'Statistics',
+    title: 'Differential expression',
+    summary: 'For every gene, GBX estimates the fold change between two conditions and how likely such a change is to arise by chance.',
+    sections: [
+      {
+        heading: 'What the test does',
+        body: `GBX follows the method of **DESeq2**, the most used tool for this task:
+1. **Size factors** make samples comparable despite different sequencing depth (median-of-ratios method).
+2. For each gene it estimates how variable expression is between replicates (the **dispersion**), borrowing information from genes with similar expression so that estimates are stable with few replicates.
+3. A **Wald test** compares the two condition means and gives a **p-value**.
+4. P-values are corrected for testing thousands of genes at once (**Benjamini–Hochberg**), giving the **adjusted p-value (padj)**.`,
+      },
+      {
+        heading: 'How to read the results',
+        body: `- **padj** below the chosen threshold (usually 0.05) = the gene is called **differentially expressed**. With padj < 0.05, about 5% of the called genes are expected to be false positives (this is the false discovery rate, FDR).
+- **log2FC** tells direction and size (see [[log2fc]]). Positive = higher in the compared condition.
+- **Base mean** is the average normalised count: low values mean few reads and less reliable results.
+- Genes without padj were filtered out because their expression was too low to have a chance of being significant (independent filtering), or they have no reads.`,
+      },
+      {
+        heading: 'How reliable is it?',
+        body: `On simulated data with known changes (3 vs 3 samples), GBX's fold changes correlate 0.9998 with DESeq2, it found 290 of the 292 genes DESeq2 called at padj < 0.05, and its observed false discovery rate (4.8%) was within the nominal 5%. DESeq2 is slightly more conservative (it also handles outlier samples and shrinks fold changes). Use GBX to explore and to choose genes to validate; for a publication, confirm with DESeq2 (the **Export for DESeq2** button writes the input it needs).`,
+      },
+      {
+        heading: 'Without replicates',
+        body: `With one sample per condition only fold changes are shown: see [[replicates]].`,
+      },
+    ],
+  },
+  {
+    id: 'ma-plot',
+    group: 'Statistics',
+    title: 'MA plot',
+    summary: 'Fold change against mean expression: significant genes stand out from the cloud.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `- Horizontal axis: mean expression (log scale); vertical axis: log2 fold change.
+- Each dot is a gene. Grey dots are not significant; coloured dots are significant (red up, blue down).
+- The cloud is wide on the left because genes with few reads have noisy fold changes, and narrow on the right. A significant gene on the right with a modest fold change can be more trustworthy than a large fold change on the far left.
+- Click a dot to open the gene.`,
+      },
+    ],
+  },
+  {
+    id: 'volcano-plot',
+    group: 'Statistics',
+    title: 'Volcano plot',
+    summary: 'Size of the change against its statistical support: the most interesting genes are top left and top right.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `- Horizontal axis: log2 fold change (left = lower, right = higher in the compared condition).
+- Vertical axis: −log10 of the adjusted p-value: 2 means padj = 0.01, 5 means 0.00001. Higher = stronger evidence.
+- The dashed lines mark the significance threshold and a two-fold change.
+- Genes high up and far from the centre change a lot **and** reliably. Click a dot to open the gene.`,
+      },
+    ],
+  },
+  {
+    id: 'antisense',
+    group: 'RNA-seq',
+    title: 'Antisense transcription',
+    summary: 'RNA made from the strand opposite to a gene; only stranded libraries can measure it.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `The **Antisense** column gives, for each gene, the reads on the opposite strand as a percentage of the reads on the gene's own strand. A few percent is common background. Clearly higher values point to an antisense RNA, an overlapping gene on the other strand, or read-through from a neighbouring gene; look at the coverage tracks to tell them apart.`,
+      },
+    ],
+  },
+  {
+    id: 'primers',
+    group: 'Tools',
+    title: 'Designing qPCR primers',
+    summary: 'GBX proposes primer pairs for a gene and checks on the whole genome that they amplify only that gene.',
+    sections: [
+      {
+        heading: 'How it works',
+        body: `Primers are short DNA pieces (18–25 bases) that start the PCR copy of a region. For qPCR GBX looks for pairs that give a product of 70–200 bp inside the gene and ranks them by quality.`,
+      },
+      {
+        heading: 'What the numbers mean',
+        body: `- **Tm** (melting temperature): the temperature at which half of the primer is bound. Both primers should have a similar Tm, here around 60 °C. GBX uses the nearest-neighbour model (SantaLucia 1998) with standard qPCR salt conditions; values match Biopython's calculation.
+- **GC %**: 40–60% gives stable but specific binding.
+- **G/C clamp**: one to three G or C among the last five bases helps the primer's end bind.
+- Primers must not bind to themselves (**hairpins**) or to each other (**dimers**), which would make false signal.
+- **Specific**: the pair produces a single product on the whole genome open in GBX.`,
+      },
+      {
+        heading: 'Using the results',
+        body: `**Show** highlights the primers and the amplicon in the view; **Copy** gives the names and sequences ready to order. Primers should still be tested in the lab (melting curve with a single peak, efficiency 90–110%).`,
+      },
+    ],
+  },
+  {
+    id: 'projects',
+    group: 'Tools',
+    title: 'Projects',
+    summary: 'A .gbx project file remembers the genome, the BAM files, their conditions, the settings and where you were.',
+    sections: [
+      {
+        heading: 'Using projects',
+        body: `Press **Save project** (Ctrl+S) and choose where to save it; open it later like any file. If you move the project together with its data files, GBX also looks for the files next to the project.`,
+      },
+    ],
+  },
+];
+
+export const GLOSSARY: [string, string][] = [
+  ['Alignment', 'Finding where a sequencing read comes from in the genome.'],
+  ['BAM / BAI', 'Binary file of aligned reads, and its index for fast access.'],
+  ['Base mean', 'Average normalised count of a gene across samples.'],
+  ['CDS', 'Coding sequence: the part of a gene translated into protein.'],
+  ['Codon', 'Three bases that encode one amino acid or a stop.'],
+  ['Contig', 'A continuous assembled sequence.'],
+  ['Coverage / depth', 'Number of reads covering a base.'],
+  ['CPM', 'Counts per million counted reads.'],
+  ['Dispersion', 'How much a gene’s expression varies between replicates beyond chance sampling.'],
+  ['FDR', 'False discovery rate: expected share of false positives among called genes.'],
+  ['Fragment', 'The piece of RNA/DNA sequenced; in paired-end data both reads come from one fragment.'],
+  ['Frameshift', 'A shift of the reading frame inside a gene.'],
+  ['GC content', 'Share of G and C bases.'],
+  ['Locus tag', 'Unique identifier of a gene in a genome annotation.'],
+  ['log2FC', 'Base-2 logarithm of the fold change: 1 = 2×, −1 = half.'],
+  ['MAPQ', 'Mapping quality: confidence that a read is placed correctly.'],
+  ['Multi-mapping read', 'A read that fits equally well in more than one place.'],
+  ['ORF', 'Open reading frame: a stretch without stop codons in one frame.'],
+  ['padj', 'P-value adjusted for testing many genes.'],
+  ['Paired-end', 'Sequencing both ends of each fragment.'],
+  ['Replicate', 'An independent sample of the same condition.'],
+  ['RPKM / FPKM', 'Reads (fragments) per kilobase of gene per million reads.'],
+  ['Size factor', 'Scaling factor that corrects for sequencing depth in the test.'],
+  ['Stranded library', 'A library that keeps the information on the RNA strand.'],
+  ['Strand (+/−)', 'One of the two DNA strands; genes on + are read left to right.'],
+  ['TPM', 'Transcripts per million: length-corrected, sums to one million per sample.'],
+];
+
+export function topic(id: string): HelpTopic | undefined {
+  return TOPICS.find((t) => t.id === id);
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isDesktop } from '../lib/api';
   import { num } from '../lib/format';
+  import HelpButton from './HelpButton.svelte';
   import {
     rna,
     addBams,
@@ -22,18 +23,18 @@
 
   const detected = $derived.by(() => {
     const libs = new Set(rna.samples.filter((s) => s.result).map((s) => s.result!.inferredLibrary));
-    return libs.size === 1 ? [...libs][0] : libs.size > 1 ? 'misto' : null;
+    return libs.size === 1 ? [...libs][0] : libs.size > 1 ? 'mixed' : null;
   });
 
   const LIB_LABEL: Record<string, string> = {
-    unstranded: 'non stranded',
-    forward: 'stranded diretta',
-    reverse: 'stranded inversa',
-    misto: 'diverso tra i campioni',
+    unstranded: 'unstranded',
+    forward: 'stranded forward',
+    reverse: 'stranded reverse',
+    mixed: 'different between samples',
   };
 
   function pct(a: number, b: number) {
-    return b ? `${((a / b) * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 })}%` : '—';
+    return b ? `${((a / b) * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}%` : '—';
   }
 
   function qc(s: Sample) {
@@ -70,23 +71,23 @@
   }
 </script>
 
-<section class="samples" aria-label="Campioni RNA-seq">
+<section class="samples" aria-label="RNA-seq samples">
   <div class="add">
-    <button class="primary" onclick={onAdd}>Aggiungi BAM</button>
+    <div class="addrow"><button class="primary" onclick={onAdd}>Add BAM files</button><HelpButton id="samples" /></div>
     {#if !isDesktop}
       <div class="pathrow">
         <input
           id="bam-path"
           type="text"
-          placeholder="Percorso del file .bam"
+          placeholder="Path of the .bam file"
           bind:value={pathInput}
           onkeydown={(e) => e.key === 'Enter' && addFromInput()}
-          aria-label="Percorso del file BAM"
+          aria-label="Path of the BAM file"
         />
-        <button onclick={addFromInput} disabled={!pathInput.trim()}>Aggiungi</button>
+        <button onclick={addFromInput} disabled={!pathInput.trim()}>Add</button>
       </div>
     {/if}
-    <p class="hint">Serve l'indice accanto al BAM (.bai o .csi). Le sequenze del BAM vengono associate al genoma per nome.</p>
+    <p class="hint">Each BAM needs its index next to it (.bai or .csi, made by <code>samtools index</code>). BAM sequences are matched to the genome by name.</p>
   </div>
 
   {#if rna.samples.length}
@@ -95,12 +96,12 @@
         <li class:expanded={rna.expanded === s.id}>
           <div class="row1">
             <span class="dot" style:background={conditionColor(s.condition)}></span>
-            <input class="name" bind:value={s.name} aria-label="Nome del campione" />
-            <button class="icon x" onclick={() => removeSample(s.id)} aria-label="Rimuovi {s.name}" title="Rimuovi">×</button>
+            <input class="name" bind:value={s.name} aria-label="Sample name" />
+            <button class="icon x" onclick={() => removeSample(s.id)} aria-label="Remove {s.name}" title="Remove">×</button>
           </div>
           <div class="row2">
             <label>
-              Condizione
+              Condition
               <input class="cond" bind:value={s.condition} list="cond-list" onchange={() => rna.version++} />
             </label>
             <button
@@ -108,23 +109,23 @@
               class:on={rna.expanded === s.id}
               onclick={() => (rna.expanded = rna.expanded === s.id ? null : s.id)}
               disabled={s.status !== 'done'}
-              title="Mostra le singole read nella vista (fino a 50 kb)"
+              title="Show the individual reads in the view (up to 50 kb)"
             >
-              Read
+              Reads
             </button>
           </div>
           {#if s.status === 'running'}
-            <div class="progress" aria-label="Analisi in corso"><span style:width="{Math.max(3, s.progress * 100)}%"></span></div>
-            <p class="meta">Analisi del BAM… {Math.round(s.progress * 100)}%</p>
+            <div class="progress" aria-label="Reading the BAM"><span style:width="{Math.max(3, s.progress * 100)}%"></span></div>
+            <p class="meta">Reading the BAM… {Math.round(s.progress * 100)}%</p>
           {:else if s.status === 'failed'}
             <p class="meta err">{s.error}</p>
           {:else if s.result}
             {@const q = qc(s)}
             <p class="meta">
-              {num(q.frag)} {s.result.paired ? 'coppie' : 'read'} · {LIB_LABEL[libraryOf(s)]}
+              {num(q.frag)} {s.result.paired ? 'read pairs' : 'reads'} · {LIB_LABEL[libraryOf(s)]}
             </p>
             <p class="meta">
-              Assegnate {pct(q.st.assigned, q.frag)}, ambigue {pct(q.st.ambiguous, q.frag)}, di cui rRNA {pct(q.rrna, q.st.assigned)}
+              Assigned to genes {pct(q.st.assigned, q.frag)} · rRNA {pct(q.rrna, q.st.assigned)} of assigned
             </p>
           {/if}
         </li>
@@ -135,38 +136,38 @@
     </datalist>
 
     <fieldset>
-      <legend>Tipo di libreria</legend>
+      <legend>Library type <HelpButton id="library-types" /></legend>
       <select value={rna.library} onchange={(e) => setLibrary((e.target as HTMLSelectElement).value)}>
-        <option value="auto">Automatico{detected ? ` (rilevato: ${LIB_LABEL[detected]})` : ''}</option>
-        <option value="unstranded">Non stranded</option>
-        <option value="forward">Stranded diretta (read 1 sul filamento del gene)</option>
-        <option value="reverse">Stranded inversa (dUTP, TruSeq)</option>
+        <option value="auto">Automatic{detected ? ` (detected: ${LIB_LABEL[detected]})` : ''}</option>
+        <option value="unstranded">Unstranded</option>
+        <option value="forward">Stranded forward (read 1 on the gene strand)</option>
+        <option value="reverse">Stranded reverse (dUTP, TruSeq)</option>
       </select>
       <label class="check">
         <input type="checkbox" bind:checked={rna.normalize} onchange={() => rna.version++} />
-        Copertura normalizzata per profondità (per milione di read)
+        Normalise coverage by sequencing depth (per million reads) <HelpButton id="coverage" />
       </label>
       <label class="check">
         <input type="checkbox" checked={rna.scale === 'log'} onchange={(e) => (rna.scale = (e.target as HTMLInputElement).checked ? 'log' : 'linear')} />
-        Scala logaritmica della copertura
+        Logarithmic coverage scale
       </label>
     </fieldset>
 
     <fieldset>
-      <legend>Filtri dei conteggi</legend>
+      <legend>Counting filters <HelpButton id="counting" /></legend>
       <label class="inline">
-        MAPQ minimo
+        Minimum MAPQ
         <input type="number" min="0" max="60" bind:value={mapq} />
       </label>
       <label class="check">
         <input type="checkbox" bind:checked={multi} />
-        Conta anche le read multi-mapping (NH &gt; 1)
+        Also count multi-mapping reads (NH &gt; 1)
       </label>
-      <button onclick={apply} disabled={!changed}>Applica e rianalizza</button>
-      <p class="hint">Le regole seguono featureCounts: una read conta se si sovrappone a un solo gene; le coppie paired-end contano una volta.</p>
+      <button onclick={apply} disabled={!changed}>Apply and re-read the BAM files</button>
+      <p class="hint">Same rules as featureCounts: a read counts when it overlaps exactly one gene; a read pair counts once.</p>
     </fieldset>
   {:else}
-    <p class="empty">Aggiungi uno o più BAM allineati su questo genoma per vedere copertura, read e conteggi per gene. Assegna a ogni campione la sua condizione per confrontarle.</p>
+    <p class="empty">Add one or more BAM files aligned to this genome to see coverage, reads and counts per gene. Give each sample its condition (for example control, heat) to compare them. One sample per condition shows fold changes; three per condition allow a statistical test.</p>
   {/if}
 </section>
 
@@ -181,6 +182,14 @@
   .add {
     display: grid;
     gap: 8px;
+  }
+  .addrow {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .addrow .primary {
+    flex: 1;
   }
   .pathrow {
     display: grid;

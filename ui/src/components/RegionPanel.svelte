@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpButton from './HelpButton.svelte';
   import { app, notify, setView, recordPlace } from '../lib/store.svelte';
   import { call, copyText } from '../lib/api';
   import { codeById, codonAA, complement } from '../lib/seq';
@@ -58,9 +59,9 @@
   async function copy(text: string, what: string) {
     try {
       await copyText(text);
-      notify(`${what} copiata negli appunti`);
+      notify(`${what} copied to the clipboard`);
     } catch {
-      notify('Impossibile accedere agli appunti', 'error');
+      notify('Cannot access the clipboard', 'error');
     }
   }
 </script>
@@ -68,41 +69,41 @@
 {#if r}
   <header>
     <div class="kindline">
-      <span>Regione selezionata</span>
-      <button class="close" onclick={() => (app.region = null)} aria-label="Annulla selezione">×</button>
+      <span>Selected region</span> <HelpButton id="region" />
+      <button class="close" onclick={() => (app.region = null)} aria-label="Clear the selection">×</button>
     </div>
     <h2>{num(r.end - r.start)} bp</h2>
     <p class="where">{recName}:{num(r.start + 1)}–{num(r.end)}</p>
   </header>
 
   <dl class="facts">
-    <dt>Contenuto GC</dt>
-    <dd>{gc === null ? '—' : `${gc.toLocaleString('it-IT', { maximumFractionDigits: 1 })}%`}</dd>
+    <dt>GC content</dt>
+    <dd>{gc === null ? '—' : `${gc.toLocaleString('en-US', { maximumFractionDigits: 1 })}%`}</dd>
   </dl>
 
   {#if !hasSeq}
-    <p class="note">Questa sequenza non contiene basi nel file.</p>
+    <p class="note">This sequence has no bases in the file.</p>
   {:else if r.end - r.start > MAX}
-    <p class="note">Regione troppo grande per copiarla (oltre {num(MAX)} bp).</p>
+    <p class="note">The region is too large to copy (over {num(MAX)} bp).</p>
   {:else}
     <div class="actions">
-      <button onclick={() => { setView(r.start, r.end); recordPlace(); }}>Zoom sulla regione</button>
-      <button onclick={() => copy(`>${header}\n${wrap(seq)}\n`, 'Sequenza (FASTA)')} disabled={!seq}>Copia sequenza</button>
-      <button onclick={() => copy(`>${header} reverse complement\n${wrap(revcomp(seq))}\n`, 'Sequenza complementare inversa')} disabled={!seq}>Copia complementare inversa</button>
+      <button onclick={() => { setView(r.start, r.end); recordPlace(); }}>Zoom to the region</button>
+      <button onclick={() => copy(`>${header}\n${wrap(seq)}\n`, 'Sequence (FASTA)')} disabled={!seq}>Copy sequence</button>
+      <button onclick={() => copy(`>${header} reverse complement\n${wrap(revcomp(seq))}\n`, 'Reverse complement')} disabled={!seq}>Copy reverse complement</button>
     </div>
 
     <section>
-      <h3>Traduzione</h3>
-      <div class="frames" role="group" aria-label="Frame di lettura">
+      <h3>Translation <HelpButton id="reading-frames" /></h3>
+      <div class="frames" role="group" aria-label="Reading frame">
         {#each [1, 2, 3, -1, -2, -3] as f (f)}
           <button class:on={frame === f} onclick={() => (frame = f)}>{f > 0 ? `+${f}` : `−${-f}`}</button>
         {/each}
       </div>
       <pre class="seq">{translation}</pre>
-      <button class="copy-aa" onclick={() => copy(`>${header} frame ${frame > 0 ? '+' : '−'}${Math.abs(frame)}\n${wrap(translation)}\n`, 'Traduzione')} disabled={!translation}>Copia traduzione</button>
+      <button class="copy-aa" onclick={() => copy(`>${header} frame ${frame > 0 ? '+' : '−'}${Math.abs(frame)}\n${wrap(translation)}\n`, 'Translation')} disabled={!translation}>Copy translation</button>
     </section>
   {/if}
-  <p class="hint">Suggerimento: tieni premuto Maiusc e trascina nella vista per selezionare un'altra regione.</p>
+  <p class="hint">Tip: hold Shift and drag in the view to select another region.</p>
 {/if}
 
 <style>

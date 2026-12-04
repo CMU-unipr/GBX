@@ -980,6 +980,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx"
+version = "0.3.0"
+dependencies = [
+ "locus-core",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+]
+
+[[package]]
 name = "gdk"
 version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1909,19 +1920,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "locus"
-version = "0.2.0"
-dependencies = [
- "locus-core",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
-]
-
-[[package]]
 name = "locus-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "noodles",
@@ -1931,7 +1931,7 @@ dependencies = [
 
 [[package]]
 name = "locus-dev"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "locus-core",
  "serde_json",

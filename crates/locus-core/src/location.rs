@@ -21,7 +21,7 @@ struct Parser<'a> {
 pub fn parse_location(text: &str) -> Result<Location, String> {
     let cleaned: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if cleaned.is_empty() {
-        return Err("location vuota".into());
+        return Err("empty location".into());
     }
     let mut p = Parser {
         s: &cleaned,
@@ -31,7 +31,7 @@ pub fn parse_location(text: &str) -> Result<Location, String> {
     let spans = p.expr()?;
     if p.pos != p.s.len() {
         return Err(format!(
-            "testo inatteso in posizione {} nella location '{}'",
+            "unexpected text at position {} in location '{}'",
             p.pos + 1,
             text.trim()
         ));
@@ -72,7 +72,7 @@ impl<'a> Parser<'a> {
             Ok(())
         } else {
             Err(format!(
-                "atteso '{}' in posizione {}",
+                "expected '{}' at position {}",
                 c as char,
                 self.pos + 1
             ))
@@ -130,7 +130,7 @@ impl<'a> Parser<'a> {
                     }
                     Vec::new()
                 }
-                other => return Err(format!("operatore di location sconosciuto '{}'", other)),
+                other => return Err(format!("unknown location operator '{}'", other)),
             };
             self.expect(b')')?;
             return Ok(out);
@@ -219,12 +219,12 @@ impl<'a> Parser<'a> {
             }
         }
         if start == self.pos {
-            return Err(format!("atteso un numero in posizione {}", self.pos + 1));
+            return Err(format!("expected a number at position {}", self.pos + 1));
         }
         let n: u64 = std::str::from_utf8(&self.s[start..self.pos])
             .unwrap()
             .parse()
-            .map_err(|_| "numero troppo grande".to_string())?;
+            .map_err(|_| "number too large".to_string())?;
         // a trailing '>' after a number (e.g. "100>") is tolerated as partial
         if self.eat(b'>') {
             self.flags.high_partial = true;

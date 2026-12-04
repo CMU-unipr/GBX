@@ -1,8 +1,8 @@
 {
-  "name": "locus",
-  "version": "0.2.0",
+  "name": "gbx",
+  "version": "0.3.0",
   "private": true,
-  "description": "Locus: a modern genome browser",
+  "description": "GBX - Genome Browser X",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

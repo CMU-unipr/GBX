@@ -1,13 +1,13 @@
 [package]
-name = "locus"
-description = "Locus: a modern genome browser"
+name = "gbx"
+description = "GBX - Genome Browser X"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-default-run = "locus"
+default-run = "gbx"
 
 [lib]
-name = "locus_app"
+name = "gbx_app"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

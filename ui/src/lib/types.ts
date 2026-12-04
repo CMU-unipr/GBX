@@ -40,6 +40,9 @@ export interface FeatureLite {
   partial3?: boolean;
   wraps?: boolean;
   codonStart?: number;
+  locusTag?: string;
+  product?: string;
+  gene?: string;
 }
 
 export interface FeatureDetail {

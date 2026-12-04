@@ -4,6 +4,7 @@
   import { CODES } from '../lib/seq';
   import { kindStyle } from '../lib/colors';
   import { num } from '../lib/format';
+  import HelpButton from './HelpButton.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
   let panel: HTMLDivElement;
@@ -30,26 +31,36 @@
   });
 </script>
 
-<div class="settings" bind:this={panel} role="dialog" aria-label="Impostazioni">
+<div class="settings" bind:this={panel} role="dialog" aria-label="Settings">
   <fieldset>
-    <legend>Tema</legend>
+    <legend>Theme</legend>
     <div class="seg">
-      {#each [['system', 'Sistema'], ['light', 'Chiaro'], ['dark', 'Scuro']] as [v, l] (v)}
+      {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as [v, l] (v)}
         <button class:on={app.settings.theme === v} onclick={() => setTheme(v as Theme)}>{l}</button>
       {/each}
     </div>
   </fieldset>
 
   <fieldset>
-    <legend>Vista</legend>
-    <label><input type="checkbox" bind:checked={app.settings.mergeGenes} onchange={saveSettings} /> Nascondi i gene già rappresentati da CDS o RNA</label>
-    <label><input type="checkbox" bind:checked={app.settings.showGc} onchange={saveSettings} /> Grafico del contenuto GC</label>
-    <label><input type="checkbox" bind:checked={app.settings.showFrames} onchange={saveSettings} /> Codoni di stop nei 6 frame</label>
-    <label><input type="checkbox" bind:checked={app.settings.showSequence} onchange={saveSettings} /> Sequenza alle basi</label>
+    <legend>View <HelpButton id="locus-view" /></legend>
+    <label><input type="checkbox" bind:checked={app.settings.mergeGenes} onchange={saveSettings} /> Hide gene features already drawn as CDS or RNA</label>
+    <label><input type="checkbox" bind:checked={app.settings.showGc} onchange={saveSettings} /> GC content plot</label>
+    <label><input type="checkbox" bind:checked={app.settings.showFrames} onchange={saveSettings} /> Stop codons in the six frames</label>
+    <label><input type="checkbox" bind:checked={app.settings.showSequence} onchange={saveSettings} /> Bases and amino acids when zoomed in</label>
+    <label><input type="checkbox" bind:checked={app.settings.showSeqPane} onchange={saveSettings} /> Sequence pane under the view</label>
   </fieldset>
 
   <fieldset>
-    <legend>Codice genetico per i frame</legend>
+    <legend>Gene labels <HelpButton id="features" /></legend>
+    <div class="seg">
+      {#each [['locus_tag', 'Locus tag'], ['gene', 'Gene name'], ['product', 'Product']] as [v, l] (v)}
+        <button class:on={app.settings.labelBy === v} onclick={() => { app.settings.labelBy = v as 'locus_tag'; saveSettings(); }}>{l}</button>
+      {/each}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Genetic code for the frames <HelpButton id="reading-frames" /></legend>
     <select bind:value={app.settings.geneticCode} onchange={saveSettings}>
       {#each CODES as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
     </select>
@@ -57,7 +68,7 @@
 
   {#if kinds.length}
     <fieldset>
-      <legend>Tipi di feature mostrati</legend>
+      <legend>Feature types shown</legend>
       <div class="kinds">
         {#each kinds as [k, n] (k)}
           <label>

@@ -69,7 +69,7 @@ impl FeatureTableParser {
         let Some(p) = self.cur.as_mut() else {
             if !content.is_empty() {
                 self.warnings
-                    .push(format!("riga {}: testo nella tabella delle feature fuori da una feature", line_no));
+                    .push(format!("line {}: feature table text outside a feature", line_no));
             }
             return;
         };
@@ -107,7 +107,7 @@ impl FeatureTableParser {
             Ok(location) => {
                 if location.spans.is_empty() {
                     self.warnings.push(format!(
-                        "riga {}: {} '{}' non ha coordinate su questa sequenza, ignorata",
+                        "line {}: {} '{}' has no coordinates on this sequence, skipped",
                         p.line_no, p.kind, p.location
                     ));
                     return;
@@ -120,7 +120,7 @@ impl FeatureTableParser {
                 });
             }
             Err(e) => self.warnings.push(format!(
-                "riga {}: {} con location illeggibile '{}' ignorata ({})",
+                "line {}: {} with unreadable location '{}' skipped ({})",
                 p.line_no, p.kind, p.location, e
             )),
         }

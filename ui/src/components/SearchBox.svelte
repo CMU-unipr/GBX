@@ -12,6 +12,8 @@
   let active = $state(-1);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
+  /** query whose results are in `hits` */
+  let hitsFor = '';
 
   export function focus() {
     input?.focus();
@@ -28,19 +30,24 @@
       open = false;
       return;
     }
-    timer = setTimeout(async () => {
-      const my = ++seq;
-      try {
-        const r = await call<SearchHit[]>('search', { genomeId: app.genome!.id, query: q, limit: 40 });
-        if (my !== seq) return;
-        // a gene drawn by its CDS would appear twice: keep the CDS
-        hits = app.settings.mergeGenes ? r.filter((h) => !(h.feature?.kind === 'gene' && h.feature.hasChild)) : r;
-        active = hits.length ? 0 : -1;
-        open = true;
-      } catch {
-        hits = [];
-      }
-    }, 90);
+    timer = setTimeout(() => runSearch(q), 90);
+  }
+
+  async function runSearch(q: string): Promise<boolean> {
+    const my = ++seq;
+    try {
+      const r = await call<SearchHit[]>('search', { genomeId: app.genome!.id, query: q, limit: 40 });
+      if (my !== seq) return false;
+      // a gene drawn by its CDS would appear twice: keep the CDS
+      hits = app.settings.mergeGenes ? r.filter((h) => !(h.feature?.kind === 'gene' && h.feature.hasChild)) : r;
+      hitsFor = q;
+      active = hits.length ? 0 : -1;
+      open = true;
+      return true;
+    } catch {
+      hits = [];
+      return false;
+    }
   }
 
   function choose(h: SearchHit) {
@@ -62,6 +69,8 @@
     } else if (e.key === 'Enter') {
       e.preventDefault();
       clearTimeout(timer);
+      // Enter pressed before the results arrived: search now, then choose
+      if (!looksLikeCoords && app.genome && hitsFor !== query.trim()) await runSearch(query.trim());
       seq++;
       if (looksLikeCoords || active < 0 || !hits[active]) {
         open = false;
@@ -89,8 +98,8 @@
     onfocus={() => hits.length && (open = true)}
     onblur={() => setTimeout(() => (open = false), 150)}
     type="search"
-    placeholder="Cerca gene, locus_tag, prodotto, oppure contig:1000-2000"
-    aria-label="Cerca o vai a una posizione"
+    placeholder={(app.genome?.records.length ?? 0) > 1 ? `Search all ${app.genome?.records.length} contigs: gene, locus_tag, product, or contig:1000-2000` : 'Search gene, locus_tag, product, or a position like 1000-2000'}
+    aria-label="Search or go to a position"
     autocomplete="off"
     spellcheck="false"
     disabled={!app.genome}
@@ -99,7 +108,12 @@
   {#if open && query.trim()}
     <div class="results" role="listbox">
       {#if looksLikeCoords}
-        <div class="hint">Premi Invio per andare alla posizione</div>
+        <div class="hint">Press Enter to go to the position</div>
+      {:else}
+        {@const nrec = new Set(hits.map((h) => h.record)).size}
+        <div class="hint">
+          {hits.length ? `${hits.length >= 40 ? 'First 40' : hits.length} result${hits.length === 1 ? '' : 's'}` : 'No result'}{(app.genome?.records.length ?? 0) > 1 ? ` · searched all ${app.genome?.records.length} contigs${hits.length ? `, found in ${nrec}` : ''}` : ''}
+        </div>
       {/if}
       {#each hits as h, i (i)}
         <button
@@ -118,13 +132,13 @@
             <span class="main">
               <span class="nm">{h.feature.name}</span>
               <span class="sub">
-                {#if h.field !== 'gene' && h.field !== 'locus_tag' && h.field !== 'Name'}{h.field}: {h.text}{:else}{h.feature.kind}{/if}
+                {h.feature.kind}{#if h.feature.locusTag && h.feature.locusTag !== h.feature.name} · {h.feature.locusTag}{/if}{#if h.field !== 'gene' && h.field !== 'locus_tag' && h.field !== 'Name'} · {h.field}: {h.text}{:else if h.feature.product} · {h.feature.product}{/if}
               </span>
             </span>
             <span class="where">{h.recordName}<br />{num(h.feature.start + 1)}</span>
           {:else}
             <span class="sw rec"></span>
-            <span class="main"><span class="nm">{h.recordName}</span><span class="sub">sequenza intera</span></span>
+            <span class="main"><span class="nm">{h.recordName}</span><span class="sub">whole sequence</span></span>
             <span class="where">{bp(h.recordLength)}</span>
           {/if}
         </button>

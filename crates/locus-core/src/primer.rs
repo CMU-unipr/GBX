@@ -387,11 +387,11 @@ impl KmerIndex {
 pub fn design(g: &Genome, index: Option<&KmerIndex>, record: usize, start: u64, end: u64, s: &PrimerSettings) -> Result<Vec<PrimerPair>, String> {
     let seq = &g.records.get(record).ok_or("no such record")?.sequence;
     if seq.is_empty() {
-        return Err("questa sequenza non contiene basi nel file".into());
+        return Err("this sequence has no bases in the file".into());
     }
     let end = end.min(seq.len() as u64);
     if end <= start || (end - start) < s.product_min as u64 {
-        return Err(format!("la regione è più corta dell'amplicone minimo ({} bp)", s.product_min));
+        return Err(format!("the region is shorter than the minimum amplicon ({} bp)", s.product_min));
     }
     let (a, b) = (start as usize, end as usize);
     let mut lefts = Vec::new();
@@ -469,13 +469,13 @@ pub fn design(g: &Genome, index: Option<&KmerIndex>, record: usize, start: u64, 
                 }
             }
             if left.sites > 1 || right.sites > 1 {
-                warnings.push("un primer si lega anche altrove nel genoma".into());
+                warnings.push("a primer also binds elsewhere in the genome".into());
             }
             if amplicons > 1 {
-                warnings.push(format!("{} ampliconi previsti nel genoma", amplicons));
+                warnings.push(format!("{} amplicons predicted in the genome", amplicons));
             }
         } else {
-            warnings.push("specificità non controllata (genoma troppo grande)".into());
+            warnings.push("specificity not checked (genome too large)".into());
         }
         let amp = &seq[left.start as usize..right.end as usize];
         let product_tm = 81.5 + 16.6 * (s.na_mm / 1000.0).log10() + 0.41 * gc_percent(amp) - 600.0 / amp.len() as f64;

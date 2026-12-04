@@ -8,13 +8,13 @@ export interface GeneticCode {
 }
 
 export const CODES: GeneticCode[] = [
-  { id: 11, name: 'Batteri, archei, plastidi (11)', aas: 'FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['TTG', 'CTG', 'ATT', 'ATC', 'ATA', 'ATG', 'GTG'] },
+  { id: 11, name: 'Bacteria, archaea, plastids (11)', aas: 'FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['TTG', 'CTG', 'ATT', 'ATC', 'ATA', 'ATG', 'GTG'] },
   { id: 1, name: 'Standard (1)', aas: 'FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['TTG', 'CTG', 'ATG'] },
-  { id: 4, name: 'Mycoplasma, mitocondri di muffe (4)', aas: 'FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['TTA', 'TTG', 'CTG', 'ATT', 'ATC', 'ATA', 'ATG', 'GTG'] },
-  { id: 2, name: 'Mitocondri vertebrati (2)', aas: 'FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSS**VVVVAAAADDEEGGGG', starts: ['ATT', 'ATC', 'ATA', 'ATG', 'GTG'] },
-  { id: 3, name: 'Mitocondri di lievito (3)', aas: 'FFLLSSSSYY**CCWWTTTTPPPPHHQQRRRRIIMMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['ATA', 'ATG'] },
-  { id: 5, name: 'Mitocondri invertebrati (5)', aas: 'FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSSSSVVVVAAAADDEEGGGG', starts: ['TTG', 'ATT', 'ATC', 'ATA', 'ATG', 'GTG'] },
-  { id: 6, name: 'Ciliati (6)', aas: 'FFLLSSSSYYQQCC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['ATG'] },
+  { id: 4, name: 'Mycoplasma, mould mitochondria (4)', aas: 'FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['TTA', 'TTG', 'CTG', 'ATT', 'ATC', 'ATA', 'ATG', 'GTG'] },
+  { id: 2, name: 'Vertebrate mitochondria (2)', aas: 'FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSS**VVVVAAAADDEEGGGG', starts: ['ATT', 'ATC', 'ATA', 'ATG', 'GTG'] },
+  { id: 3, name: 'Yeast mitochondria (3)', aas: 'FFLLSSSSYY**CCWWTTTTPPPPHHQQRRRRIIMMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['ATA', 'ATG'] },
+  { id: 5, name: 'Invertebrate mitochondria (5)', aas: 'FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSSSSVVVVAAAADDEEGGGG', starts: ['TTG', 'ATT', 'ATC', 'ATA', 'ATG', 'GTG'] },
+  { id: 6, name: 'Ciliates (6)', aas: 'FFLLSSSSYYQQCC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG', starts: ['ATG'] },
 ];
 
 export function codeById(id: number): GeneticCode {
@@ -76,4 +76,21 @@ export function aaAt(seq: string, offset: number, pos: number, reverse: boolean,
   if (i < 0 || i + 3 > seq.length) return '';
   const c0 = seq[i], c1 = seq[i + 1], c2 = seq[i + 2];
   return reverse ? codonAA(complement(c2), complement(c1), complement(c0), code) : codonAA(c0, c1, c2, code);
+}
+
+/** Reading-frame index (0-2 forward, 3-5 reverse) of each span of a CDS. */
+export function cdsFrames(
+  spans: [number, number, number][],
+  codonStart: number,
+  recordLength: number,
+): { s: number; e: number; frame: number }[] {
+  const out: { s: number; e: number; frame: number }[] = [];
+  let acc = -(codonStart - 1);
+  for (const [s, e, st] of spans) {
+    const skip = (((-acc) % 3) + 3) % 3;
+    if (st >= 0) out.push({ s, e, frame: forwardFrame(s + skip) });
+    else out.push({ s, e, frame: reverseFrame(e - skip - 3, recordLength) });
+    acc += e - s;
+  }
+  return out;
 }

@@ -4,6 +4,7 @@
   import { kindStyle } from '../lib/colors';
   import { num, strandSymbol } from '../lib/format';
   import type { TableRow } from '../lib/types';
+  import HelpButton from './HelpButton.svelte';
 
   const ROW_H = 27;
   let rows = $state<TableRow[]>([]);
@@ -47,7 +48,7 @@
       const k = sortKey;
       list = [...list].sort((a, b) => {
         const x = a[k] ?? '', y = b[k] ?? '';
-        return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'it', { numeric: true })) * sortDir;
+        return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true })) * sortDir;
       });
     }
     return list;
@@ -91,9 +92,9 @@
     const base = g.name.replace(/\.(gb|gbk|gbff|genbank|embl|gff3?|fa|fasta|fna)(\.gz)?$/i, '');
     try {
       const ids = filtered.length === rows.length ? undefined : filtered.map((r) => r.id);
-      if (await exportCsv(g.id, `${base}_feature.csv`, ids)) notify(`Esportate ${num(filtered.length)} feature in CSV`);
+      if (await exportCsv(g.id, `${base}_feature.csv`, ids)) notify(`Exported ${num(filtered.length)} features to CSV`);
     } catch (e) {
-      notify(`Esportazione non riuscita: ${e}`, 'error');
+      notify(`Export failed: ${e}`, 'error');
     }
   }
 
@@ -111,34 +112,35 @@
   }
 </script>
 
-<section class="table" aria-label="Tabella delle feature">
+<section class="table" aria-label="Feature table">
   <div class="toolbar">
-    <input type="search" placeholder="Filtra per nome, locus_tag, prodotto" bind:value={text} aria-label="Filtra tabella" />
-    <select bind:value={kind} aria-label="Tipo di feature">
-      <option value="">Tutti i tipi</option>
+    <input type="search" placeholder="Filter by name, locus_tag, product" bind:value={text} aria-label="Filter the table" />
+    <select bind:value={kind} aria-label="Feature type">
+      <option value="">All types</option>
       {#each kinds as [k, n] (k)}
         <option value={k}>{kindStyle(k).label} ({num(n)})</option>
       {/each}
     </select>
     {#if multi}
       <select bind:value={scope} aria-label="Contig">
-        <option value="all">Tutti i contig</option>
-        <option value="record">Solo {app.genome?.records[app.record]?.name}</option>
+        <option value="all">All contigs</option>
+        <option value="record">Only {app.genome?.records[app.record]?.name}</option>
       </select>
     {/if}
-    <span class="count">{num(filtered.length)} di {num(rows.length)}</span>
-    <button onclick={onExport} disabled={!filtered.length}>Esporta CSV</button>
+    <span class="count">{num(filtered.length)} of {num(rows.length)}</span>
+    <button onclick={onExport} disabled={!filtered.length}>Export CSV</button>
+    <HelpButton id="features" />
   </div>
   <div class="head" class:multi role="row">
     {#if multi}<button onclick={() => sortBy('record')}>Contig{arrow('record')}</button>{/if}
-    <button onclick={() => sortBy('kind')}>Tipo{arrow('kind')}</button>
-    <button onclick={() => sortBy('name')}>Nome{arrow('name')}</button>
+    <button onclick={() => sortBy('kind')}>Type{arrow('kind')}</button>
+    <button onclick={() => sortBy('name')}>Name{arrow('name')}</button>
     <button onclick={() => sortBy('locusTag')}>Locus tag{arrow('locusTag')}</button>
-    <button onclick={() => sortBy('product')}>Prodotto{arrow('product')}</button>
-    <button class="r" onclick={() => sortBy('start')}>Inizio{arrow('start')}</button>
-    <button class="r" onclick={() => sortBy('end')}>Fine{arrow('end')}</button>
+    <button onclick={() => sortBy('product')}>Product{arrow('product')}</button>
+    <button class="r" onclick={() => sortBy('start')}>Start{arrow('start')}</button>
+    <button class="r" onclick={() => sortBy('end')}>End{arrow('end')}</button>
     <button class="c" onclick={() => sortBy('strand')}>±{arrow('strand')}</button>
-    <button class="r" onclick={() => sortBy('length')}>Lungh.{arrow('length')}</button>
+    <button class="r" onclick={() => sortBy('length')}>Length{arrow('length')}</button>
   </div>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
@@ -175,7 +177,7 @@
       {/each}
     </div>
     {#if rows.length && !filtered.length}
-      <p class="none">Nessuna feature corrisponde al filtro.</p>
+      <p class="none">No feature matches the filter.</p>
     {/if}
   </div>
 </section>

@@ -84,13 +84,13 @@ pub fn parse_gff3(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedRecord> {
         }
         let cols: Vec<&str> = line.split('\t').collect();
         if cols.len() < 9 {
-            warnings.push(format!("riga {}: attese 9 colonne separate da tabulazione", line_no));
+            warnings.push(format!("line {}: expected 9 tab-separated columns", line_no));
             continue;
         }
         let seqid = unescape(cols[0]);
         let kind = cols[2].to_string();
         let (Ok(start), Ok(end)) = (cols[3].parse::<u64>(), cols[4].parse::<u64>()) else {
-            warnings.push(format!("riga {}: inizio o fine non validi", line_no));
+            warnings.push(format!("line {}: invalid start or end", line_no));
             continue;
         };
         let strand = match cols[6] {

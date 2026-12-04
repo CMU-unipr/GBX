@@ -83,11 +83,13 @@ def main():
         r = rng.random()
         g["lfc"] = 0.0 if r > 0.15 else rng.choice([-3, -2, -1.5, 1.5, 2, 3])
     with open(os.path.join(a.outdir, f"{a.prefix}truth.tsv"), "w") as fh:
-        fh.write("locus_tag\tkind\tbase\tlog2fc_stress_vs_ctrl\n")
+        fh.write("locus_tag\tkind\tbase\tlog2fc_vs_first_condition\n")
         for g in genes:
             fh.write(f"{g['tag']}\t{g['kind']}\t{g['base']:.4f}\t{g['lfc']}\n")
 
     plan = []
+    # the first condition listed is the reference: fold changes apply to the others
+    ref = a.samples.split(",")[0].split(":")[0]
     for part in a.samples.split(","):
         cond, n = part.split(":")
         for i in range(int(n)):
@@ -99,7 +101,7 @@ def main():
         depth = a.reads * rng.uniform(0.7, 1.3)  # different library sizes
         weights = []
         for g in genes:
-            w = g["base"] * (2 ** g["lfc"] if cond != "ctrl" else 1.0)
+            w = g["base"] * (2 ** g["lfc"] if cond != ref else 1.0)
             w *= math.exp(rng.gauss(0, 0.15))  # biological noise
             weights.append(w * max(1, g["end"] - g["start"]))
         tot = sum(weights)

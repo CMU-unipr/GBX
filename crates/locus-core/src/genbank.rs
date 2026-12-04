@@ -45,18 +45,18 @@ pub fn parse_genbank(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedRecord
         if seq_len > 0 {
             if r.length != 0 && r.length != seq_len {
                 warnings.push(format!(
-                    "{}: l'intestazione indica {} bp ma la sequenza ne ha {}",
+                    "{}: the header says {} bp but the sequence has {} bp",
                     label, r.length, seq_len
                 ));
             }
             r.length = seq_len;
         } else if has_contig {
             warnings.push(format!(
-                "{}: nessuna sequenza nel file (record CONTIG), solo annotazioni",
+                "{}: no sequence in the file (CONTIG record); annotations only",
                 label
             ));
         } else if r.length > 0 {
-            warnings.push(format!("{}: nessuna sequenza nel file", label));
+            warnings.push(format!("{}: no sequence in the file", label));
         }
         if r.length == 0 {
             r.length = t
@@ -86,7 +86,7 @@ pub fn parse_genbank(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedRecord
         if line.starts_with("LOCUS") {
             if in_record {
                 warnings.push(format!(
-                    "riga {}: nuovo LOCUS senza '//' a chiudere il record precedente",
+                    "line {}: new LOCUS without '//' closing the previous record",
                     line_no
                 ));
                 finish(&mut rec, &mut ft, has_contig, warnings, &mut out);
@@ -168,7 +168,7 @@ pub fn parse_genbank(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedRecord
         }
     }
     if in_record {
-        warnings.push("il file termina senza '//' dopo l'ultimo record".into());
+        warnings.push("the file ends without '//' after the last record".into());
         finish(&mut rec, &mut ft, has_contig, warnings, &mut out);
     }
     for p in &mut out {

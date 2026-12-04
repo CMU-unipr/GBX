@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod bam;
+pub mod de;
 pub mod embl;
 pub mod fasta;
 pub mod feature_table;

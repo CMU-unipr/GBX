@@ -1,4 +1,4 @@
-// Projects: a small JSON file (.locus) with the genome, the BAM files and
+// Projects: a small JSON file (.gbx) with the genome, the BAM files and
 // their conditions, the settings and the current position.
 
 import { call, isDesktop, saveText } from './api';
@@ -16,7 +16,7 @@ export interface ProjectFile {
   settings: typeof app.settings;
 }
 
-export const PROJECT_EXT = 'locus';
+export const PROJECT_EXT = 'gbx';
 
 export function buildProject(): ProjectFile | null {
   const g = app.genome;
@@ -45,10 +45,10 @@ export async function saveProject(): Promise<void> {
   if (!p) return;
   const base = (app.genome?.name ?? 'progetto').replace(/\.(gb|gbk|gbff|genbank|embl|gff3?|fa|fasta|fna)(\.gz)?$/i, '');
   if (!isDesktop && !p.genome.includes('/') && !p.genome.includes('\\')) {
-    notify('Nel browser il progetto non conosce il percorso del genoma: aprilo dall’app desktop per salvarlo completo', 'info', 7000);
+    notify('In the browser the project does not know where the genome file is: save it from the desktop app to keep the full path', 'info', 7000);
   }
-  if (await saveText(`${base}.${PROJECT_EXT}`, JSON.stringify(p, null, 2), PROJECT_EXT, 'Progetto Locus')) {
-    notify('Progetto salvato');
+  if (await saveText(`${base}.${PROJECT_EXT}`, JSON.stringify(p, null, 2), PROJECT_EXT, 'GBX project')) {
+    notify('Project saved');
   }
 }
 
@@ -74,11 +74,11 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
   try {
     p = JSON.parse(text);
   } catch {
-    throw new Error('il file di progetto non è leggibile');
+    throw new Error('the project file cannot be read');
   }
-  if (p.locus !== 1 || !p.genome) throw new Error('non è un progetto di Locus');
+  if (p.locus !== 1 || !p.genome) throw new Error('this is not a GBX project');
   const gpath = await resolve(p.genome, projectPath);
-  if (!gpath) throw new Error(`non trovo il genoma del progetto: ${p.genome}`);
+  if (!gpath) throw new Error(`cannot find the genome of the project: ${p.genome}`);
   const g = await call<GenomeInfo>('open_path', { path: gpath });
   // settings first, so the view draws with them
   if (p.settings) {
@@ -116,6 +116,6 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
     const ri = g.records.findIndex((x) => x.name === p.view!.record);
     if (ri >= 0) showRecord(ri, p.view.start, p.view.end);
   }
-  if (missing.length) notify(`Progetto aperto, ma mancano ${missing.length} BAM: ${missing.slice(0, 3).join(', ')}`, 'error', 9000);
-  else notify(`Progetto aperto: ${g.name}${found.length ? ` con ${found.length} campioni` : ''}`);
+  if (missing.length) notify(`Project opened, but ${missing.length} BAM files are missing: ${missing.slice(0, 3).join(', ')}`, 'error', 9000);
+  else notify(`Project opened: ${g.name}${found.length ? ` with ${found.length} samples` : ''}`);
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpButton from './HelpButton.svelte';
   import { call, copyText } from '../lib/api';
   import { app, notify, recordPlace, setView } from '../lib/store.svelte';
   import { num } from '../lib/format';
@@ -61,7 +62,7 @@
       });
       record = r.record;
       pairs = r.pairs;
-      if (!r.pairs.length) error = 'Nessuna coppia rispetta i criteri: prova ad allargare l’intervallo dell’amplicone o della Tm.';
+      if (!r.pairs.length) error = 'No pair meets the criteria: try a wider amplicon size or Tm range.';
       else show(r.pairs[0], false);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -89,29 +90,29 @@
     const t = `${label}_qF${i + 1}\t${p.left.seq}\n${label}_qR${i + 1}\t${p.right.seq}\n`;
     try {
       await copyText(t);
-      notify('Coppia di primer copiata (nome e sequenza, separati da tabulazione)');
+      notify('Primer pair copied (name and sequence, tab-separated)');
     } catch {
-      notify('Impossibile accedere agli appunti', 'error');
+      notify('Cannot access the clipboard', 'error');
     }
   }
 
-  const fmt1 = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+  const fmt1 = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 </script>
 
 <section class="primers">
   <h3>
-    Primer qPCR
-    <button class="link" onclick={() => (showSettings = !showSettings)} aria-expanded={showSettings}>{showSettings ? 'Chiudi criteri' : 'Criteri'}</button>
+    qPCR primers <HelpButton id="primers" />
+    <button class="link" onclick={() => (showSettings = !showSettings)} aria-expanded={showSettings}>{showSettings ? 'Hide criteria' : 'Criteria'}</button>
   </h3>
   {#if showSettings}
     <div class="settings">
-      <label>Amplicone <input type="number" min="50" max="1000" bind:value={productMin} /> – <input type="number" min="60" max="3000" bind:value={productMax} /> bp</label>
-      <label>Tm ottimale <input type="number" min="50" max="70" step="0.5" bind:value={optTm} /> °C (±2)</label>
-      <p class="hint">Primer di 18–25 nt, GC 40–60%, G/C al 3', niente ripetizioni lunghe, dimeri e forcine limitati. Tm con il modello nearest-neighbour (SantaLucia 1998), 50 mM Na⁺, 1,5 mM Mg²⁺, 0,6 mM dNTP, 50 nM primer.</p>
+      <label>Amplicon <input type="number" min="50" max="1000" bind:value={productMin} /> – <input type="number" min="60" max="3000" bind:value={productMax} /> bp</label>
+      <label>Optimal Tm <input type="number" min="50" max="70" step="0.5" bind:value={optTm} /> °C (±2)</label>
+      <p class="hint">Primers of 18–25 nt, GC 40–60%, G/C at the 3′ end, no long repeats, limited dimers and hairpins. Tm by the nearest-neighbour model (SantaLucia 1998) with 50 mM Na⁺, 1.5 mM Mg²⁺, 0.6 mM dNTP, 50 nM primer.</p>
     </div>
   {/if}
   {#if !pairs}
-    <button class="go" onclick={design} disabled={busy}>{busy ? 'Ricerca in corso…' : 'Progetta primer per questo gene'}</button>
+    <button class="go" onclick={design} disabled={busy}>{busy ? 'Searching…' : 'Design primers for this gene'}</button>
   {/if}
   {#if error}<p class="err">{error}</p>{/if}
   {#if pairs && pairs.length}
@@ -119,12 +120,12 @@
       {#each pairs as p, i (i)}
         <li>
           <div class="head">
-            <strong>Coppia {i + 1}</strong>
-            <span>{num(p.product)} bp · Tm amplicone {fmt1(p.productTm)} °C</span>
+            <strong>Pair {i + 1}</strong>
+            <span>{num(p.product)} bp · amplicon Tm {fmt1(p.productTm)} °C</span>
             {#if p.amplicons === 1 && !p.warnings.length}
-              <span class="ok" title="Un solo amplicone previsto sull'intero genoma aperto">specifica</span>
+              <span class="ok" title="A single product is expected on the whole open genome">specific</span>
             {:else}
-              <span class="warn">verifica</span>
+              <span class="warn" title="Read the notes below before using this pair">check</span>
             {/if}
           </div>
           {#each [p.left, p.right] as pr, k (k)}
@@ -136,13 +137,13 @@
           {/each}
           {#each p.warnings as w (w)}<p class="w">{w}</p>{/each}
           <div class="acts">
-            <button onclick={() => show(p)}>Mostra</button>
-            <button onclick={() => copy(p, i)}>Copia</button>
+            <button onclick={() => show(p)}>Show</button>
+            <button onclick={() => copy(p, i)}>Copy</button>
           </div>
         </li>
       {/each}
     </ol>
-    <button class="link again" onclick={design} disabled={busy}>Ricalcola con i criteri attuali</button>
+    <button class="link again" onclick={design} disabled={busy}>Recalculate with the current criteria</button>
   {/if}
 </section>
 

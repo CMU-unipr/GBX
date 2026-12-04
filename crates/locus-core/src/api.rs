@@ -119,6 +119,12 @@ pub struct FeatureLite {
     pub record: u32,
     pub kind: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locus_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gene: Option<String>,
     pub start: u64,
     pub end: u64,
     pub strand: i8,
@@ -147,6 +153,9 @@ impl FeatureLite {
             record: f.record,
             kind: f.kind.clone(),
             name: f.name.clone(),
+            locus_tag: f.qualifier("locus_tag").map(|s| s.to_string()),
+            product: f.qualifier("product").map(|s| s.to_string()),
+            gene: f.qualifier("gene").map(|s| s.to_string()),
             start: l.min_start(),
             end: l.max_end(),
             strand: l.strand().as_i8(),
@@ -333,6 +342,27 @@ struct PrimerArg {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeArg {
+    genome_id: u32,
+    sample_ids: Vec<u32>,
+    /// per sample: 0 = reference condition, 1 = compared condition, 2 = ignore
+    groups: Vec<u8>,
+    #[serde(default)]
+    library: Option<String>,
+    #[serde(default)]
+    fdr: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContigStatsArg {
+    genome_id: u32,
+    #[serde(default)]
+    sample_ids: Vec<u32>,
+}
+
+#[derive(Deserialize)]
 struct WriteTextArg {
     path: String,
     text: String,
@@ -375,7 +405,7 @@ impl State {
             .unwrap()
             .get(&id)
             .cloned()
-            .ok_or_else(|| format!("campione {} non aperto", id))
+            .ok_or_else(|| format!("sample {} is not open", id))
     }
 
     pub fn add_genome(&self, genome: Genome) -> GenomeInfo {
@@ -522,7 +552,7 @@ impl State {
                 let a: ExportArg = parse(args)?;
                 let g = self.get(a.genome_id)?;
                 let csv = features_csv(&g, a.ids.as_deref());
-                std::fs::write(&a.path, csv).map_err(|e| format!("impossibile scrivere '{}': {}", a.path, e))?;
+                std::fs::write(&a.path, csv).map_err(|e| format!("cannot write '{}': {}", a.path, e))?;
                 Ok(Value::Null)
             }
             "features_csv" => {
@@ -623,7 +653,7 @@ impl State {
                 let s = self.sample(a.sample_id)?;
                 let g = self.get(s.genome_id)?;
                 if a.end.saturating_sub(a.start) > 50_000 {
-                    return Err("regione troppo ampia per mostrare le read".into());
+                    return Err("region too wide to show reads".into());
                 }
                 let (reads, total) = bam::reads(&s, &g.genome, a.record as usize, a.start, a.end, a.limit.unwrap_or(4000))?;
                 Ok(json!({"reads": reads, "total": total}))
@@ -644,12 +674,15 @@ impl State {
                 };
                 let want = a.library.as_deref().unwrap_or("auto");
                 let mut cols = Vec::new();
+                let mut anti = Vec::new();
                 let mut infos = Vec::new();
                 for s in &samples {
                     let Some(r) = s.result() else { continue };
                     let lib = Library::parse(want).unwrap_or(r.inferred_library);
                     let li = match lib { Library::Unstranded => 0, Library::Forward => 1, Library::Reverse => 2 };
                     cols.push(r.counts[li].clone());
+                    // antisense: reads on the opposite strand of the gene (stranded libraries only)
+                    anti.push(match lib { Library::Forward => Some(r.counts[2].clone()), Library::Reverse => Some(r.counts[1].clone()), Library::Unstranded => None });
                     infos.push(json!({"id": s.id, "name": s.name, "library": lib, "fragments": r.fragments, "stats": r.stats[li]}));
                 }
                 let features: Vec<Value> = g.count_model.features.iter().map(|&fid| {
@@ -658,12 +691,71 @@ impl State {
                            "product": f.qualifier("product").unwrap_or(""), "length": f.location.spliced_len(),
                            "start": f.location.min_start(), "end": f.location.max_end(), "strand": f.location.strand().as_i8()})
                 }).collect();
-                Ok(json!({"features": features, "samples": infos, "counts": cols}))
+                Ok(json!({"features": features, "samples": infos, "counts": cols, "antisense": anti}))
+            }
+            "differential_expression" => {
+                let a: DeArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                if a.groups.len() != a.sample_ids.len() {
+                    return Err("one group per sample is required".into());
+                }
+                let want = a.library.as_deref().unwrap_or("auto");
+                let mut cols = Vec::new();
+                let mut groups = Vec::new();
+                for (k, id) in a.sample_ids.iter().enumerate() {
+                    let s = self.sample(*id)?;
+                    let r = s.result().ok_or_else(|| format!("{}: analysis not finished yet", s.name))?;
+                    let lib = Library::parse(want).unwrap_or(r.inferred_library);
+                    let li = match lib { Library::Unstranded => 0, Library::Forward => 1, Library::Reverse => 2 };
+                    cols.push(r.counts[li].clone());
+                    groups.push(a.groups[k]);
+                }
+                let res = crate::de::run(&cols, &groups, a.fdr.unwrap_or(0.05))?;
+                let features: Vec<u32> = g.count_model.features.clone();
+                Ok(json!({"featureIds": features, "result": res}))
+            }
+            "contig_stats" => {
+                let a: ContigStatsArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let samples: Vec<Arc<Sample>> = a.sample_ids.iter().filter_map(|i| self.sample(*i).ok()).collect();
+                let mut rows = Vec::new();
+                for (ri, r) in g.genome.records.iter().enumerate() {
+                    let gc = if r.sequence.is_empty() { None } else { Some(seq::gc_profile(&r.sequence, 0, r.sequence.len(), 1).0[0]) };
+                    let mut genes = 0usize;
+                    let mut cds = 0usize;
+                    let mut rnas = 0usize;
+                    let mut pseudo = 0usize;
+                    for &fid in &r.features {
+                        let f = &g.genome.features[fid as usize];
+                        match f.kind.as_str() {
+                            "CDS" => cds += 1,
+                            "rRNA" | "tRNA" | "ncRNA" | "tmRNA" | "misc_RNA" => rnas += 1,
+                            "gene" => genes += 1,
+                            _ => {}
+                        }
+                        if f.is_pseudo() && f.kind == "gene" {
+                            pseudo += 1;
+                        }
+                    }
+                    // mean depth per sample from the coverage summary
+                    let depth: Vec<Option<f64>> = samples
+                        .iter()
+                        .map(|s| {
+                            let res = s.result()?;
+                            let (fw, rv) = res.coverage.get(ri)?;
+                            let tot: u64 = fw.iter().chain(rv.iter()).map(|&x| x as u64).sum();
+                            Some(tot as f64 / r.length.max(1) as f64)
+                        })
+                        .collect();
+                    rows.push(json!({"index": ri, "name": r.name, "definition": r.definition, "length": r.length, "circular": r.circular,
+                                     "gc": gc, "genes": genes, "cds": cds, "rnas": rnas, "pseudo": pseudo, "depth": depth}));
+                }
+                Ok(Value::Array(rows))
             }
             "export_saf" => {
                 let a: ExportArg = parse(args)?;
                 let g = self.get(a.genome_id)?;
-                std::fs::write(&a.path, bam::saf(&g.genome, &g.count_model)).map_err(|e| format!("impossibile scrivere '{}': {}", a.path, e))?;
+                std::fs::write(&a.path, bam::saf(&g.genome, &g.count_model)).map_err(|e| format!("cannot write '{}': {}", a.path, e))?;
                 Ok(Value::Null)
             }
             "design_primers" => {
@@ -686,11 +778,11 @@ impl State {
             }
             "read_text" => {
                 let a: PathArg = parse(args)?;
-                let meta = std::fs::metadata(&a.path).map_err(|e| format!("impossibile leggere '{}': {}", a.path, e))?;
+                let meta = std::fs::metadata(&a.path).map_err(|e| format!("cannot read '{}': {}", a.path, e))?;
                 if meta.len() > 20_000_000 {
-                    return Err("file troppo grande".into());
+                    return Err("file too large".into());
                 }
-                let t = std::fs::read_to_string(&a.path).map_err(|e| format!("impossibile leggere '{}': {}", a.path, e))?;
+                let t = std::fs::read_to_string(&a.path).map_err(|e| format!("cannot read '{}': {}", a.path, e))?;
                 Ok(Value::String(t))
             }
             "file_exists" => {
@@ -699,7 +791,7 @@ impl State {
             }
             "write_text" => {
                 let a: WriteTextArg = parse(args)?;
-                std::fs::write(&a.path, a.text).map_err(|e| format!("impossibile scrivere '{}': {}", a.path, e))?;
+                std::fs::write(&a.path, a.text).map_err(|e| format!("cannot write '{}': {}", a.path, e))?;
                 Ok(Value::Null)
             }
             "genetic_codes" => Ok(json!(seq::GENETIC_CODES

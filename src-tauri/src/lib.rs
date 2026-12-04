@@ -1,4 +1,4 @@
-//! Desktop shell: exposes the Locus engine to the interface through a single
+//! Desktop shell of GBX: exposes the engine to the interface through a single
 //! `api_call` command and opens files passed on the command line or by the
 //! operating system (double click / "Open with").
 
@@ -10,6 +10,17 @@ use locus_core::State;
 use tauri::{Emitter, Manager};
 
 type Engine = Arc<State>;
+
+/// Folder with the bundled example data (genome + RNA-seq BAM files).
+#[tauri::command]
+fn example_dir(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let p = app
+        .path()
+        .resolve("example", tauri::path::BaseDirectory::Resource)
+        .map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
+}
 
 /// Run an engine command off the main thread.
 #[tauri::command]
@@ -39,9 +50,9 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(engine)
-        .invoke_handler(tauri::generate_handler![api_call])
+        .invoke_handler(tauri::generate_handler![api_call, example_dir])
         .build(tauri::generate_context!())
-        .expect("error while building Locus");
+        .expect("error while building GBX");
 
     app.run(|_handle, _event| {
         // macOS delivers files opened from Finder as an event.

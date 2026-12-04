@@ -11,11 +11,11 @@
 
   // ---- layout (CSS pixels) ----
   const RULER_H = 30;
-  const GC_H = 44;
+  let GC_H = 44;
   const LANE_H = 26; // preferred lane height; shrinks to fit the panel
   const MIN_LANE_H = 17;
-  const FRAME_H = 19;
-  const SEQ_H = 42;
+  let FRAME_H = 19;
+  let SEQ_H = 42;
   const MAX_LANES = 14;
   /** px per base from which bases are written as letters */
   const LETTERS_PPB = 5.5;
@@ -55,6 +55,14 @@
   }
   function normFactor(s: Sample): number {
     return rna.normalize && s.result ? 1e6 / Math.max(1, s.result.fragments) : 1;
+  }
+
+  /** Text drawn on a gene, following Settings → Gene labels. */
+  function labelOf(f: FeatureLite): string {
+    const by = app.settings.labelBy;
+    let t = by === 'locus_tag' ? f.locusTag : by === 'gene' ? f.gene : f.product;
+    if (!t) t = f.name;
+    return t.length > 42 ? t.slice(0, 40) + '…' : t;
   }
 
   function packReads(list: ReadView[], ppbv: number): ReadView[][] {
@@ -161,7 +169,7 @@
       let reach = x1;
       let outside = false;
       if (withLabels && !f.wraps) {
-        const tw = ctx.measureText(f.name).width;
+        const tw = ctx.measureText(labelOf(f)).width;
         if (tw + 14 > x1 - x0) {
           outside = true;
           reach = Math.max(x1, Math.max(x0, 0)) + 5 + tw;
@@ -259,9 +267,19 @@
     const readRowH = ppb >= 2 ? 8 : 5;
     const readsH = readsRows.length ? readsRows.length * readRowH + 8 : 0;
     {
-      // fit the sample tracks in the panel when possible (34–60 px each)
+      // compact layout when the panel is short: thinner frames, DNA and GC rows
+      const lettersMode = ppb >= LETTERS_PPB && app.settings.showSequence;
+      const aaMode = ppb * 3 >= AA_CODON_PX;
+      const full = RULER_H + (showGc ? 44 : 0) + 6 + (showFrames ? 6 * 19 : 0) + 42 + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH + doneSamples.length * 40;
+      const tight = full > host.clientHeight;
+      FRAME_H = tight && !aaMode ? 11 : 19;
+      SEQ_H = tight && !lettersMode ? 24 : 42;
+      GC_H = tight ? 32 : 44;
+    }
+    {
+      // fit the sample tracks in the panel when possible (26–60 px each)
       const others = RULER_H + (showGc ? GC_H : 0) + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH;
-      COV_H = doneSamples.length ? Math.max(34, Math.min(60, Math.floor((host.clientHeight - others) / doneSamples.length))) : 60;
+      COV_H = doneSamples.length ? Math.max(26, Math.min(60, Math.floor((host.clientHeight - others) / doneSamples.length))) : 60;
     }
     let rnaH = doneSamples.length ? 12 + readsH : 0;
     for (const _ of doneSamples) rnaH += COV_H;
@@ -332,7 +350,7 @@
     }
 
     drawSequence(ctx, P, seqY, seqReady, ppb, hasSeq);
-    if (framesHint) centeredNote(ctx, P, `Codoni di stop e traduzione nei 6 frame sotto i ${bp(SEQ_MAX_SPAN)}: avvicina lo zoom`, seqY + SEQ_H / 2);
+    if (framesHint) centeredNote(ctx, P, `Stop codons and six-frame translation below ${bp(SEQ_MAX_SPAN)}: zoom in`, seqY + SEQ_H / 2);
 
     // ---- features ----
     hits = [];
@@ -368,6 +386,25 @@
       ctx.setLineDash([]);
     }
 
+    // window shown by the sequence pane
+    if (app.settings.showSeqPane && app.lensSpan > 0) {
+      const a = X(app.lensCenter - app.lensSpan / 2), b = X(app.lensCenter + app.lensSpan / 2);
+      if (b > 0 && a < width && b - a < width * 0.92) {
+        const w = Math.max(3, b - a);
+        const x = w === 3 ? (a + b) / 2 - 1.5 : a;
+        ctx.fillStyle = P.accent;
+        ctx.globalAlpha = 0.07;
+        ctx.fillRect(x, RULER_H, w, H - RULER_H);
+        ctx.globalAlpha = 0.8;
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(Math.round(x) + 0.5, RULER_H + 0.5, Math.round(w) - 1, H - RULER_H - 1);
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+    }
+
     // band while dragging a region
     if (dragMode === 'zoom' || dragMode === 'select') {
       const a = Math.min(dragX0, dragX1), b = Math.max(dragX0, dragX1);
@@ -380,7 +417,7 @@
       ctx.font = `600 12px ${sans}`;
       ctx.fillStyle = P.accent;
       const len = Math.round(posAt(b)) - Math.round(posAt(a));
-      ctx.fillText(`${dragMode === 'zoom' ? 'Zoom su' : 'Selezione'} ${num(len)} bp`, a + 6, RULER_H + 12);
+      ctx.fillText(`${dragMode === 'zoom' ? 'Zoom to' : 'Select'} ${num(len)} bp`, a + 6, RULER_H + 12);
     }
   }
 
@@ -424,7 +461,8 @@
     for (const { t, plus, minus, x, n } of series) {
       const color = conditionColor(t.s.condition);
       const stranded = libraryOf(t.s) !== 'unstranded';
-      const top = t.y + 16, h = COV_H - 22;
+      const compact = COV_H < 44;
+      const top = t.y + (compact ? 3 : 16), h = COV_H - (compact ? 6 : 22);
       const mid = stranded ? top + h / 2 : top + h;
       const half = stranded ? h / 2 : h;
       // baseline
@@ -480,11 +518,11 @@
       if (t.rows.length) drawReads(ctx, P, t, ppb);
     }
     // scale, once, on the first track
-    const unit = rna.normalize ? ' per milione' : '';
+    const unit = rna.normalize ? ' per million reads' : ' reads';
     ctx.font = `11px ${sans}`;
     ctx.fillStyle = P.muted;
     ctx.textAlign = 'right';
-    ctx.fillText(`${log ? 'scala log' : 'scala'} 0–${fmtDepth(covMax)}${unit}${!log && covMax < max ? ' (picchi tagliati)' : ''}`, width - 6, covTracks[0].y + 8.5);
+    ctx.fillText(`${log ? 'log scale' : 'scale'} 0–${fmtDepth(covMax)}${unit}${!log && covMax < max ? ' (peaks cut)' : ''}`, width - 6, covTracks[0].y + 8.5);
     ctx.textAlign = 'left';
   }
 
@@ -542,8 +580,8 @@
   }
 
   function fmtDepth(v: number): string {
-    if (v >= 100) return Math.round(v).toLocaleString('it-IT');
-    return v.toLocaleString('it-IT', { maximumFractionDigits: v >= 10 ? 1 : 2 });
+    if (v >= 100) return Math.round(v).toLocaleString('en-US');
+    return v.toLocaleString('en-US', { maximumFractionDigits: v >= 10 ? 1 : 2 });
   }
 
   function drawReads(ctx: CanvasRenderingContext2D, P: Pal, t: CovTrack, ppb: number) {
@@ -587,7 +625,7 @@
       ctx.font = `10.5px ${sans}`;
       ctx.fillStyle = P.muted;
       ctx.textAlign = 'right';
-      ctx.fillText(`campione di ${num(cov.reads.list.length)} read su ${num(cov.reads.total)}`, width - 6, t.readsY + t.rows.length * t.rowH + 4);
+      ctx.fillText(`showing ${num(cov.reads.list.length)} of ${num(cov.reads.total)} reads`, width - 6, t.readsY + t.rows.length * t.rowH + 4);
       ctx.textAlign = 'left';
     }
   }
@@ -683,7 +721,7 @@
     ctx.lineWidth = 1;
     ctx.font = `11px ${sans}`;
     ctx.fillStyle = P.muted;
-    ctx.fillText(`GC ${(gc.mean * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 })}% medio`, 8, y + GC_H - 5);
+    ctx.fillText(`GC ${(gc.mean * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}% average`, 8, y + GC_H - 5);
   }
 
   function drawFrames(ctx: CanvasRenderingContext2D, P: Pal, y: number, reverse: boolean, ready: boolean, ppb: number, recLen: number, cds: FeatureLite[]) {
@@ -821,7 +859,7 @@
     ctx.lineTo(width, Math.round(mid + 3) + 0.5);
     ctx.stroke();
     if (ready && app.settings.showSequence && ppb >= LETTERS_PPB / 8) {
-      centeredNote(ctx, P, `Basi leggibili sotto i ${num(Math.floor(width / LETTERS_PPB))} bp: avvicina lo zoom`, mid);
+      centeredNote(ctx, P, `Bases are written below ${num(Math.floor(width / LETTERS_PPB))} bp: zoom in`, mid);
     }
   }
 
@@ -898,7 +936,7 @@
     hits.push({ x0, x1: Math.max(x1, x0 + 2), y0, y1: y0 + glyphH, f });
     // label: inside when it fits, otherwise after the glyph if packing left room
     ctx.font = LABEL_FONT;
-    const label = f.name;
+    const label = labelOf(f);
     const tw = ctx.measureText(label).width;
     const w = x1 - x0;
     if (tw + 14 <= w) {
@@ -977,6 +1015,8 @@
         const f = hitAt(x, y);
         if (f || app.selected !== null) selectFeature(f ? f.id : null);
         else app.region = null;
+        // move the sequence pane: to the start codon of a clicked gene, or to the clicked base
+        app.lensCenter = f ? (f.strand < 0 ? f.end - 30 : f.start + 30) : Math.floor(posAt(x));
       }
     } else if (mode === 'zoom' || mode === 'select') {
       const a = posAt(Math.max(0, Math.min(dragX0, dragX1)));
@@ -1010,7 +1050,7 @@
         const [p, m] = transcriptStrands(t.s, c.forward[i], c.reverse[i]);
         lines.push(libraryOf(t.s) === 'unstranded' ? `${t.s.name}: ${fmtDepth(p * k)}` : `${t.s.name}: + ${fmtDepth(p * k)}   − ${fmtDepth(m * k)}`);
       }
-      if (lines.length) covTip = { x, y, lines: [`Posizione ${num(Math.floor(pos) + 1)}${rna.normalize ? ', profondità per milione' : ', profondità'}`, ...lines] };
+      if (lines.length) covTip = { x, y, lines: [`Position ${num(Math.floor(pos) + 1)}${rna.normalize ? ', depth per million reads' : ', depth (reads)'}`, ...lines] };
     }
     schedule();
   }
@@ -1084,7 +1124,7 @@
     }
     data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc);
     const ids = rna.samples.filter((x) => x.status === 'done').map((x) => x.id);
-    void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
+    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
     cov.ensure(ids, rna.version, record, start, end, width, rna.expanded);
     schedule();
   });
@@ -1097,7 +1137,7 @@
     onmousemove={onMove}
     onmouseleave={onLeave}
     ondblclick={onDbl}
-    aria-label="Vista del locus: trascina per spostarti, rotella per lo zoom, Maiusc+trascina per selezionare una regione, clic su una feature per i dettagli"
+    aria-label="Locus view: drag to move, wheel to zoom, Shift+drag to select a region, click a feature for details"
   ></canvas>
   {#if covTip}
     <div class="tip" style:left="{Math.min(covTip.x + 14, width - 290)}px" style:top="{covTip.y + 16}px">
@@ -1112,6 +1152,8 @@
         <strong>{f.name}</strong>
         <span class="kind">{f.kind}{f.pseudo ? ', pseudo' : ''}</span>
       </div>
+      {#if f.locusTag && f.locusTag !== f.name}<div class="tip-loc">{f.locusTag}</div>{/if}
+      {#if f.product}<div>{f.product}</div>{/if}
       <div class="tip-loc">
         {num(f.start + 1)}–{num(f.end)} ({strandSymbol(f.strand)}), {bp(f.end - f.start)}
       </div>

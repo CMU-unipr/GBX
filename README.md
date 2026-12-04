@@ -1,88 +1,77 @@
-# Locus
+# GBX - Genome Browser X
 
-Un genome browser desktop moderno per Windows, macOS e Linux, pensato come alternativa ad Artemis per l'uso quotidiano. Non richiede Java né altri runtime: si installa con un doppio clic.
+A modern desktop genome browser for Windows, macOS and Linux, built as an everyday replacement for Artemis, with RNA-seq analysis built in. No Java or other runtime: it installs with a double click.
 
-**Stato:** fasi 0, 1 e 2 del [piano di sviluppo](https://claude.ai/artifact/Nt9QcDQUeSHjFtbMN4WGbs): genoma, trascrittomica con i BAM, primer per qPCR e progetti. La prossima è il confronto statistico tra condizioni.
+GBX is also meant to teach: every panel has a **?** button that explains what it is for, how to use it and how to read the results, written for people who are new to genomics and RNA-seq. The **Guide** (F1) collects all topics with a glossary, and **Try the example data** on the start screen opens a small genome with three control and three heat-shock samples so every function can be tried.
 
-## Cosa fa oggi
+## What it does
 
-- Apre **GenBank multi-record** per intero (tutti i contig, non solo il primo), EMBL, GFF3 (anche con `##FASTA`) e FASTA, anche compressi `.gz`.
-- Elenco dei contig con lunghezza e numero di feature, filtro e ordinamento.
-- Vista del locus con zoom fluido dal contig intero alla singola base: righello, contenuto GC, feature per filamento con frecce, introni/join, pseudogeni tratteggiati, feature che attraversano l'origine dei plasmidi circolari.
-- **Vista a frame come in Artemis**: ogni CDS è disegnata anche sulla riga del suo frame di lettura (+1…−3), sopra la "barcode" dei codoni di stop e ATG, quindi gli ORF si leggono a colpo d'occhio e un frameshift (es. prfB) si vede come un salto di riga. Da vicino i frame mostrano gli amminoacidi, in grassetto quelli dentro una CDS; sotto i ~200 bp compaiono le basi dei due filamenti. Codice genetico selezionabile (11 di default).
-- Etichette dei geni accanto alle frecce quando non ci stanno dentro; legenda dei colori; il pannello laterale si apre solo quando c'è qualcosa da mostrare, così la vista ha più spazio orizzontale.
-- **Selezione di una regione** con Maiusc+trascina: lunghezza, GC, copia della sequenza o della complementare inversa, traduzione in uno dei 6 frame.
-- Feature precedente e successiva con `[` e `]` o dai pulsanti nel pannello dettagli.
-- **Ricerca istantanea** su gene, locus_tag, old_locus_tag, prodotto, protein_id, note, in tutti i contig; vai a posizione con `contig:1.000-2.000` o `1000..2000`.
-- Pannello dettagli: tutti i qualifier, location, proteina (annotata o calcolata, con avviso se non coincidono), copia DNA o proteina in FASTA.
-- Tabella delle feature filtrabile e ordinabile, esportazione CSV.
-- Cronologia avanti/indietro, tema chiaro/scuro, trascina e rilascia dei file, apertura da riga di comando o con doppio clic (associazione file).
+### Genome
 
-### Trascrittomica (BAM)
+- Opens **multi-record GenBank** files in full (every contig, not only the first, as NCBI assemblies need), EMBL, GFF3 (also with `##FASTA`) and FASTA, also gzip-compressed.
+- **Search across all contigs** by gene, locus_tag, old_locus_tag, product, protein_id or note; go to a position with `contig:1,000-2,000` or `1000..2000`.
+- Locus view with smooth zoom from the whole contig to single bases: ruler, GC content, genes on both strands, joins, pseudogenes, features crossing the origin of circular plasmids. Gene labels show the **locus tag, gene name or product** (Settings).
+- **Artemis-style frame view**: each CDS is drawn on the row of its reading frame (+1…−3) over the stop/ATG codon barcode, so ORFs and frameshifts (e.g. prfB) stand out.
+- **Sequence pane** (like the lower panel of Artemis): six-frame translation, both strands and the genes for a short window, always visible under the main view and moved by clicking a gene or a position.
+- **Contig table**: length, GC (unusual values flagged), genes, CDS, RNAs, pseudogenes and mean RNA-seq depth per sample for every contig; previous/next contig with PageUp/PageDown.
+- Region selection (Shift+drag): length, GC, copy sequence or reverse complement, translation in any frame.
+- Feature details with all qualifiers, protein (annotated or computed, with a warning when they differ), FASTA copy; feature table with filter, sort and CSV export.
 
-- **Campioni**: aggiungi BAM indicizzati (.bai o .csi), anche trascinandoli nella finestra; a ogni campione assegni nome e condizione (dedotta dal nome, es. `ctrl_1` → `ctrl`). Le sequenze del BAM sono associate al genoma per nome, accessione o lunghezza.
-- **Copertura per campione** colorata per condizione, separata per filamento del trascritto nelle librerie stranded, normalizzata per profondità (per milione di read), scala condivisa tra i campioni con taglio dei picchi (rRNA) o logaritmica.
-- **Read** di un campione a zoom alto (fino a 50 kb): colore per filamento del trascritto, mismatch colorati per base, delezioni, inserzioni, read multi-mapping attenuate.
-- **Conteggi per gene** identici a featureCounts (verificati: 0 differenze su librerie non stranded, forward e reverse, single-end e paired-end). Il tipo di libreria è riconosciuto in automatico. Normalizzazioni CPM, TPM, RPKM; log2 fold change esplorativo tra due condizioni; esportazione della matrice grezza + foglio campioni per DESeq2/edgeR.
-- **Controllo qualità**: read assegnate, ambigue, quota di rRNA, multi-mapping.
-- **Pannello del gene**: espressione nei campioni raggruppata per condizione.
+### RNA-seq
 
-### Strumenti
+- **Samples**: add indexed BAM files and give each a condition (guessed from the file name, e.g. `heat_1` → `heat`). One or several replicates per condition.
+- **Coverage** per sample, coloured by condition, split by transcript strand for stranded libraries, normalised per million reads, with a shared scale; **individual reads** with mismatches, insertions and deletions.
+- **Counts per gene identical to featureCounts** (verified with 0 differences on unstranded, forward and reverse libraries, single- and paired-end). Library type detected automatically.
+- **Gene expression** table in raw counts, CPM, TPM or RPKM, exploratory log2 fold change, adjusted p-value and **antisense %** for stranded libraries; export for DESeq2/edgeR.
+- **Differential expression** with a DESeq2-like method (median-of-ratios size factors, shrunken dispersions, Wald test, Benjamini–Hochberg): a summary in words, an interactive **volcano plot** and **MA plot**, a ranked gene list. With one sample per condition only fold changes are shown, and the guide explains why. Validated against DESeq2 on simulated data: log2 fold change correlation 0.9998 and observed FDR within the nominal level.
+- **Sample QC**: assigned, ambiguous, intergenic, rRNA and multi-mapping shares and strandedness with traffic lights and explanations; **PCA** and **correlation heatmap** with an automatic interpretation (do replicates cluster?).
 
-- **Primer per qPCR** di un gene: Tm nearest-neighbour (SantaLucia 1998, stessi valori di Biopython), GC, G/C clamp, forcine, dimeri, ampliconi 70–200 bp; **specificità controllata sull'intero genoma** (siti di legame e ampliconi previsti). L'amplicone si vede nella vista.
-- **Progetti** (`.locus`, `Ctrl/Cmd+S`): genoma, BAM, nomi, condizioni, impostazioni e posizione; se i file sono stati spostati insieme al progetto vengono ritrovati accanto a esso.
+### Tools
 
-Scorciatoie: `Ctrl/Cmd+O` apri · `/` o `Ctrl+F` cerca · `←` `→` sposta (`Shift` per passi lunghi) · `+` `−` zoom · `0` contig intero · `[` `]` feature precedente/successiva · `Alt+←/→` cronologia · `Esc` deseleziona. Nella vista: trascina per spostarti, rotella per lo zoom, trascina sul righello per ingrandire una regione, Maiusc+trascina per selezionarla, doppio clic su una feature per centrarla.
+- **qPCR primers** for a gene: nearest-neighbour Tm (SantaLucia 1998, same values as Biopython), GC, clamp, hairpins, dimers, 70–200 bp amplicons, **specificity checked on the whole genome**.
+- **Projects** (`.gbx`, Ctrl/Cmd+S): genome, BAM files, names, conditions, settings and position.
 
-## Struttura
+Shortcuts: `Ctrl/Cmd+O` open · `/` search · `←` `→` move · `+` `−` zoom · `0` whole contig · `[` `]` previous/next gene · `PageUp` `PageDown` previous/next contig · `Alt+←/→` history · `F1` guide · `Esc` clear.
+
+## Structure
 
 ```
-crates/locus-core   motore in Rust: parser, indice, ricerca, traduzione, API
-crates/locus-dev    server di sviluppo: la stessa interfaccia in un browser normale
-src-tauri           app desktop (Tauri 2)
-ui                  interfaccia (Svelte 5 + TypeScript, disegno su canvas)
-scripts             generatore di GenBank sintetici per i test
-testdata            file di prova
+crates/locus-core   Rust engine: parsers, index, search, translation, BAM, counting, DE, primers, API
+crates/locus-dev    development server: the same interface in a normal browser
+src-tauri           desktop app (Tauri 2)
+ui                  interface (Svelte 5 + TypeScript, canvas drawing); ui/src/lib/help.ts holds the guide
+scripts             test data generators and validation against featureCounts and DESeq2
+testdata            test files; testdata/example is the example bundled with the app
 ```
 
-L'interfaccia parla con il motore tramite un solo comando (`api_call` in Tauri, `POST /api/<comando>` nel server di sviluppo), quindi tutto si può provare anche senza compilare l'app desktop.
+The interface talks to the engine through a single command (`api_call` in Tauri, `POST /api/<command>` in the development server), so everything can be tried without building the desktop app.
 
-## Sviluppo
+## Development
 
-Requisiti: [Rust](https://rustup.rs) stabile e Node.js 20 o superiore. Su Linux servono anche le librerie di sistema di Tauri (`libwebkit2gtk-4.1-dev` e simili).
+Requirements: stable [Rust](https://rustup.rs) and Node.js 20 or later. On Linux, Tauri's system libraries (`libwebkit2gtk-4.1-dev` and similar).
 
 ```bash
 npm install && npm --prefix ui install
 
-# app desktop con ricarica automatica
-npm run dev
+npm run dev                      # desktop app with live reload
+npm run build                    # installer for this system (target/release/bundle/)
+npm run web -- testdata/example/example_genome.gbk --bam testdata/example/heat_1.bam   # browser, http://127.0.0.1:7878
 
-# installer per il sistema corrente (in target/release/bundle/)
-npm run build
+cargo test -p locus-core         # engine tests, including expected featureCounts counts
 
-# solo interfaccia nel browser, su http://127.0.0.1:7878
-npm run web -- testdata/small_multi.gbk
-
-# interfaccia nel browser con dei BAM già caricati
-npm run web -- testdata/small_multi.gbk --bam testdata/rnaseq/ctrl_1.bam --bam testdata/rnaseq/stress_1.bam
-
-# test del motore (inclusi i conteggi attesi di featureCounts)
-cargo test -p locus-core
-
-# confronto diretto con featureCounts (serve Subread installato)
-python3 scripts/validate_counts.py genoma.gbk cartella_out campione1.bam campione2.bam [--paired]
-
-# dati RNA-seq simulati per prove
-python3 scripts/simulate_rnaseq.py genoma.gbk cartella_out --samples ctrl:3,stress:3 [--paired]
-cargo run --release -p locus-core --example bench -- percorso/genoma.gbk
+python3 scripts/validate_counts.py genome.gbk out sample1.bam sample2.bam [--paired]   # compare with featureCounts
+python3 scripts/simulate_rnaseq.py genome.gbk out --samples control:3,heat:3 [--paired]  # simulated RNA-seq
+cargo run --release -p locus-core --example de_counts -- counts.tsv groups.txt gbx_de.tsv   # GBX test on a count matrix
+Rscript scripts/deseq2_reference.R counts.tsv deseq2_de.tsv                                # DESeq2 on the same matrix
+python3 scripts/compare_de.py                                                                # compare (paths in its header)
 ```
 
-## Installer per Windows e macOS
+## Installers
 
-Il workflow `.github/workflows/release.yml` compila su GitHub gli installer per Windows (.msi, .exe), macOS Apple Silicon e Intel (.dmg) e Linux (.AppImage, .deb), e li allega a una release in bozza. Si avvia creando un tag (`git tag v0.1.0 && git push --tags`) o dalla scheda *Actions*.
+`.github/workflows/release.yml` builds the installers on GitHub for Windows (.msi, .exe), macOS Apple Silicon and Intel (.dmg) and Linux (.AppImage, .deb) and attaches them to a draft release. It runs on a push to the `release` branch, on a `v*` tag, or from the *Actions* tab.
 
-Le build non sono firmate: al primo avvio macOS e Windows mostrano un avviso. Su macOS: clic destro sull'app → *Apri*. Su Windows: *Ulteriori informazioni* → *Esegui comunque*.
+Builds are not signed: macOS and Windows show a warning the first time. On macOS: right-click the app → *Open*. On Windows: *More info* → *Run anyway*.
 
-## Licenza
+## License
 
 MIT

@@ -20,7 +20,7 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
 }
 
 export const GENOME_EXTENSIONS = ['gb', 'gbk', 'gbff', 'genbank', 'gbf', 'embl', 'emb', 'gff', 'gff3', 'fa', 'fasta', 'fna', 'fas', 'gz'];
-export const PROJECT_EXTENSIONS = ['locus'];
+export const PROJECT_EXTENSIONS = ['gbx', 'locus'];
 
 /** Show the system open dialog (desktop); returns the chosen path. */
 export async function chooseFile(): Promise<string | null> {
@@ -29,8 +29,8 @@ export async function chooseFile(): Promise<string | null> {
     multiple: false,
     directory: false,
     filters: [
-      { name: 'Genomi e progetti (GenBank, EMBL, GFF3, FASTA, .locus)', extensions: [...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS] },
-      { name: 'Tutti i file', extensions: ['*'] },
+      { name: 'Genomes and projects (GenBank, EMBL, GFF3, FASTA, .gbx)', extensions: [...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS] },
+      { name: 'All files', extensions: ['*'] },
     ],
   });
   if (!path || Array.isArray(path)) return null;
@@ -90,4 +90,13 @@ export async function saveText(suggestedName: string, text: string, ext: string,
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return true;
+}
+
+/** Folder of the bundled example data. */
+export async function exampleDir(): Promise<string> {
+  if (isDesktop) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<string>('example_dir');
+  }
+  return call<string>('example_dir');
 }

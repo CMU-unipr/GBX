@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, recordPlace, showRecord } from '../lib/store.svelte';
   import { bp, num } from '../lib/format';
+  import HelpButton from './HelpButton.svelte';
 
   let filter = $state('');
   let order = $state<'file' | 'length'>('file');
@@ -24,15 +25,15 @@
   }
 </script>
 
-<aside class="rail" aria-label="Contig del file">
+<aside class="rail" aria-label="Contigs in the file">
   <header>
-    <h2>{app.genome?.records.length === 1 ? '1 sequenza' : `${app.genome?.records.length ?? 0} sequenze`}</h2>
-    <button class="sort" onclick={() => (order = order === 'file' ? 'length' : 'file')} title="Cambia ordinamento">
-      {order === 'file' ? 'Ordine del file' : 'Per lunghezza'}
+    <h2>{app.genome?.records.length === 1 ? '1 sequence' : `${app.genome?.records.length ?? 0} sequences`} <HelpButton id="contigs" /></h2>
+    <button class="sort" onclick={() => (order = order === 'file' ? 'length' : 'file')} title="Change the order">
+      {order === 'file' ? 'File order' : 'By length'}
     </button>
   </header>
   {#if (app.genome?.records.length ?? 0) > 6}
-    <input class="filter" type="search" placeholder="Filtra contig" bind:value={filter} aria-label="Filtra contig" />
+    <input class="filter" type="search" placeholder="Filter contigs" bind:value={filter} aria-label="Filter contigs" />
   {/if}
   <ul>
     {#each records as r (r.index)}
@@ -47,11 +48,11 @@
         >
           <span class="name">
             {r.name}
-            {#if r.circular}<span class="circ" title="Circolare">○</span>{/if}
+            {#if r.circular}<span class="circ" title="Circular">○</span>{/if}
           </span>
           <span class="def">{shortDef(r.definition)}</span>
           <span class="bar"><span style:width="{Math.max(1.5, (r.length / maxLen) * 100)}%"></span></span>
-          <span class="meta">{bp(r.length)} · {num(r.featureCount)} feature{r.hasSequence ? '' : ' · senza sequenza'}</span>
+          <span class="meta">{bp(r.length)} · {num(r.featureCount)} features{r.hasSequence ? '' : ' · no sequence'}</span>
         </button>
       </li>
     {/each}
