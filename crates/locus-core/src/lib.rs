@@ -1,0 +1,21 @@
+//! Locus core: parsing, indexing and querying of annotated genomes.
+//!
+//! Supported inputs: GenBank (multi-record), EMBL, GFF3 (+ embedded FASTA)
+//! and FASTA, optionally gzip-compressed.
+
+pub mod api;
+pub mod embl;
+pub mod fasta;
+pub mod feature_table;
+pub mod genbank;
+pub mod gff;
+pub mod index;
+pub mod io;
+pub mod location;
+pub mod model;
+pub mod search;
+pub mod seq;
+
+pub use api::State;
+pub use io::{load_bytes, load_path};
+pub use model::{Feature, Format, Genome, Location, Record, Span, Strand};

@@ -1,0 +1,74 @@
+// Bridge to the Rust engine. In the desktop app it goes through Tauri;
+// in a normal browser it calls the development server over HTTP.
+
+import type { GenomeInfo } from './types';
+
+export const isDesktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+export async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (isDesktop) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<T>('api_call', { cmd, args });
+  }
+  const res = await fetch(`/api/${cmd}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<T>;
+}
+
+export const GENOME_EXTENSIONS = ['gb', 'gbk', 'gbff', 'genbank', 'gbf', 'embl', 'emb', 'gff', 'gff3', 'fa', 'fasta', 'fna', 'fas', 'gz'];
+
+/** Show the system open dialog (desktop) and open the chosen file. */
+export async function openWithDialog(): Promise<GenomeInfo | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const path = await open({
+    multiple: false,
+    directory: false,
+    filters: [
+      { name: 'Genomi (GenBank, EMBL, GFF3, FASTA)', extensions: GENOME_EXTENSIONS },
+      { name: 'Tutti i file', extensions: ['*'] },
+    ],
+  });
+  if (!path || Array.isArray(path)) return null;
+  return openPath(path);
+}
+
+export function openPath(path: string): Promise<GenomeInfo> {
+  return call<GenomeInfo>('open_path', { path });
+}
+
+/** Browser mode: send the file contents to the development server. */
+export async function openFileObject(file: File): Promise<GenomeInfo> {
+  const res = await fetch(`/api/open_bytes?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    body: await file.arrayBuffer(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+/** Save the feature table as CSV: save dialog on desktop, download in a browser. */
+export async function exportCsv(genomeId: number, suggestedName: string, ids?: number[]): Promise<boolean> {
+  if (isDesktop) {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    const path = await save({ defaultPath: suggestedName, filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    if (!path) return false;
+    await call('export_csv', { genomeId, path, ids });
+    return true;
+  }
+  const csv = await call<string>('features_csv', { genomeId, path: '', ids });
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = suggestedName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
+}
+
+export async function copyText(text: string): Promise<void> {
+  await navigator.clipboard.writeText(text);
+}

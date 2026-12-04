@@ -1,0 +1,226 @@
+// Application state (Svelte 5 runes) and navigation actions.
+
+import { call } from './api';
+import type { FeatureDetail, FeatureLite, GenomeInfo, GotoResult, RecordInfo } from './types';
+
+export type Theme = 'system' | 'light' | 'dark';
+
+export interface Settings {
+  theme: Theme;
+  /** hide gene features already drawn by their CDS / RNA */
+  mergeGenes: boolean;
+  showGc: boolean;
+  showFrames: boolean;
+  showSequence: boolean;
+  geneticCode: number;
+  hiddenKinds: string[];
+}
+
+const DEFAULT_SETTINGS: Settings = {
+  theme: 'system',
+  mergeGenes: true,
+  showGc: true,
+  showFrames: true,
+  showSequence: true,
+  geneticCode: 11,
+  hiddenKinds: ['source'],
+};
+
+function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem('locus.settings');
+    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    /* storage unavailable */
+  }
+  return { ...DEFAULT_SETTINGS };
+}
+
+export function saveSettings() {
+  try {
+    localStorage.setItem('locus.settings', JSON.stringify(app.settings));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export const app = $state({
+  genome: null as GenomeInfo | null,
+  record: 0,
+  /** visible window, 0-based, fractional bp allowed */
+  start: 0,
+  end: 1,
+  selected: null as number | null,
+  detail: null as FeatureDetail | null,
+  hoverPos: null as number | null,
+  busy: false,
+  message: '' as string,
+  messageKind: 'info' as 'info' | 'error',
+  railOpen: true,
+  tableOpen: true,
+  detailOpen: true,
+  settings: loadSettings(),
+  /** bumps when features of the current genome must be re-fetched */
+  version: 0,
+});
+
+/** Minimum visible width in bp (≈ 12 px per base on a wide screen). */
+const MIN_SPAN = 40;
+
+let messageTimer: ReturnType<typeof setTimeout> | undefined;
+export function notify(text: string, kind: 'info' | 'error' = 'info', ms = 4000) {
+  app.message = text;
+  app.messageKind = kind;
+  clearTimeout(messageTimer);
+  if (ms > 0) messageTimer = setTimeout(() => (app.message = ''), ms);
+}
+
+export function currentRecord(): RecordInfo | null {
+  return app.genome?.records[app.record] ?? null;
+}
+
+export function setGenome(g: GenomeInfo) {
+  app.genome = g;
+  app.selected = null;
+  app.detail = null;
+  app.version++;
+  // start on the largest record (usually the chromosome)
+  let best = 0;
+  g.records.forEach((r, i) => {
+    if (r.length > g.records[best].length) best = i;
+  });
+  showRecord(best);
+  if (g.warnings.length) {
+    notify(`${g.warnings.length} avvisi durante la lettura del file: vedi la barra in basso`, 'info', 6000);
+  }
+}
+
+export function showRecord(index: number, start?: number, end?: number) {
+  const g = app.genome;
+  if (!g || !g.records[index]) return;
+  app.record = index;
+  const len = g.records[index].length;
+  setView(start ?? 0, end ?? len);
+}
+
+export function setView(start: number, end: number) {
+  const len = currentRecord()?.length ?? 1;
+  const minSpan = Math.min(MIN_SPAN, len);
+  const span = Math.min(Math.max(end - start, minSpan), len);
+  let s = end - start < minSpan ? (start + end) / 2 - span / 2 : start;
+  s = Math.max(0, Math.min(s, len - span));
+  app.start = s;
+  app.end = s + span;
+}
+
+export function zoom(factor: number, centerBp?: number) {
+  const c = centerBp ?? (app.start + app.end) / 2;
+  const span = (app.end - app.start) * factor;
+  const frac = (c - app.start) / (app.end - app.start);
+  setView(c - span * frac, c - span * frac + span);
+}
+
+export function pan(deltaBp: number) {
+  setView(app.start + deltaBp, app.end + deltaBp);
+}
+
+export async function selectFeature(id: number | null) {
+  app.selected = id;
+  if (id === null || !app.genome) {
+    app.detail = null;
+    return;
+  }
+  try {
+    app.detail = await call<FeatureDetail>('get_feature', { genomeId: app.genome.id, featureId: id });
+    app.detailOpen = true;
+  } catch (e) {
+    notify(String(e), 'error');
+  }
+}
+
+/** Show a feature with some context around it and select it. */
+export function focusFeature(f: Pick<FeatureLite, 'id' | 'record' | 'start' | 'end'>) {
+  const len = app.genome?.records[f.record]?.length ?? 0;
+  let s = f.start, e = f.end;
+  if (e - s > len / 2) {
+    // origin-crossing feature: show the whole record
+    s = 0;
+    e = len;
+  } else {
+    const pad = Math.max((e - s) * 0.6, 150);
+    s -= pad;
+    e += pad;
+  }
+  showRecord(f.record, s, e);
+  selectFeature(f.id);
+}
+
+export async function goto(query: string): Promise<boolean> {
+  const g = app.genome;
+  if (!g || !query.trim()) return false;
+  const r = await call<GotoResult | null>('goto', { genomeId: g.id, query, currentRecord: app.record });
+  if (!r) {
+    notify(`Nessun risultato per “${query.trim()}”`, 'error');
+    return false;
+  }
+  if (r.type === 'feature' && r.featureId !== undefined) {
+    focusFeature({ id: r.featureId, record: r.record, start: r.start, end: r.end });
+  } else {
+    showRecord(r.record, r.start, r.end);
+  }
+  return true;
+}
+
+/** Resolved theme for drawing. */
+export function isDark(): boolean {
+  const t = app.settings.theme;
+  if (t === 'dark') return true;
+  if (t === 'light') return false;
+  return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+// --- navigation history (back / forward) ---
+interface Place {
+  record: number;
+  start: number;
+  end: number;
+}
+const back: Place[] = [];
+const fwd: Place[] = [];
+let last: Place | null = null;
+let historyTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Called by the view after it settles on a place. */
+export function recordPlace() {
+  clearTimeout(historyTimer);
+  historyTimer = setTimeout(() => {
+    const p = { record: app.record, start: app.start, end: app.end };
+    if (last && last.record === p.record && Math.abs(last.start - p.start) < 1 && Math.abs(last.end - p.end) < 1) return;
+    if (last) back.push(last);
+    if (back.length > 100) back.shift();
+    fwd.length = 0;
+    last = p;
+  }, 700);
+}
+
+export function historyBack() {
+  const p = back.pop();
+  if (!p) return;
+  if (last) fwd.push(last);
+  last = p;
+  showRecord(p.record, p.start, p.end);
+}
+
+export function historyForward() {
+  const p = fwd.pop();
+  if (!p) return;
+  if (last) back.push(last);
+  last = p;
+  showRecord(p.record, p.start, p.end);
+}
+
+export function resetHistory() {
+  back.length = 0;
+  fwd.length = 0;
+  last = null;
+}

@@ -1,0 +1,663 @@
+//! Command API shared by the desktop app (Tauri) and the development server.
+//! Every command takes JSON arguments and returns JSON. Coordinates are
+//! 0-based half-open everywhere; the interface shows them 1-based.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::index::IntervalIndex;
+use crate::io;
+use crate::model::{Feature, Genome, Strand};
+use crate::search::SearchIndex;
+use crate::seq;
+
+pub struct LoadedGenome {
+    pub id: u32,
+    pub genome: Genome,
+    pub indexes: Vec<IntervalIndex>,
+    pub search: SearchIndex,
+}
+
+impl LoadedGenome {
+    pub fn new(id: u32, genome: Genome) -> Self {
+        let indexes = genome
+            .records
+            .iter()
+            .map(|r| {
+                let mut items = Vec::with_capacity(r.features.len());
+                for &fid in &r.features {
+                    let f = &genome.features[fid as usize];
+                    if f.location.wraps_origin() {
+                        for s in &f.location.spans {
+                            items.push((s.start, s.end, fid));
+                        }
+                    } else {
+                        items.push((f.location.min_start(), f.location.max_end(), fid));
+                    }
+                }
+                IntervalIndex::build(items)
+            })
+            .collect();
+        let search = SearchIndex::build(&genome);
+        LoadedGenome {
+            id,
+            genome,
+            indexes,
+            search,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct State {
+    genomes: Mutex<HashMap<u32, Arc<LoadedGenome>>>,
+    next_id: AtomicU32,
+}
+
+// ---------- JSON shapes ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordInfo {
+    pub index: u32,
+    pub name: String,
+    pub accession: String,
+    pub definition: String,
+    pub organism: String,
+    pub length: u64,
+    pub circular: bool,
+    pub has_sequence: bool,
+    pub feature_count: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenomeInfo {
+    pub id: u32,
+    pub name: String,
+    pub path: String,
+    pub format: crate::model::Format,
+    pub records: Vec<RecordInfo>,
+    pub feature_count: usize,
+    pub total_length: u64,
+    pub kinds: Vec<(String, usize)>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureLite {
+    pub id: u32,
+    pub record: u32,
+    pub kind: String,
+    pub name: String,
+    pub start: u64,
+    pub end: u64,
+    pub strand: i8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spans: Option<Vec<[i64; 3]>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pseudo: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_child: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partial5: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partial3: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub wraps: bool,
+}
+
+impl FeatureLite {
+    pub fn from(f: &Feature) -> Self {
+        let l = &f.location;
+        FeatureLite {
+            id: f.id,
+            record: f.record,
+            kind: f.kind.clone(),
+            name: f.name.clone(),
+            start: l.min_start(),
+            end: l.max_end(),
+            strand: l.strand().as_i8(),
+            spans: if l.spans.len() > 1 {
+                Some(
+                    l.spans
+                        .iter()
+                        .map(|s| [s.start as i64, s.end as i64, s.strand.as_i8() as i64])
+                        .collect(),
+                )
+            } else {
+                None
+            },
+            pseudo: f.is_pseudo(),
+            has_child: f.has_child,
+            partial5: l.partial5,
+            partial3: l.partial3,
+            wraps: l.wraps_origin(),
+        }
+    }
+}
+
+// ---------- argument shapes ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GenomeArg {
+    genome_id: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RangeArg {
+    genome_id: u32,
+    record: u32,
+    start: u64,
+    end: u64,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BinsArg {
+    genome_id: u32,
+    record: u32,
+    #[serde(default)]
+    start: Option<u64>,
+    #[serde(default)]
+    end: Option<u64>,
+    bins: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FeatureArg {
+    genome_id: u32,
+    feature_id: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchArg {
+    genome_id: u32,
+    query: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GotoArg {
+    genome_id: u32,
+    query: String,
+    #[serde(default)]
+    current_record: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListArg {
+    genome_id: u32,
+    #[serde(default)]
+    record: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportArg {
+    genome_id: u32,
+    path: String,
+    #[serde(default)]
+    ids: Option<Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+struct PathArg {
+    path: String,
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(args: Value) -> Result<T, String> {
+    serde_json::from_value(args).map_err(|e| format!("invalid arguments: {}", e))
+}
+
+fn ok<T: Serialize>(v: T) -> Result<Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+const MAX_FEATURES: usize = 100_000;
+const MAX_SEQUENCE: u64 = 4_000_000;
+const MAX_FEATURE_SEQ: usize = 500_000;
+
+impl State {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn get(&self, id: u32) -> Result<Arc<LoadedGenome>, String> {
+        self.genomes
+            .lock()
+            .unwrap()
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| format!("genome {} is not open", id))
+    }
+
+    pub fn add_genome(&self, genome: Genome) -> GenomeInfo {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let lg = Arc::new(LoadedGenome::new(id, genome));
+        let info = genome_info(&lg);
+        self.genomes.lock().unwrap().insert(id, lg);
+        info
+    }
+
+    pub fn open_path(&self, path: &str) -> Result<GenomeInfo, String> {
+        let g = io::load_path(path)?;
+        Ok(self.add_genome(g))
+    }
+
+    pub fn open_bytes(&self, name: &str, bytes: Vec<u8>) -> Result<GenomeInfo, String> {
+        let g = io::load_bytes(name, name, bytes)?;
+        Ok(self.add_genome(g))
+    }
+
+    /// Run a command by name.
+    pub fn dispatch(&self, cmd: &str, args: Value) -> Result<Value, String> {
+        match cmd {
+            "open_path" => {
+                let a: PathArg = parse(args)?;
+                ok(self.open_path(&a.path)?)
+            }
+            "list_genomes" => {
+                let map = self.genomes.lock().unwrap();
+                let mut ids: Vec<u32> = map.keys().copied().collect();
+                ids.sort_unstable();
+                ok(ids.iter().map(|i| genome_info(&map[i])).collect::<Vec<_>>())
+            }
+            "close_genome" => {
+                let a: GenomeArg = parse(args)?;
+                self.genomes.lock().unwrap().remove(&a.genome_id);
+                Ok(Value::Null)
+            }
+            "genome_info" => {
+                let a: GenomeArg = parse(args)?;
+                ok(genome_info(&*self.get(a.genome_id)?))
+            }
+            "get_features" => {
+                let a: RangeArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let idx = g.indexes.get(a.record as usize).ok_or("no such record")?;
+                let mut ids = idx.query(a.start, a.end);
+                let limit = a.limit.unwrap_or(MAX_FEATURES).min(MAX_FEATURES);
+                let truncated = ids.len() > limit;
+                ids.truncate(limit);
+                let feats: Vec<FeatureLite> = ids
+                    .iter()
+                    .map(|&i| FeatureLite::from(&g.genome.features[i as usize]))
+                    .collect();
+                Ok(json!({ "features": feats, "truncated": truncated }))
+            }
+            "get_feature" => {
+                let a: FeatureArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                feature_detail(&g, a.feature_id)
+            }
+            "get_sequence" => {
+                let a: RangeArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let r = g.genome.records.get(a.record as usize).ok_or("no such record")?;
+                let end = a.end.min(r.sequence.len() as u64).min(a.start + MAX_SEQUENCE);
+                let start = a.start.min(end);
+                let s = &r.sequence[start as usize..end as usize];
+                Ok(json!({ "start": start, "end": end, "seq": String::from_utf8_lossy(s) }))
+            }
+            "get_gc" => {
+                let a: BinsArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let r = g.genome.records.get(a.record as usize).ok_or("no such record")?;
+                let start = a.start.unwrap_or(0) as usize;
+                let end = a.end.unwrap_or(r.length) as usize;
+                let (gc, skew) = seq::gc_profile(&r.sequence, start, end, a.bins.min(10_000));
+                let total = seq::gc_profile(&r.sequence, 0, r.sequence.len(), 1).0[0];
+                Ok(json!({ "gc": gc, "skew": skew, "mean": total }))
+            }
+            "get_density" => {
+                let a: BinsArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let r = g.genome.records.get(a.record as usize).ok_or("no such record")?;
+                let bins = a.bins.clamp(1, 10_000);
+                let mut fwd = vec![0u32; bins];
+                let mut rev = vec![0u32; bins];
+                let len = r.length.max(1);
+                for &fid in &r.features {
+                    let f = &g.genome.features[fid as usize];
+                    if f.kind == "source" || f.has_child {
+                        continue;
+                    }
+                    let mid = (f.location.min_start() + f.location.max_end()) / 2;
+                    let b = ((mid as u128 * bins as u128 / len as u128) as usize).min(bins - 1);
+                    if f.location.strand() == Strand::Reverse {
+                        rev[b] += 1;
+                    } else {
+                        fwd[b] += 1;
+                    }
+                }
+                Ok(json!({ "forward": fwd, "reverse": rev }))
+            }
+            "search" => {
+                let a: SearchArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let hits = g.search.search(&g.genome, &a.query, a.limit.unwrap_or(50).min(1000));
+                let out: Vec<Value> = hits
+                    .into_iter()
+                    .map(|h| {
+                        let rec = &g.genome.records[h.record as usize];
+                        json!({
+                            "feature": h.feature.map(|i| FeatureLite::from(&g.genome.features[i as usize])),
+                            "record": h.record,
+                            "recordName": rec.name,
+                            "recordLength": rec.length,
+                            "field": h.field,
+                            "text": h.text,
+                            "score": h.score,
+                        })
+                    })
+                    .collect();
+                Ok(Value::Array(out))
+            }
+            "goto" => {
+                let a: GotoArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                Ok(goto(&g, &a.query, a.current_record.unwrap_or(0)))
+            }
+            "list_features" => {
+                let a: ListArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                ok(list_rows(&g, a.record))
+            }
+            "export_csv" => {
+                let a: ExportArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let csv = features_csv(&g, a.ids.as_deref());
+                std::fs::write(&a.path, csv).map_err(|e| format!("impossibile scrivere '{}': {}", a.path, e))?;
+                Ok(Value::Null)
+            }
+            "features_csv" => {
+                let a: ExportArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                Ok(Value::String(features_csv(&g, a.ids.as_deref())))
+            }
+            "genetic_codes" => Ok(json!(seq::GENETIC_CODES
+                .iter()
+                .map(|c| json!({"id": c.0, "name": c.1, "aas": c.2, "starts": c.3}))
+                .collect::<Vec<_>>())),
+            other => Err(format!("unknown command '{}'", other)),
+        }
+    }
+}
+
+pub fn genome_info(g: &LoadedGenome) -> GenomeInfo {
+    let gen = &g.genome;
+    let mut kinds: HashMap<&str, usize> = HashMap::new();
+    for f in &gen.features {
+        *kinds.entry(f.kind.as_str()).or_default() += 1;
+    }
+    let mut kinds: Vec<(String, usize)> = kinds.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    GenomeInfo {
+        id: g.id,
+        name: gen.name.clone(),
+        path: gen.path.clone(),
+        format: gen.format,
+        records: gen
+            .records
+            .iter()
+            .enumerate()
+            .map(|(i, r)| RecordInfo {
+                index: i as u32,
+                name: r.name.clone(),
+                accession: r.accession.clone(),
+                definition: r.definition.clone(),
+                organism: r.organism.clone(),
+                length: r.length,
+                circular: r.circular,
+                has_sequence: !r.sequence.is_empty(),
+                feature_count: r.features.len(),
+            })
+            .collect(),
+        feature_count: gen.features.len(),
+        total_length: gen.records.iter().map(|r| r.length).sum(),
+        kinds,
+        warnings: gen.warnings.clone(),
+    }
+}
+
+fn transl_table(f: &Feature) -> u8 {
+    f.qualifier("transl_table")
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(11)
+}
+
+fn feature_detail(g: &LoadedGenome, id: u32) -> Result<Value, String> {
+    let f = g
+        .genome
+        .features
+        .get(id as usize)
+        .ok_or("no such feature")?;
+    let rec = &g.genome.records[f.record as usize];
+    let mut nt = Vec::new();
+    let mut protein = String::new();
+    let mut protein_source = "";
+    let mut computed_differs = false;
+    if !rec.sequence.is_empty() {
+        nt = seq::extract(&rec.sequence, &f.location);
+    }
+    let annotated = f.qualifier("translation").map(|s| s.replace(char::is_whitespace, ""));
+    if f.kind == "CDS" {
+        let computed = if !nt.is_empty() {
+            let cs: usize = f
+                .qualifier("codon_start")
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(1);
+            let offset = cs.saturating_sub(1).min(nt.len());
+            let first_is_start = !f.location.partial5 && offset == 0;
+            let mut p = seq::translate(&nt[offset..], transl_table(f), first_is_start);
+            if p.last() == Some(&b'*') {
+                p.pop();
+            }
+            Some(String::from_utf8_lossy(&p).into_owned())
+        } else {
+            None
+        };
+        match (&annotated, &computed) {
+            (Some(a), Some(c)) => {
+                protein = a.clone();
+                protein_source = "annotation";
+                computed_differs = a != c && !f.is_pseudo();
+            }
+            (Some(a), None) => {
+                protein = a.clone();
+                protein_source = "annotation";
+            }
+            (None, Some(c)) => {
+                protein = c.clone();
+                protein_source = "computed";
+            }
+            _ => {}
+        }
+    } else if let Some(a) = annotated {
+        protein = a;
+        protein_source = "annotation";
+    }
+    let nt_len = nt.len();
+    let truncated = nt_len > MAX_FEATURE_SEQ;
+    nt.truncate(MAX_FEATURE_SEQ);
+    Ok(json!({
+        "feature": FeatureLite::from(f),
+        "recordName": rec.name,
+        "location": f.location_text,
+        "qualifiers": f.qualifiers,
+        "length": f.location.spliced_len(),
+        "nucleotides": String::from_utf8_lossy(&nt),
+        "nucleotidesTruncated": truncated,
+        "protein": protein,
+        "proteinSource": protein_source,
+        "translationDiffers": computed_differs,
+        "translTable": transl_table(f),
+        "hasRemote": f.location.has_remote,
+    }))
+}
+
+/// Parse "contig:1,000-2,000", "contig:1000..2000", "1000-2000", "contig"
+/// or fall back to search.
+fn goto(g: &LoadedGenome, query: &str, current: u32) -> Value {
+    let q = query.trim();
+    let gen = &g.genome;
+    let find_record = |name: &str| -> Option<usize> {
+        let lname = name.to_lowercase();
+        gen.records.iter().position(|r| r.name.to_lowercase() == lname)
+            .or_else(|| gen.records.iter().position(|r| r.accession.to_lowercase() == lname || r.version.to_lowercase() == lname))
+    };
+    let parse_range = |s: &str| -> Option<(u64, u64)> {
+        let s = s.replace([',', '_', ' '], "");
+        let (a, b) = if let Some((a, b)) = s.split_once("..") {
+            (a.to_string(), b.to_string())
+        } else if let Some((a, b)) = s.split_once('-') {
+            (a.to_string(), b.to_string())
+        } else {
+            let p: u64 = s.parse().ok()?;
+            return Some((p.saturating_sub(50).max(1), p + 50));
+        };
+        let a: u64 = a.parse().ok()?;
+        let b: u64 = b.parse().ok()?;
+        Some((a.min(b), a.max(b)))
+    };
+    let mk = |rec: usize, a: u64, b: u64| {
+        let len = gen.records[rec].length;
+        let start = a.saturating_sub(1).min(len.saturating_sub(1));
+        let end = b.min(len).max(start + 1);
+        json!({"type": "locus", "record": rec, "start": start, "end": end})
+    };
+    if let Some((name, range)) = q.rsplit_once(':') {
+        if let (Some(ri), Some((a, b))) = (find_record(name), parse_range(range)) {
+            return mk(ri, a, b);
+        }
+    }
+    if let Some((a, b)) = parse_range(q) {
+        if (current as usize) < gen.records.len() {
+            return mk(current as usize, a, b);
+        }
+    }
+    if let Some(ri) = find_record(q) {
+        return json!({"type": "locus", "record": ri, "start": 0, "end": gen.records[ri].length});
+    }
+    let hits = g.search.search(gen, q, 1);
+    if let Some(h) = hits.first() {
+        if let Some(fid) = h.feature {
+            let f = &gen.features[fid as usize];
+            return json!({"type": "feature", "record": f.record, "start": f.location.min_start(),
+                          "end": f.location.max_end(), "featureId": fid});
+        }
+        return json!({"type": "locus", "record": h.record, "start": 0,
+                      "end": gen.records[h.record as usize].length});
+    }
+    Value::Null
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Row {
+    id: u32,
+    record: u32,
+    kind: String,
+    name: String,
+    gene: String,
+    locus_tag: String,
+    product: String,
+    start: u64,
+    end: u64,
+    strand: i8,
+    length: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pseudo: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_child: bool,
+}
+
+fn list_rows(g: &LoadedGenome, record: Option<u32>) -> Vec<Row> {
+    g.genome
+        .features
+        .iter()
+        .filter(|f| f.kind != "source")
+        .filter(|f| record.map(|r| f.record == r).unwrap_or(true))
+        .map(|f| Row {
+            id: f.id,
+            record: f.record,
+            kind: f.kind.clone(),
+            name: f.name.clone(),
+            gene: f.qualifier("gene").or(f.qualifier("Name")).unwrap_or("").to_string(),
+            locus_tag: f.qualifier("locus_tag").or(f.qualifier("ID")).unwrap_or("").to_string(),
+            product: f.qualifier("product").unwrap_or("").to_string(),
+            start: f.location.min_start(),
+            end: f.location.max_end(),
+            strand: f.location.strand().as_i8(),
+            length: f.location.spliced_len(),
+            pseudo: f.is_pseudo(),
+            has_child: f.has_child,
+        })
+        .collect()
+}
+
+fn csv_field(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+pub fn features_csv(g: &LoadedGenome, ids: Option<&[u32]>) -> String {
+    let mut out = String::from("record,type,locus_tag,gene,product,start,end,strand,length,pseudo,location\n");
+    let gen = &g.genome;
+    let mut push = |f: &Feature| {
+        let rec = &gen.records[f.record as usize];
+        let strand = match f.location.strand() {
+            Strand::Forward => "+",
+            Strand::Reverse => "-",
+            Strand::Unknown => ".",
+        };
+        let row = [
+            csv_field(&rec.name),
+            csv_field(&f.kind),
+            csv_field(f.qualifier("locus_tag").unwrap_or("")),
+            csv_field(f.qualifier("gene").unwrap_or("")),
+            csv_field(f.qualifier("product").unwrap_or("")),
+            (f.location.min_start() + 1).to_string(),
+            f.location.max_end().to_string(),
+            strand.to_string(),
+            f.location.spliced_len().to_string(),
+            if f.is_pseudo() { "yes".into() } else { "".into() },
+            csv_field(&f.location_text),
+        ];
+        out.push_str(&row.join(","));
+        out.push('\n');
+    };
+    match ids {
+        Some(ids) => {
+            for &i in ids {
+                if let Some(f) = gen.features.get(i as usize) {
+                    push(f);
+                }
+            }
+        }
+        None => {
+            for f in gen.features.iter().filter(|f| f.kind != "source") {
+                push(f);
+            }
+        }
+    }
+    out
+}

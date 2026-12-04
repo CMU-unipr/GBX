@@ -1,0 +1,20 @@
+[package]
+name = "locus"
+description = "Locus: a modern genome browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+default-run = "locus"
+
+[lib]
+name = "locus_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+locus-core = { path = "../crates/locus-core" }
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

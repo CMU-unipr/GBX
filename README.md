@@ -1,0 +1,62 @@
+# Locus
+
+Un genome browser desktop moderno per Windows, macOS e Linux, pensato come alternativa ad Artemis per l'uso quotidiano. Non richiede Java né altri runtime: si installa con un doppio clic.
+
+**Stato:** fase 0 (fondamenta) e fase 1 (genoma) del [piano di sviluppo](https://claude.ai/artifact/Nt9QcDQUeSHjFtbMN4WGbs). BAM e conteggi per gene arrivano nella fase 2.
+
+## Cosa fa oggi
+
+- Apre **GenBank multi-record** per intero (tutti i contig, non solo il primo), EMBL, GFF3 (anche con `##FASTA`) e FASTA, anche compressi `.gz`.
+- Elenco dei contig con lunghezza e numero di feature, filtro e ordinamento.
+- Vista del locus con zoom fluido dal contig intero alla singola base: righello, contenuto GC, feature per filamento con frecce, introni/join, pseudogeni tratteggiati, feature che attraversano l'origine dei plasmidi circolari.
+- Codoni di stop e ATG nei **6 frame** (fino a 250 kb), traduzione per codone e sequenza dei due filamenti a zoom alto. Codice genetico selezionabile (11 di default).
+- **Ricerca istantanea** su gene, locus_tag, old_locus_tag, prodotto, protein_id, note, in tutti i contig; vai a posizione con `contig:1.000-2.000` o `1000..2000`.
+- Pannello dettagli: tutti i qualifier, location, proteina (annotata o calcolata, con avviso se non coincidono), copia DNA o proteina in FASTA.
+- Tabella delle feature filtrabile e ordinabile, esportazione CSV.
+- Cronologia avanti/indietro, tema chiaro/scuro, trascina e rilascia dei file, apertura da riga di comando o con doppio clic (associazione file).
+
+Scorciatoie: `Ctrl/Cmd+O` apri · `/` o `Ctrl+F` cerca · `←` `→` sposta (`Shift` per passi lunghi) · `+` `−` zoom · `0` contig intero · `Alt+←/→` cronologia · `Esc` deseleziona. Nella vista: trascina per spostarti, rotella per lo zoom, trascina sul righello per ingrandire una regione, doppio clic su una feature per centrarla.
+
+## Struttura
+
+```
+crates/locus-core   motore in Rust: parser, indice, ricerca, traduzione, API
+crates/locus-dev    server di sviluppo: la stessa interfaccia in un browser normale
+src-tauri           app desktop (Tauri 2)
+ui                  interfaccia (Svelte 5 + TypeScript, disegno su canvas)
+scripts             generatore di GenBank sintetici per i test
+testdata            file di prova
+```
+
+L'interfaccia parla con il motore tramite un solo comando (`api_call` in Tauri, `POST /api/<comando>` nel server di sviluppo), quindi tutto si può provare anche senza compilare l'app desktop.
+
+## Sviluppo
+
+Requisiti: [Rust](https://rustup.rs) stabile e Node.js 20 o superiore. Su Linux servono anche le librerie di sistema di Tauri (`libwebkit2gtk-4.1-dev` e simili).
+
+```bash
+npm install && npm --prefix ui install
+
+# app desktop con ricarica automatica
+npm run dev
+
+# installer per il sistema corrente (in target/release/bundle/)
+npm run build
+
+# solo interfaccia nel browser, su http://127.0.0.1:7878
+npm run web -- testdata/small_multi.gbk
+
+# test del motore
+cargo test -p locus-core
+cargo run --release -p locus-core --example bench -- percorso/genoma.gbk
+```
+
+## Installer per Windows e macOS
+
+Il workflow `.github/workflows/release.yml` compila su GitHub gli installer per Windows (.msi, .exe), macOS Apple Silicon e Intel (.dmg) e Linux (.AppImage, .deb), e li allega a una release in bozza. Si avvia creando un tag (`git tag v0.1.0 && git push --tags`) o dalla scheda *Actions*.
+
+Le build non sono firmate: al primo avvio macOS e Windows mostrano un avviso. Su macOS: clic destro sull'app → *Apri*. Su Windows: *Ulteriori informazioni* → *Esegui comunque*.
+
+## Licenza
+
+MIT

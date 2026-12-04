@@ -1,0 +1,16 @@
+{
+  "name": "locus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Locus: a modern genome browser",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "ui:install": "npm --prefix ui install",
+    "web": "npm --prefix ui run build && cargo run --release -p locus-dev --"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

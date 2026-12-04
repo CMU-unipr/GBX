@@ -1,0 +1,255 @@
+<script lang="ts">
+  import { app, focusFeature, notify, selectFeature } from '../lib/store.svelte';
+  import { copyText } from '../lib/api';
+  import { kindStyle } from '../lib/colors';
+  import { num, strandSymbol, wrap } from '../lib/format';
+
+  const d = $derived(app.detail);
+  const quals = $derived((d?.qualifiers ?? []).filter(([k]) => k !== 'translation'));
+  const product = $derived(d?.qualifiers.find(([k]) => k === 'product')?.[1] ?? '');
+  let showDna = $state(false);
+
+  async function copy(text: string, what: string) {
+    try {
+      await copyText(text);
+      notify(`${what} copiata negli appunti`);
+    } catch {
+      notify('Impossibile accedere agli appunti', 'error');
+    }
+  }
+
+  function fastaHeader(): string {
+    if (!d) return '';
+    const f = d.feature;
+    const id = d.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? f.name;
+    return `>${id} ${f.name !== id ? f.name + ' ' : ''}${product ? product + ' ' : ''}[${d.recordName}:${f.start + 1}-${f.end}(${strandSymbol(f.strand)})]`;
+  }
+
+  function isLink(k: string, v: string) {
+    return k === 'db_xref' || k === 'Dbxref' ? v : '';
+  }
+</script>
+
+<aside class="detail" aria-label="Dettagli della feature">
+  {#if d}
+    {@const f = d.feature}
+    <header>
+      <div class="kindline">
+        <span class="sw" style:background={kindStyle(f.kind).fill}></span>
+        <span>{kindStyle(f.kind).label}</span>
+        {#if f.pseudo}<span class="tag">pseudogene</span>{/if}
+        {#if f.partial5 || f.partial3}<span class="tag">parziale</span>{/if}
+        <button class="close" onclick={() => selectFeature(null)} aria-label="Chiudi dettagli">×</button>
+      </div>
+      <h2>{f.name}</h2>
+      {#if product && product !== f.name}<p class="product">{product}</p>{/if}
+    </header>
+
+    <dl class="facts">
+      <dt>Posizione</dt>
+      <dd>{d.recordName}:{num(f.start + 1)}–{num(f.end)}</dd>
+      <dt>Filamento</dt>
+      <dd>{f.strand > 0 ? 'diretto (+)' : f.strand < 0 ? 'complementare (−)' : 'non specificato'}</dd>
+      <dt>Lunghezza</dt>
+      <dd>{num(d.length)} nt{#if d.protein}{' · '}{num(d.protein.length)} aa{/if}</dd>
+      <dt>Location</dt>
+      <dd class="mono loc">{d.location}</dd>
+    </dl>
+
+    {#if d.translationDiffers}
+      <p class="warn">La traduzione annotata non coincide con quella calcolata dalla sequenza (tabella {d.translTable}).</p>
+    {/if}
+    {#if d.hasRemote}
+      <p class="warn">Parte della location si riferisce a un'altra sequenza e non è mostrata.</p>
+    {/if}
+
+    <div class="actions">
+      <button onclick={() => focusFeature(f)}>Centra</button>
+      {#if d.nucleotides}
+        <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.nucleotides)}\n`, 'Sequenza nucleotidica (FASTA)')}>Copia DNA</button>
+      {/if}
+      {#if d.protein}
+        <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.protein)}\n`, 'Sequenza proteica (FASTA)')}>Copia proteina</button>
+      {/if}
+    </div>
+
+    <section>
+      <h3>Qualifier</h3>
+      <dl class="quals">
+        {#each quals as [k, v], i (i)}
+          <dt>{k}</dt>
+          <dd>
+            {#if v === ''}<span class="flag">sì</span>{:else if isLink(k, v)}<span class="mono">{v}</span>{:else}{v}{/if}
+          </dd>
+        {/each}
+      </dl>
+    </section>
+
+    {#if d.protein}
+      <section>
+        <h3>
+          Proteina
+          <span class="src">{d.proteinSource === 'annotation' ? 'dall’annotazione' : `calcolata, tabella ${d.translTable}`}</span>
+        </h3>
+        <pre class="seq">{d.protein}</pre>
+      </section>
+    {/if}
+
+    {#if d.nucleotides}
+      <section>
+        <h3>
+          <button class="disclose" onclick={() => (showDna = !showDna)} aria-expanded={showDna}>
+            {showDna ? '▾' : '▸'} Sequenza nucleotidica
+          </button>
+        </h3>
+        {#if showDna}
+          <pre class="seq">{d.nucleotides}{d.nucleotidesTruncated ? ' …' : ''}</pre>
+        {/if}
+      </section>
+    {/if}
+  {:else}
+    <div class="empty">
+      <p>Clicca una feature nella vista o nella tabella per vederne qui qualifier e sequenze.</p>
+    </div>
+  {/if}
+</aside>
+
+<style>
+  .detail {
+    height: 100%;
+    overflow-y: auto;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    padding: 14px 16px 24px;
+  }
+  header {
+    margin-bottom: 12px;
+  }
+  .kindline {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+  .sw {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+  }
+  .tag {
+    font-size: 11.5px;
+    padding: 0 6px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+  }
+  .close {
+    margin-left: auto;
+    border: none;
+    background: none;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--ink-muted);
+    padding: 0 4px;
+    border-radius: 4px;
+  }
+  .close:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  h2 {
+    margin: 6px 0 2px;
+    font-size: 21px;
+    line-height: 1.2;
+    font-weight: 700;
+    word-break: break-word;
+  }
+  .product {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .facts,
+  .quals {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 5px 12px;
+    margin: 0;
+    font-size: 12.5px;
+  }
+  dt {
+    color: var(--ink-muted);
+  }
+  dd {
+    margin: 0;
+    word-break: break-word;
+    font-variant-numeric: tabular-nums;
+  }
+  .mono {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .loc {
+    word-break: break-all;
+  }
+  .warn {
+    margin: 12px 0 0;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    border-radius: 6px;
+    background: var(--warn-bg);
+    color: var(--warn-ink);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 14px 0 6px;
+  }
+  section {
+    margin-top: 16px;
+  }
+  h3 {
+    font-size: 13px;
+    margin: 0 0 8px;
+    font-weight: 700;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .src {
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .flag {
+    color: var(--ink-muted);
+  }
+  .seq {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-all;
+    padding: 8px 10px;
+    background: var(--track-bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    user-select: text;
+  }
+  .disclose {
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+  }
+  .empty {
+    color: var(--ink-muted);
+    font-size: 13px;
+    line-height: 1.5;
+    padding-top: 8px;
+  }
+</style>

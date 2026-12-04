@@ -1,0 +1,521 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import TrackView from './components/TrackView.svelte';
+  import Overview from './components/Overview.svelte';
+  import ContigRail from './components/ContigRail.svelte';
+  import SearchBox from './components/SearchBox.svelte';
+  import DetailPanel from './components/DetailPanel.svelte';
+  import FeatureTable from './components/FeatureTable.svelte';
+  import Settings from './components/Settings.svelte';
+  import { call, isDesktop, openFileObject, openPath, openWithDialog, GENOME_EXTENSIONS } from './lib/api';
+  import {
+    app,
+    currentRecord,
+    historyBack,
+    historyForward,
+    isDark,
+    notify,
+    pan,
+    recordPlace,
+    resetHistory,
+    selectFeature,
+    setGenome,
+    setView,
+    zoom,
+  } from './lib/store.svelte';
+  import { bp, num } from './lib/format';
+  import type { GenomeInfo } from './lib/types';
+
+  let search: SearchBox;
+  let fileInput: HTMLInputElement;
+  let dragOver = $state(false);
+  let settingsOpen = $state(false);
+  let warningsOpen = $state(false);
+  let tableH = $state(250);
+
+  const rec = $derived(currentRecord());
+
+  // theme
+  $effect(() => {
+    void app.settings.theme;
+    document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
+  });
+
+  function loaded(g: GenomeInfo) {
+    resetHistory();
+    setGenome(g);
+    notify(`Aperto ${g.name}: ${g.records.length} ${g.records.length === 1 ? 'sequenza' : 'sequenze'}, ${num(g.featureCount)} feature`);
+  }
+
+  async function run(task: () => Promise<GenomeInfo | null>) {
+    app.busy = true;
+    try {
+      const g = await task();
+      if (g) {
+        const prev = app.genome;
+        loaded(g);
+        if (prev && prev.id !== g.id) call('close_genome', { genomeId: prev.id }).catch(() => {});
+      }
+    } catch (e) {
+      notify(`Impossibile aprire il file: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+    } finally {
+      app.busy = false;
+    }
+  }
+
+  function openFile() {
+    if (isDesktop) run(openWithDialog);
+    else fileInput.click();
+  }
+
+  function onFilePicked() {
+    const f = fileInput.files?.[0];
+    if (f) run(() => openFileObject(f));
+    fileInput.value = '';
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const t = e.target as HTMLElement;
+    const typing = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      openFile();
+      return;
+    }
+    if ((mod && e.key.toLowerCase() === 'f') || (!typing && e.key === '/')) {
+      e.preventDefault();
+      search?.focus();
+      return;
+    }
+    if (typing || !app.genome) return;
+    const span = app.end - app.start;
+    if (e.altKey && e.key === 'ArrowLeft') return historyBack();
+    if (e.altKey && e.key === 'ArrowRight') return historyForward();
+    if (t && t.getAttribute('role') === 'grid') return; // table handles its own arrows
+    switch (e.key) {
+      case 'ArrowLeft':
+        pan(-span * (e.shiftKey ? 0.8 : 0.2));
+        break;
+      case 'ArrowRight':
+        pan(span * (e.shiftKey ? 0.8 : 0.2));
+        break;
+      case '+':
+      case '=':
+        zoom(0.5);
+        break;
+      case '-':
+      case '_':
+        zoom(2);
+        break;
+      case 'Home':
+        setView(0, span);
+        break;
+      case 'End':
+        setView((rec?.length ?? 0) - span, rec?.length ?? 0);
+        break;
+      case '0':
+        setView(0, rec?.length ?? 1);
+        break;
+      case 'Escape':
+        selectFeature(null);
+        settingsOpen = false;
+        return;
+      default:
+        return;
+    }
+    e.preventDefault();
+    recordPlace();
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    dragOver = false;
+    if (isDesktop) return; // handled by the native drag-drop event
+    const f = e.dataTransfer?.files?.[0];
+    if (f) run(() => openFileObject(f));
+  }
+
+  function startResize(e: MouseEvent) {
+    const y0 = e.clientY, h0 = tableH;
+    const move = (ev: MouseEvent) => (tableH = Math.max(120, Math.min(window.innerHeight - 260, h0 - (ev.clientY - y0))));
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', () => window.removeEventListener('mousemove', move), { once: true });
+  }
+
+  onMount(() => {
+    // a genome may already be open (file passed on the command line)
+    call<GenomeInfo[]>('list_genomes')
+      .then((list) => {
+        if (list.length && !app.genome) loaded(list[list.length - 1]);
+      })
+      .catch(() => {});
+    let unlisten: (() => void) | undefined;
+    let unlistenOpened: (() => void) | undefined;
+    if (isDesktop) {
+      import('@tauri-apps/api/event').then(async ({ listen }) => {
+        unlistenOpened = await listen<GenomeInfo>('genome-opened', (ev) => loaded(ev.payload));
+      });
+      import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
+        unlisten = await getCurrentWebview().onDragDropEvent((ev) => {
+          const p = ev.payload;
+          if (p.type === 'enter' || p.type === 'over') dragOver = true;
+          else if (p.type === 'leave') dragOver = false;
+          else if (p.type === 'drop') {
+            dragOver = false;
+            if (p.paths[0]) run(() => openPath(p.paths[0]));
+          }
+        });
+      });
+    }
+    return () => {
+      unlisten?.();
+      unlistenOpened?.();
+    };
+  });
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="app"
+  ondragover={(e) => {
+    e.preventDefault();
+    dragOver = true;
+  }}
+  ondragleave={(e) => {
+    if (e.relatedTarget === null) dragOver = false;
+  }}
+  ondrop={onDrop}
+>
+  <header class="top">
+    <div class="brand" aria-label="Locus">
+      <svg viewBox="0 0 28 16" aria-hidden="true"><path d="M1 3h19l6 5-6 5H1z" /></svg>
+      <span>Locus</span>
+    </div>
+    <button class="primary" onclick={openFile} disabled={app.busy}>{app.busy ? 'Apertura…' : 'Apri file'}</button>
+    <input bind:this={fileInput} type="file" hidden accept={GENOME_EXTENSIONS.map((e) => '.' + e).join(',')} onchange={onFilePicked} />
+    <div class="nav" role="group" aria-label="Cronologia">
+      <button class="icon" onclick={historyBack} disabled={!app.genome} title="Indietro (Alt+←)" aria-label="Indietro">‹</button>
+      <button class="icon" onclick={historyForward} disabled={!app.genome} title="Avanti (Alt+→)" aria-label="Avanti">›</button>
+    </div>
+    <SearchBox bind:this={search} />
+    <div class="nav" role="group" aria-label="Zoom">
+      <button class="icon" onclick={() => { zoom(2); recordPlace(); }} disabled={!app.genome} title="Riduci (−)" aria-label="Riduci zoom">−</button>
+      <button class="icon" onclick={() => { zoom(0.5); recordPlace(); }} disabled={!app.genome} title="Ingrandisci (+)" aria-label="Aumenta zoom">+</button>
+      <button onclick={() => { setView(0, rec?.length ?? 1); recordPlace(); }} disabled={!app.genome} title="Mostra tutta la sequenza (0)">Tutto</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="nav" role="group" aria-label="Pannelli">
+      <button class="toggle" class:on={app.railOpen} onclick={() => (app.railOpen = !app.railOpen)} title="Elenco contig">Contig</button>
+      <button class="toggle" class:on={app.tableOpen} onclick={() => (app.tableOpen = !app.tableOpen)} title="Tabella delle feature">Tabella</button>
+      <button class="toggle" class:on={app.detailOpen} onclick={() => (app.detailOpen = !app.detailOpen)} title="Pannello dettagli">Dettagli</button>
+    </div>
+    <div class="settings-wrap">
+      <button class="icon" onclick={() => (settingsOpen = !settingsOpen)} aria-expanded={settingsOpen} title="Impostazioni" aria-label="Impostazioni">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h9M15 6h2M3 14h2M8 14h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /><circle cx="13.5" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="1.7" /><circle cx="6.5" cy="14" r="2" fill="none" stroke="currentColor" stroke-width="1.7" /></svg>
+      </button>
+      {#if settingsOpen}
+        <Settings onclose={() => (settingsOpen = false)} />
+      {/if}
+    </div>
+  </header>
+
+  {#if app.genome}
+    <div class="main" class:no-rail={!app.railOpen} class:no-detail={!app.detailOpen}>
+      {#if app.railOpen}<ContigRail />{/if}
+      <div class="center" style:grid-template-rows={app.tableOpen ? `auto 1fr 6px ${tableH}px` : 'auto 1fr'}>
+        <div class="record-head">
+          <div class="title">
+            <strong>{rec?.name}</strong>
+            <span>{rec?.definition}</span>
+          </div>
+          <Overview />
+        </div>
+        <TrackView />
+        {#if app.tableOpen}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="splitter" onmousedown={startResize} title="Trascina per ridimensionare"></div>
+          <FeatureTable />
+        {/if}
+      </div>
+      {#if app.detailOpen}<DetailPanel />{/if}
+    </div>
+  {:else}
+    <main class="empty">
+      <div class="drop" class:over={dragOver}>
+        <svg class="glyph" viewBox="0 0 120 40" aria-hidden="true">
+          <path d="M4 8h70l14 12-14 12H4z" class="g1" />
+          <path d="M116 26H62l-10 7 10 7h54z" class="g2" transform="translate(0 -2)" />
+        </svg>
+        <h1>Apri un genoma</h1>
+        <p>GenBank anche con molti record, EMBL, GFF3 o FASTA, anche compressi in .gz. Trascina qui il file oppure sceglilo dal disco.</p>
+        <button class="primary big" onclick={openFile} disabled={app.busy}>{app.busy ? 'Apertura…' : 'Scegli un file'}</button>
+        <p class="keys">Scorciatoie: <kbd>Ctrl</kbd>+<kbd>O</kbd> apri · <kbd>/</kbd> cerca · <kbd>←</kbd><kbd>→</kbd> sposta · <kbd>+</kbd><kbd>−</kbd> zoom</p>
+      </div>
+    </main>
+  {/if}
+
+  <footer class="status">
+    {#if app.genome}
+      <span class="file" title={app.genome.path}>{app.genome.name}</span>
+      <span>{app.genome.format.toUpperCase()}</span>
+      <span>{bp(app.genome.totalLength)} in {app.genome.records.length} {app.genome.records.length === 1 ? 'sequenza' : 'sequenze'}</span>
+      {#if rec}
+        <span class="num">Vista {num(app.start + 1)}–{num(app.end)} ({bp(app.end - app.start)})</span>
+        {#if app.hoverPos !== null}<span class="num">Cursore {rec.name}:{num(Math.floor(app.hoverPos) + 1)}</span>{/if}
+      {/if}
+      {#if app.genome.warnings.length}
+        <button class="warnbtn" onclick={() => (warningsOpen = !warningsOpen)}>{app.genome.warnings.length} avvisi</button>
+      {/if}
+    {:else}
+      <span>Nessun file aperto</span>
+    {/if}
+    <span class="spacer"></span>
+    {#if app.message}<span class="msg" class:error={app.messageKind === 'error'} role="status">{app.message}</span>{/if}
+  </footer>
+
+  {#if warningsOpen && app.genome}
+    <div class="warnings" role="dialog" aria-label="Avvisi di lettura">
+      <header>
+        <strong>Avvisi durante la lettura</strong>
+        <button class="icon" onclick={() => (warningsOpen = false)} aria-label="Chiudi">×</button>
+      </header>
+      <ul>
+        {#each app.genome.warnings as w, i (i)}<li>{w}</li>{/each}
+      </ul>
+    </div>
+  {/if}
+
+  {#if dragOver && app.genome}
+    <div class="dropveil">Rilascia per aprire il file</div>
+  {/if}
+</div>
+
+<style>
+  .app {
+    display: grid;
+    grid-template-rows: 54px 1fr 28px;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    min-width: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: -0.01em;
+    margin-right: 6px;
+  }
+  .brand svg {
+    width: 26px;
+    height: 15px;
+    fill: var(--accent);
+  }
+  .nav {
+    display: flex;
+    gap: 4px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .toggle {
+    color: var(--ink-muted);
+  }
+  .toggle.on {
+    color: var(--ink);
+    background: var(--hover);
+    border-color: transparent;
+  }
+  .settings-wrap {
+    position: relative;
+  }
+  .main {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr) 350px;
+    min-height: 0;
+  }
+  .main.no-rail {
+    grid-template-columns: minmax(0, 1fr) 350px;
+  }
+  .main.no-detail {
+    grid-template-columns: 250px minmax(0, 1fr);
+  }
+  .main.no-rail.no-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .center {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .center > :global(*) {
+    min-width: 0;
+    min-height: 0;
+  }
+  .record-head .title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 9px 12px 7px;
+    background: var(--panel);
+    min-width: 0;
+  }
+  .title strong {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .title span {
+    color: var(--ink-muted);
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .splitter {
+    cursor: row-resize;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+  }
+  .splitter:hover {
+    background: var(--hover);
+  }
+  .empty {
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: var(--track-bg);
+  }
+  .drop {
+    max-width: 580px;
+    text-align: center;
+    padding: 44px 40px 36px;
+    border: 1.5px dashed var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  .drop.over {
+    border-color: var(--accent);
+    background: var(--selected-bg);
+  }
+  .glyph {
+    width: 132px;
+    height: 44px;
+    margin-bottom: 12px;
+  }
+  .glyph .g1 {
+    fill: #3e6db5;
+  }
+  .glyph .g2 {
+    fill: #c4462e;
+    opacity: 0.9;
+  }
+  h1 {
+    font-size: 26px;
+    margin: 0 0 10px;
+    letter-spacing: -0.01em;
+  }
+  .drop p {
+    color: var(--ink-muted);
+    line-height: 1.55;
+    margin: 0 auto 22px;
+    max-width: 44ch;
+  }
+  .drop .keys {
+    margin: 22px 0 0;
+    font-size: 12.5px;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 12px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .status .file {
+    color: var(--ink);
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 260px;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .warnbtn {
+    height: 20px;
+    font-size: 12px;
+    padding: 0 8px;
+    background: var(--warn-bg);
+    color: var(--warn-ink);
+    border: none;
+  }
+  .msg {
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .msg.error {
+    color: var(--stop);
+    font-weight: 700;
+  }
+  .warnings {
+    position: fixed;
+    left: 12px;
+    bottom: 36px;
+    width: min(640px, calc(100vw - 24px));
+    max-height: 50vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 14px 40px rgb(10 20 30 / 0.2);
+    z-index: 30;
+  }
+  .warnings header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .warnings ul {
+    margin: 0;
+    padding: 8px 14px 12px 30px;
+    overflow-y: auto;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .dropveil {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    border: 3px dashed var(--accent);
+    z-index: 50;
+    pointer-events: none;
+  }
+</style>
