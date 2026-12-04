@@ -32,6 +32,16 @@ GBX is also meant to teach: every panel has a **?** button that explains what it
 - **Operons & regulation**: operons predicted from intergenic distance and, with stranded RNA-seq, from coverage across the gaps; σ70 promoters (−35/−10 boxes), Shine–Dalgarno ribosome binding sites, rho-independent terminators (hairpin + U-tract); all drawn in the view and exported as GFF3; IUPAC motif search with mismatches on both strands.
 - **Sample QC**: assigned, ambiguous, intergenic, rRNA and multi-mapping shares and strandedness with traffic lights and explanations; **PCA** and **correlation heatmap** with an automatic interpretation (do replicates cluster?).
 
+### Sequence analysis
+
+- **Codon usage**: RSCU, codon adaptation index (CAI, ribosomal proteins as reference when annotated), effective number of codons (ENC), GC3, genes with atypical codon usage.
+- **ORFs missing from the annotation**, ranked by a coding score (codon usage of the annotated genes vs base composition) shown as a percentile of the annotated genes, with the score's accuracy (AUC) on the open genome, RBS, GC3 and RNA-seq depth.
+- **Circular genome map** with genes by strand, GC content and GC skew, exportable as SVG/PNG.
+
+### Annotation
+
+- **Add, edit and delete features** (from any selected region, prefilled from ORF, transcript and regulation tables) and **save the annotation as GenBank**; the writer is checked by round trips of real GenBank files.
+
 ### Tools
 
 - **qPCR primers** for a gene: nearest-neighbour Tm (SantaLucia 1998, same values as Biopython), GC, clamp, hairpins, dimers, 70–200 bp amplicons, **specificity checked on the whole genome**.
