@@ -14,6 +14,7 @@ pub mod index;
 pub mod io;
 pub mod location;
 pub mod model;
+pub mod primer;
 pub mod search;
 pub mod seq;
 

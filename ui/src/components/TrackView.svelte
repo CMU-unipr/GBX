@@ -6,6 +6,8 @@
   import { aaAt, codeById, complement, forwardFrame, reverseFrame } from '../lib/seq';
   import { bp, num, strandSymbol, tickLabel } from '../lib/format';
   import type { FeatureLite } from '../lib/types';
+  import { rna, conditionColor, libraryOf, type Sample } from '../lib/samples.svelte';
+  import { CoverageData, READS_MAX_SPAN, type ReadView } from '../lib/covdata';
 
   // ---- layout (CSS pixels) ----
   const RULER_H = 30;
@@ -29,6 +31,50 @@
   let cursor = $state('grab');
 
   const data = new ViewData(() => tick++);
+  const cov = new CoverageData(() => tick++);
+  let COV_H = 60;
+  const MAX_READ_ROWS = 36;
+
+  interface CovTrack {
+    s: Sample;
+    y: number;
+    readsY: number;
+    rowH: number;
+    rows: ReadView[][];
+  }
+  let covTracks: CovTrack[] = [];
+  let covMax = 1;
+  let covTip = $state<{ x: number; y: number; lines: string[] } | null>(null);
+
+  /** Coverage of the transcript strands (+, −) for a sample, from fragment strands. */
+  function transcriptStrands(s: Sample, fw: number, rv: number): [number, number] {
+    const lib = libraryOf(s);
+    if (lib === 'reverse') return [rv, fw];
+    if (lib === 'forward') return [fw, rv];
+    return [fw + rv, 0];
+  }
+  function normFactor(s: Sample): number {
+    return rna.normalize && s.result ? 1e6 / Math.max(1, s.result.fragments) : 1;
+  }
+
+  function packReads(list: ReadView[], ppbv: number): ReadView[][] {
+    const rows: ReadView[][] = [];
+    const ends: number[] = [];
+    const gap = 3 / Math.max(ppbv, 1e-9);
+    for (const r of list) {
+      if (r.e < app.start || r.s > app.end) continue;
+      let i = ends.findIndex((e) => e + gap <= r.s);
+      if (i < 0) {
+        if (rows.length >= MAX_READ_ROWS) continue;
+        i = rows.length;
+        rows.push([]);
+        ends.push(0);
+      }
+      rows[i].push(r);
+      ends[i] = r.e;
+    }
+    return rows;
+  }
 
   interface Hit {
     x0: number;
@@ -204,8 +250,24 @@
     const fwd = pack(ctx, vis.filter((f) => f.strand >= 0));
     const rev = pack(ctx, vis.filter((f) => f.strand < 0));
 
+    // RNA-seq tracks: coverage per sample, reads for the expanded one
+    const doneSamples = rna.samples.filter((s) => s.status === 'done');
+    const readsRows =
+      rna.expanded !== null && span <= READS_MAX_SPAN && cov.reads && cov.reads.sample === rna.expanded && cov.reads.record === app.record
+        ? packReads(cov.reads.list, ppb)
+        : [];
+    const readRowH = ppb >= 2 ? 8 : 5;
+    const readsH = readsRows.length ? readsRows.length * readRowH + 8 : 0;
+    {
+      // fit the sample tracks in the panel when possible (34–60 px each)
+      const others = RULER_H + (showGc ? GC_H : 0) + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH;
+      COV_H = doneSamples.length ? Math.max(34, Math.min(60, Math.floor((host.clientHeight - others) / doneSamples.length))) : 60;
+    }
+    let rnaH = doneSamples.length ? 12 + readsH : 0;
+    for (const _ of doneSamples) rnaH += COV_H;
+
     // vertical layout, fitted to the panel height when possible
-    const fixed = RULER_H + (showGc ? GC_H : 0) + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 10;
+    const fixed = RULER_H + (showGc ? GC_H : 0) + 6 + (app.primerMarks ? 22 : 0) + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 10 + rnaH;
     const avail = host.clientHeight;
     const lanes = fwd.lanes + rev.lanes;
     laneH = Math.max(MIN_LANE_H, Math.min(LANE_H, Math.floor((avail - fixed) / lanes)));
@@ -215,11 +277,22 @@
     const rulerY = y; y += RULER_H;
     const gcY = y; if (showGc) y += GC_H;
     y += 6;
+    const marks = app.primerMarks && app.primerMarks.record === app.record ? app.primerMarks : null;
+    const primerY = y; if (marks) y += 22;
     const fwdY = y; y += fwd.lanes * laneH;
     const framesFwdY = y; if (showFrames) y += 3 * FRAME_H;
     const seqY = y; y += SEQ_H;
     const framesRevY = y; if (showFrames) y += 3 * FRAME_H;
     const revY = y; y += rev.lanes * laneH;
+    covTracks = [];
+    if (doneSamples.length) {
+      y += 12;
+      for (const s of doneSamples) {
+        const t: CovTrack = { s, y, readsY: y + COV_H, rowH: readRowH, rows: s.id === rna.expanded ? readsRows : [] };
+        covTracks.push(t);
+        y += COV_H + (t.rows.length ? t.rows.length * readRowH + 8 : 0);
+      }
+    }
     y += 10;
     const H = Math.max(y, avail);
     if (H !== height) height = H;
@@ -271,6 +344,9 @@
       const cy = revY + p.lane * laneH + laneH / 2;
       drawFeature(ctx, P, p, cy, glyphH, rec.length);
     }
+    if (covTracks.length) drawCoverage(ctx, P, ppb);
+    if (marks) drawPrimers(ctx, P, primerY, marks.items);
+
     const sel = hits.find((h) => h.f.id === app.selected);
     if (sel) {
       ctx.strokeStyle = P.accent;
@@ -305,6 +381,214 @@
       ctx.fillStyle = P.accent;
       const len = Math.round(posAt(b)) - Math.round(posAt(a));
       ctx.fillText(`${dragMode === 'zoom' ? 'Zoom su' : 'Selezione'} ${num(len)} bp`, a + 6, RULER_H + 12);
+    }
+  }
+
+  function drawCoverage(ctx: CanvasRenderingContext2D, P: Pal, ppb: number) {
+    // shared scale across samples so they compare at a glance; linear scale is
+    // clipped near the 90th percentile so rRNA peaks do not flatten every gene
+    const visibleVals: number[] = [];
+    let max = 0;
+    const series: { t: CovTrack; plus: number[]; minus: number[]; x: (i: number) => number; n: number }[] = [];
+    for (const t of covTracks) {
+      const c = cov.cov.get(t.s.id);
+      if (!c || c.record !== app.record) {
+        series.push({ t, plus: [], minus: [], x: () => 0, n: 0 });
+        continue;
+      }
+      const k = normFactor(t.s);
+      const n = c.forward.length;
+      const plus: number[] = new Array(n);
+      const minus: number[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const [p, m] = transcriptStrands(t.s, c.forward[i], c.reverse[i]);
+        plus[i] = p * k;
+        minus[i] = m * k;
+        const bs = c.start + ((c.end - c.start) * i) / n;
+        if (bs + (c.end - c.start) / n >= app.start && bs <= app.end) {
+          max = Math.max(max, plus[i], minus[i]);
+          visibleVals.push(plus[i], minus[i]);
+        }
+      }
+      const x = (i: number) => X(c.start + ((c.end - c.start) * i) / n);
+      series.push({ t, plus, minus, x, n });
+    }
+    const log = rna.scale === 'log';
+    if (!log && visibleVals.length > 20) {
+      visibleVals.sort((a, b) => a - b);
+      const p90 = visibleVals[Math.floor(visibleVals.length * 0.9)];
+      covMax = Math.max(p90 * 1.25, max / 100, 1e-9);
+      if (covMax > max) covMax = max;
+    } else covMax = max || 1;
+    const scaleOf = (v: number) => (log ? Math.log10(1 + v) / Math.log10(1 + covMax) : v / covMax);
+    for (const { t, plus, minus, x, n } of series) {
+      const color = conditionColor(t.s.condition);
+      const stranded = libraryOf(t.s) !== 'unstranded';
+      const top = t.y + 16, h = COV_H - 22;
+      const mid = stranded ? top + h / 2 : top + h;
+      const half = stranded ? h / 2 : h;
+      // baseline
+      ctx.strokeStyle = P.line;
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(mid) + 0.5);
+      ctx.lineTo(width, Math.round(mid) + 0.5);
+      ctx.stroke();
+      if (n) {
+        const area = (vals: number[], dir: 1 | -1, alpha: number) => {
+          ctx.beginPath();
+          ctx.moveTo(x(0), mid);
+          for (let i = 0; i < n; i++) {
+            const v = Math.min(1, scaleOf(vals[i])) * half;
+            ctx.lineTo(x(i), mid - dir * v);
+            ctx.lineTo(x(i + 1), mid - dir * v);
+          }
+          ctx.lineTo(x(n), mid);
+          ctx.closePath();
+          ctx.fillStyle = color;
+          ctx.globalAlpha = alpha;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          // values above the scale: dark cap at the top
+          ctx.fillStyle = P.ink;
+          for (let i = 0; i < n; i++) {
+            if (vals[i] > covMax * 1.0001) ctx.fillRect(x(i), mid - dir * half - (dir > 0 ? 0 : 2), Math.max(1, x(i + 1) - x(i)), 2);
+          }
+        };
+        area(plus, 1, 0.85);
+        if (stranded) area(minus, -1, 0.45);
+      }
+      // label chip
+      ctx.font = `600 11.5px ${sans}`;
+      const label = `${t.s.name}  ·  ${t.s.condition}`;
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = P.bg;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(4, t.y + 1, tw + 22, 14);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(11, t.y + 8, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = P.ink;
+      ctx.fillText(label, 19, t.y + 8.5);
+      if (stranded) {
+        ctx.fillStyle = P.faint;
+        ctx.font = `10px ${sans}`;
+        ctx.fillText('+', 6, top + 6);
+        ctx.fillText('−', 6, top + h - 5);
+      }
+      if (t.rows.length) drawReads(ctx, P, t, ppb);
+    }
+    // scale, once, on the first track
+    const unit = rna.normalize ? ' per milione' : '';
+    ctx.font = `11px ${sans}`;
+    ctx.fillStyle = P.muted;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${log ? 'scala log' : 'scala'} 0–${fmtDepth(covMax)}${unit}${!log && covMax < max ? ' (picchi tagliati)' : ''}`, width - 6, covTracks[0].y + 8.5);
+    ctx.textAlign = 'left';
+  }
+
+  function drawPrimers(ctx: CanvasRenderingContext2D, P: Pal, y: number, items: { start: number; end: number; strand: number; label: string }[]) {
+    const cy = y + 10;
+    const f = items.find((i) => i.strand > 0), r = items.find((i) => i.strand < 0);
+    if (f && r) {
+      // amplicon
+      ctx.fillStyle = P.accent;
+      ctx.globalAlpha = 0.12;
+      ctx.fillRect(X(f.start), y + 2, X(r.end) - X(f.start), 16);
+      ctx.globalAlpha = 0.6;
+      ctx.fillRect(X(f.end), cy - 0.5, Math.max(0, X(r.start) - X(f.end)), 1);
+      ctx.globalAlpha = 1;
+      ctx.font = `600 11px ${sans}`;
+      ctx.fillStyle = P.accent;
+      const mid = (X(f.start) + X(r.end)) / 2;
+      const label = `amplicone ${num(r.end - f.start)} bp`;
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = P.bg;
+      ctx.fillRect(mid - tw / 2 - 4, cy - 7, tw + 8, 14);
+      ctx.fillStyle = P.accent;
+      ctx.textAlign = 'center';
+      ctx.fillText(label, mid, cy + 0.5);
+      ctx.textAlign = 'left';
+    }
+    for (const it of items) {
+      const a = X(it.start), b = Math.max(X(it.end), a + 3);
+      const head = Math.min(6, (b - a) / 2);
+      ctx.beginPath();
+      if (it.strand > 0) {
+        ctx.moveTo(a, cy - 5);
+        ctx.lineTo(b - head, cy - 5);
+        ctx.lineTo(b, cy);
+        ctx.lineTo(b - head, cy + 5);
+        ctx.lineTo(a, cy + 5);
+      } else {
+        ctx.moveTo(b, cy - 5);
+        ctx.lineTo(a + head, cy - 5);
+        ctx.lineTo(a, cy);
+        ctx.lineTo(a + head, cy + 5);
+        ctx.lineTo(b, cy + 5);
+      }
+      ctx.closePath();
+      ctx.fillStyle = P.accent;
+      ctx.fill();
+      if (b - a > 14) {
+        ctx.fillStyle = '#fff';
+        ctx.font = `700 10px ${sans}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(it.label, (a + b) / 2, cy + 0.5);
+        ctx.textAlign = 'left';
+      }
+    }
+  }
+
+  function fmtDepth(v: number): string {
+    if (v >= 100) return Math.round(v).toLocaleString('it-IT');
+    return v.toLocaleString('it-IT', { maximumFractionDigits: v >= 10 ? 1 : 2 });
+  }
+
+  function drawReads(ctx: CanvasRenderingContext2D, P: Pal, t: CovTrack, ppb: number) {
+    const lib = libraryOf(t.s);
+    const plusColor = '#4F7FCB', minusColor = '#CC6A4E';
+    const hgt = t.rowH - 2;
+    t.rows.forEach((row, ri) => {
+      const y0 = t.readsY + ri * t.rowH + 2;
+      for (const r of row) {
+        // colour = transcript strand for stranded libraries, read strand otherwise
+        const tplus = lib === 'reverse' ? r.st < 0 : r.st > 0;
+        ctx.fillStyle = tplus ? plusColor : minusColor;
+        ctx.globalAlpha = r.multi || r.mq < 10 ? 0.35 : 0.8;
+        for (let i = 0; i < r.b.length; i++) {
+          const [s, e] = r.b[i];
+          const a = X(s), b = X(e);
+          ctx.fillRect(a, y0, Math.max(1, b - a), hgt);
+          if (i > 0) {
+            const pe = X(r.b[i - 1][1]);
+            ctx.fillRect(pe, y0 + hgt / 2, a - pe, 1);
+          }
+        }
+        ctx.globalAlpha = 1;
+        if (r.del) {
+          ctx.fillStyle = P.ink;
+          for (const [s, e] of r.del) ctx.fillRect(X(s), y0 + hgt / 2 - 0.5, Math.max(1, X(e) - X(s)), 1);
+        }
+        if (ppb >= 0.3 && r.mm) {
+          for (const [p, base] of r.mm) {
+            ctx.fillStyle = BASE_COLORS[base] ?? P.ink;
+            ctx.fillRect(X(p), y0, Math.max(1.5, ppb), hgt);
+          }
+        }
+        if (r.ins) {
+          ctx.fillStyle = '#8B55C9';
+          for (const p of r.ins) ctx.fillRect(X(p) - 1, y0 - 1, 2, hgt + 2);
+        }
+      }
+    });
+    if (cov.reads && cov.reads.total > cov.reads.list.length) {
+      ctx.font = `10.5px ${sans}`;
+      ctx.fillStyle = P.muted;
+      ctx.textAlign = 'right';
+      ctx.fillText(`campione di ${num(cov.reads.list.length)} read su ${num(cov.reads.total)}`, width - 6, t.readsY + t.rows.length * t.rowH + 4);
+      ctx.textAlign = 'left';
     }
   }
 
@@ -713,12 +997,28 @@
     const f = hitAt(x, y);
     cursor = f ? 'pointer' : y < RULER_H ? 'zoom-in' : e.shiftKey ? 'text' : 'grab';
     tooltip = f ? { x, y, f } : null;
+    covTip = null;
+    if (!f && covTracks.length && y >= covTracks[0].y) {
+      const pos = posAt(x);
+      const lines: string[] = [];
+      for (const t of covTracks) {
+        const c = cov.cov.get(t.s.id);
+        if (!c) continue;
+        const i = Math.floor(((pos - c.start) / (c.end - c.start)) * c.forward.length);
+        if (i < 0 || i >= c.forward.length) continue;
+        const k = normFactor(t.s);
+        const [p, m] = transcriptStrands(t.s, c.forward[i], c.reverse[i]);
+        lines.push(libraryOf(t.s) === 'unstranded' ? `${t.s.name}: ${fmtDepth(p * k)}` : `${t.s.name}: + ${fmtDepth(p * k)}   − ${fmtDepth(m * k)}`);
+      }
+      if (lines.length) covTip = { x, y, lines: [`Posizione ${num(Math.floor(pos) + 1)}${rna.normalize ? ', profondità per milione' : ', profondità'}`, ...lines] };
+    }
     schedule();
   }
 
   function onLeave() {
     app.hoverPos = null;
     tooltip = null;
+    covTip = null;
     schedule();
   }
 
@@ -731,8 +1031,12 @@
   }
 
   function onWheel(e: WheelEvent) {
+    const { x, y } = local(e);
+    // over the sample tracks, a vertical wheel scrolls them when they overflow
+    if (!e.ctrlKey && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && covTracks.length && y >= covTracks[0].y && host.scrollHeight > host.clientHeight + 2) {
+      return;
+    }
     e.preventDefault();
-    const { x } = local(e);
     const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
     if (horizontal && !e.ctrlKey) {
       const d = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
@@ -771,13 +1075,17 @@
     const { start, end, record, version } = app;
     const s = app.settings;
     void s.theme; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence;
-    void app.selected; void app.region; void tick; void width;
+    void app.selected; void app.region; void app.primerMarks; void tick; void width;
     if (!g || !rec) return;
     if (g.id !== lastGenome) {
       data.reset();
+      cov.reset();
       lastGenome = g.id;
     }
     data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc);
+    const ids = rna.samples.filter((x) => x.status === 'done').map((x) => x.id);
+    void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
+    cov.ensure(ids, rna.version, record, start, end, width, rna.expanded);
     schedule();
   });
 </script>
@@ -791,6 +1099,11 @@
     ondblclick={onDbl}
     aria-label="Vista del locus: trascina per spostarti, rotella per lo zoom, Maiusc+trascina per selezionare una regione, clic su una feature per i dettagli"
   ></canvas>
+  {#if covTip}
+    <div class="tip" style:left="{Math.min(covTip.x + 14, width - 290)}px" style:top="{covTip.y + 16}px">
+      {#each covTip.lines as l, i (i)}<div class:tip-loc={i === 0}>{l}</div>{/each}
+    </div>
+  {/if}
   {#if tooltip}
     {@const f = tooltip.f}
     <div class="tip" style:left="{Math.min(tooltip.x + 14, width - 290)}px" style:top="{tooltip.y + 16}px">

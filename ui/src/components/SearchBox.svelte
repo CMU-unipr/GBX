@@ -61,6 +61,8 @@
       active = Math.max(0, active - 1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      clearTimeout(timer);
+      seq++;
       if (looksLikeCoords || active < 0 || !hits[active]) {
         open = false;
         if (await goto(query)) {

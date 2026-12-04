@@ -4,7 +4,7 @@
 //! desktop app over HTTP, so the interface can be developed and tested in a
 //! normal browser:
 //!
-//!   cargo run -p locus-dev -- [--port 7878] [--dist ui/dist] [FILE...]
+//!   cargo run -p locus-dev -- [--port 7878] [--dist ui/dist] [FILE...] [--bam BAM]...
 //!
 //! `POST /api/<command>` with a JSON body runs a command.
 //! `POST /api/open_bytes?name=<file name>` with the raw file as body opens it.
@@ -38,19 +38,33 @@ fn main() {
     let mut port = 7878u16;
     let mut dist = PathBuf::from("ui/dist");
     let mut files = Vec::new();
+    let mut bams = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--port" => port = args.next().and_then(|p| p.parse().ok()).unwrap_or(port),
             "--dist" => dist = PathBuf::from(args.next().unwrap_or_default()),
+            "--bam" => bams.extend(args.next()),
             _ => files.push(a),
         }
     }
     let state = Arc::new(State::new());
+    let mut last = None;
     for f in &files {
         match state.open_path(f) {
-            Ok(info) => eprintln!("opened {} as genome {}", f, info.id),
+            Ok(info) => {
+                eprintln!("opened {} as genome {}", f, info.id);
+                last = Some(info.id);
+            }
             Err(e) => eprintln!("cannot open {}: {}", f, e),
+        }
+    }
+    if let Some(gid) = last {
+        for b in &bams {
+            match state.dispatch("add_bam", serde_json::json!({"genomeId": gid, "path": b})) {
+                Ok(_) => eprintln!("added {}", b),
+                Err(e) => eprintln!("cannot add {}: {}", b, e),
+            }
         }
     }
     let server = Server::http(("127.0.0.1", port)).expect("cannot bind port");

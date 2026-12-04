@@ -62,6 +62,8 @@ export const app = $state({
   tableOpen: true,
   detailOpen: true,
   settings: loadSettings(),
+  /** primers to highlight in the view */
+  primerMarks: null as { record: number; items: { start: number; end: number; strand: number; label: string }[] } | null,
   /** bumps when features of the current genome must be re-fetched */
   version: 0,
 });

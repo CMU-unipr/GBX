@@ -20,20 +20,21 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
 }
 
 export const GENOME_EXTENSIONS = ['gb', 'gbk', 'gbff', 'genbank', 'gbf', 'embl', 'emb', 'gff', 'gff3', 'fa', 'fasta', 'fna', 'fas', 'gz'];
+export const PROJECT_EXTENSIONS = ['locus'];
 
-/** Show the system open dialog (desktop) and open the chosen file. */
-export async function openWithDialog(): Promise<GenomeInfo | null> {
+/** Show the system open dialog (desktop); returns the chosen path. */
+export async function chooseFile(): Promise<string | null> {
   const { open } = await import('@tauri-apps/plugin-dialog');
   const path = await open({
     multiple: false,
     directory: false,
     filters: [
-      { name: 'Genomi (GenBank, EMBL, GFF3, FASTA)', extensions: GENOME_EXTENSIONS },
+      { name: 'Genomi e progetti (GenBank, EMBL, GFF3, FASTA, .locus)', extensions: [...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS] },
       { name: 'Tutti i file', extensions: ['*'] },
     ],
   });
   if (!path || Array.isArray(path)) return null;
-  return openPath(path);
+  return path;
 }
 
 export function openPath(path: string): Promise<GenomeInfo> {
@@ -71,4 +72,22 @@ export async function exportCsv(genomeId: number, suggestedName: string, ids?: n
 
 export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
+}
+
+/** Save text to a file: save dialog on desktop, download in a browser. */
+export async function saveText(suggestedName: string, text: string, ext: string, label: string): Promise<boolean> {
+  if (isDesktop) {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    const path = await save({ defaultPath: suggestedName, filters: [{ name: label, extensions: [ext] }] });
+    if (!path) return false;
+    await call('write_text', { path, text });
+    return true;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = suggestedName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }

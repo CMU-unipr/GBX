@@ -1,6 +1,8 @@
 <script lang="ts">
   import { app, focusFeature, notify, selectFeature, stepFeature } from '../lib/store.svelte';
   import RegionPanel from './RegionPanel.svelte';
+  import ExpressionChart from './ExpressionChart.svelte';
+  import PrimerPanel from './PrimerPanel.svelte';
   import { copyText } from '../lib/api';
   import { kindStyle } from '../lib/colors';
   import { num, strandSymbol, wrap } from '../lib/format';
@@ -78,6 +80,12 @@
         <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.protein)}\n`, 'Sequenza proteica (FASTA)')}>Copia proteina</button>
       {/if}
     </div>
+
+    <ExpressionChart featureId={f.id} />
+
+    {#if app.genome?.records[f.record]?.hasSequence}
+      <PrimerPanel featureId={f.id} label={d.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? f.name} />
+    {/if}
 
     <section>
       <h3>Qualifier</h3>

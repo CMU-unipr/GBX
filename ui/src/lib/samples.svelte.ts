@@ -62,6 +62,8 @@ export const rna = $state({
   /** 'auto' uses the type detected from the reads */
   library: 'auto' as 'auto' | Library,
   normalize: true,
+  /** coverage scale: linear clipped at the 98th percentile, or log */
+  scale: 'linear' as 'linear' | 'log',
   unit: 'cpm' as Unit,
   minMapq: 0,
   countMultimapping: false,
@@ -114,7 +116,8 @@ export async function refreshSamples() {
     if (p && p.status !== 'failed' && s.status === 'failed') notify(`${s.name}: ${s.error}`, 'error', 9000);
     return { ...s, name: p?.name ?? s.name, condition: p?.condition ?? guessCondition(s.name) };
   });
-  if (finished) {
+  const doneKey = rna.samples.filter((s) => s.status === 'done').map((s) => s.id).join(',');
+  if (finished || (doneKey && (!rna.counts || !rna.counts.key.endsWith(`:${doneKey}`)))) {
     rna.version++;
     loadCounts();
   }

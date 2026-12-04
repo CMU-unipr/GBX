@@ -25,6 +25,8 @@ pub struct LoadedGenome {
     pub by_start: Vec<Vec<u32>>,
     /// Features that receive RNA-seq counts.
     pub count_model: CountModel,
+    /// 12-mer index for primer specificity, built on first use.
+    pub kmers: std::sync::OnceLock<Option<crate::primer::KmerIndex>>,
 }
 
 impl LoadedGenome {
@@ -68,6 +70,7 @@ impl LoadedGenome {
             search,
             by_start,
             count_model,
+            kmers: std::sync::OnceLock::new(),
         }
     }
 }
@@ -311,6 +314,28 @@ struct RescanArg {
     genome_id: u32,
     min_mapq: u8,
     count_multimapping: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PrimerArg {
+    genome_id: u32,
+    #[serde(default)]
+    feature_id: Option<u32>,
+    #[serde(default)]
+    record: Option<u32>,
+    #[serde(default)]
+    start: Option<u64>,
+    #[serde(default)]
+    end: Option<u64>,
+    #[serde(default)]
+    settings: Option<crate::primer::PrimerSettings>,
+}
+
+#[derive(Deserialize)]
+struct WriteTextArg {
+    path: String,
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -639,6 +664,42 @@ impl State {
                 let a: ExportArg = parse(args)?;
                 let g = self.get(a.genome_id)?;
                 std::fs::write(&a.path, bam::saf(&g.genome, &g.count_model)).map_err(|e| format!("impossibile scrivere '{}': {}", a.path, e))?;
+                Ok(Value::Null)
+            }
+            "design_primers" => {
+                let a: PrimerArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let (record, start, end) = match a.feature_id {
+                    Some(fid) => {
+                        let f = g.genome.features.get(fid as usize).ok_or("no such feature")?;
+                        (f.record as usize, f.location.min_start(), f.location.max_end())
+                    }
+                    None => (a.record.unwrap_or(0) as usize, a.start.unwrap_or(0), a.end.unwrap_or(0)),
+                };
+                let total: u64 = g.genome.records.iter().map(|r| r.sequence.len() as u64).sum();
+                let ix = g
+                    .kmers
+                    .get_or_init(|| if total <= 60_000_000 { Some(crate::primer::KmerIndex::build(&g.genome)) } else { None });
+                let settings = a.settings.unwrap_or_default();
+                let pairs = crate::primer::design(&g.genome, ix.as_ref(), record, start, end, &settings)?;
+                Ok(json!({"record": record, "start": start, "end": end, "pairs": pairs}))
+            }
+            "read_text" => {
+                let a: PathArg = parse(args)?;
+                let meta = std::fs::metadata(&a.path).map_err(|e| format!("impossibile leggere '{}': {}", a.path, e))?;
+                if meta.len() > 20_000_000 {
+                    return Err("file troppo grande".into());
+                }
+                let t = std::fs::read_to_string(&a.path).map_err(|e| format!("impossibile leggere '{}': {}", a.path, e))?;
+                Ok(Value::String(t))
+            }
+            "file_exists" => {
+                let a: PathArg = parse(args)?;
+                Ok(Value::Bool(std::path::Path::new(&a.path).is_file()))
+            }
+            "write_text" => {
+                let a: WriteTextArg = parse(args)?;
+                std::fs::write(&a.path, a.text).map_err(|e| format!("impossibile scrivere '{}': {}", a.path, e))?;
                 Ok(Value::Null)
             }
             "genetic_codes" => Ok(json!(seq::GENETIC_CODES

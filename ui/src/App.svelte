@@ -7,7 +7,11 @@
   import DetailPanel from './components/DetailPanel.svelte';
   import FeatureTable from './components/FeatureTable.svelte';
   import Settings from './components/Settings.svelte';
-  import { call, isDesktop, openFileObject, openPath, openWithDialog, GENOME_EXTENSIONS } from './lib/api';
+  import SamplesPanel from './components/SamplesPanel.svelte';
+  import CountsTable from './components/CountsTable.svelte';
+  import { rna, refreshSamples, resetSamples } from './lib/samples.svelte';
+  import { call, chooseFile, isDesktop, openFileObject, openPath, GENOME_EXTENSIONS, PROJECT_EXTENSIONS } from './lib/api';
+  import { loadProject, saveProject } from './lib/project';
   import {
     app,
     currentRecord,
@@ -34,6 +38,8 @@
   let settingsOpen = $state(false);
   let warningsOpen = $state(false);
   let tableH = $state(250);
+  let railTab = $state<'contig' | 'campioni'>('contig');
+  let bottomTab = $state<'feature' | 'conteggi'>('feature');
 
   const rec = $derived(currentRecord());
   // the side panel opens when there is something to show, so the view gets the width
@@ -52,7 +58,14 @@
 
   function loaded(g: GenomeInfo) {
     resetHistory();
+    resetSamples();
     setGenome(g);
+    refreshSamples().then(() => {
+      if (rna.samples.length) {
+        railTab = 'campioni';
+        app.railOpen = true;
+      }
+    });
     notify(`Aperto ${g.name}: ${g.records.length} ${g.records.length === 1 ? 'sequenza' : 'sequenze'}, ${num(g.featureCount)} feature`);
   }
 
@@ -72,15 +85,45 @@
     }
   }
 
-  function openFile() {
-    if (isDesktop) run(openWithDialog);
-    else fileInput.click();
+  const isProject = (name: string) => name.toLowerCase().endsWith('.locus');
+
+  async function openProjectText(text: string, path: string) {
+    app.busy = true;
+    try {
+      const prev = app.genome;
+      await loadProject(text, path, (g) => {
+        loaded(g);
+        if (prev && prev.id !== g.id) call('close_genome', { genomeId: prev.id }).catch(() => {});
+      });
+    } catch (e) {
+      notify(`Impossibile aprire il progetto: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+    } finally {
+      app.busy = false;
+    }
   }
 
-  function onFilePicked() {
+  /** Open a genome or a project from a path (desktop, drag and drop). */
+  async function openAnyPath(path: string) {
+    if (isProject(path)) {
+      const text = await call<string>('read_text', { path });
+      return openProjectText(text, path);
+    }
+    return run(() => openPath(path));
+  }
+
+  async function openFile() {
+    if (isDesktop) {
+      const p = await chooseFile();
+      if (p) openAnyPath(p);
+    } else fileInput.click();
+  }
+
+  async function onFilePicked() {
     const f = fileInput.files?.[0];
-    if (f) run(() => openFileObject(f));
     fileInput.value = '';
+    if (!f) return;
+    if (isProject(f.name)) openProjectText(await f.text(), f.name);
+    else run(() => openFileObject(f));
   }
 
   function onKey(e: KeyboardEvent) {
@@ -90,6 +133,11 @@
     if (mod && e.key.toLowerCase() === 'o') {
       e.preventDefault();
       openFile();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (app.genome) saveProject();
       return;
     }
     if ((mod && e.key.toLowerCase() === 'f') || (!typing && e.key === '/')) {
@@ -151,7 +199,9 @@
     dragOver = false;
     if (isDesktop) return; // handled by the native drag-drop event
     const f = e.dataTransfer?.files?.[0];
-    if (f) run(() => openFileObject(f));
+    if (!f) return;
+    if (isProject(f.name)) f.text().then((t) => openProjectText(t, f.name));
+    else run(() => openFileObject(f));
   }
 
   function startResize(e: MouseEvent) {
@@ -181,7 +231,11 @@
           else if (p.type === 'leave') dragOver = false;
           else if (p.type === 'drop') {
             dragOver = false;
-            if (p.paths[0]) run(() => openPath(p.paths[0]));
+            if (p.paths[0]) {
+              const path = p.paths[0];
+              if (path.toLowerCase().endsWith('.bam') && app.genome) import('./lib/samples.svelte').then((m) => m.addBams(p.paths.filter((x) => x.toLowerCase().endsWith('.bam'))));
+              else openAnyPath(path);
+            }
           }
         });
       });
@@ -213,7 +267,8 @@
       <span>Locus</span>
     </div>
     <button class="primary" onclick={openFile} disabled={app.busy}>{app.busy ? 'Apertura…' : 'Apri file'}</button>
-    <input bind:this={fileInput} type="file" hidden accept={GENOME_EXTENSIONS.map((e) => '.' + e).join(',')} onchange={onFilePicked} />
+    <button onclick={saveProject} disabled={!app.genome} title="Salva progetto: genoma, BAM, condizioni e posizione (Ctrl+S)">Salva progetto</button>
+    <input bind:this={fileInput} type="file" hidden accept={[...GENOME_EXTENSIONS, ...PROJECT_EXTENSIONS].map((e) => '.' + e).join(',')} onchange={onFilePicked} />
     <div class="nav" role="group" aria-label="Cronologia">
       <button class="icon" onclick={historyBack} disabled={!app.genome} title="Indietro (Alt+←)" aria-label="Indietro">‹</button>
       <button class="icon" onclick={historyForward} disabled={!app.genome} title="Avanti (Alt+→)" aria-label="Avanti">›</button>
@@ -242,7 +297,19 @@
 
   {#if app.genome}
     <div class="main" class:no-rail={!app.railOpen} class:no-detail={!showDetail}>
-      {#if app.railOpen}<ContigRail />{/if}
+      {#if app.railOpen}
+        <div class="rail">
+          <div class="tabs" role="tablist">
+            <button role="tab" aria-selected={railTab === 'contig'} class:on={railTab === 'contig'} onclick={() => (railTab = 'contig')}>
+              Contig <span>{app.genome.records.length}</span>
+            </button>
+            <button role="tab" aria-selected={railTab === 'campioni'} class:on={railTab === 'campioni'} onclick={() => (railTab = 'campioni')}>
+              Campioni <span>{rna.samples.length}</span>
+            </button>
+          </div>
+          {#if railTab === 'contig'}<ContigRail />{:else}<SamplesPanel />{/if}
+        </div>
+      {/if}
       <div class="center" style:grid-template-rows={app.tableOpen ? `auto 1fr 6px ${tableH}px` : 'auto 1fr'}>
         <div class="record-head">
           <div class="title">
@@ -259,7 +326,15 @@
         {#if app.tableOpen}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="splitter" onmousedown={startResize} title="Trascina per ridimensionare"></div>
-          <FeatureTable />
+          <div class="bottom">
+            <div class="tabs" role="tablist">
+              <button role="tab" aria-selected={bottomTab === 'feature'} class:on={bottomTab === 'feature'} onclick={() => (bottomTab = 'feature')}>Feature</button>
+              <button role="tab" aria-selected={bottomTab === 'conteggi'} class:on={bottomTab === 'conteggi'} onclick={() => (bottomTab = 'conteggi')}>
+                Conteggi per gene{#if rna.samples.length}<span>{rna.samples.length} campioni</span>{/if}
+              </button>
+            </div>
+            {#if bottomTab === 'feature'}<FeatureTable />{:else}<CountsTable />{/if}
+          </div>
         {/if}
       </div>
       {#if showDetail}<DetailPanel />{/if}
@@ -272,7 +347,7 @@
           <path d="M116 26H62l-10 7 10 7h54z" class="g2" transform="translate(0 -2)" />
         </svg>
         <h1>Apri un genoma</h1>
-        <p>GenBank anche con molti record, EMBL, GFF3 o FASTA, anche compressi in .gz. Trascina qui il file oppure sceglilo dal disco.</p>
+        <p>GenBank anche con molti record, EMBL, GFF3 o FASTA, anche compressi in .gz, oppure un progetto .locus salvato. Trascina qui il file oppure sceglilo dal disco.</p>
         <button class="primary big" onclick={openFile} disabled={app.busy}>{app.busy ? 'Apertura…' : 'Scegli un file'}</button>
         <p class="keys">Scorciatoie: <kbd>Ctrl</kbd>+<kbd>O</kbd> apri · <kbd>/</kbd> cerca · <kbd>←</kbd><kbd>→</kbd> sposta · <kbd>+</kbd><kbd>−</kbd> zoom · <kbd>[</kbd><kbd>]</kbd> feature precedente e successiva · <kbd>Maiusc</kbd>+trascina seleziona una regione</p>
       </div>
@@ -365,14 +440,14 @@
   }
   .main {
     display: grid;
-    grid-template-columns: 250px minmax(0, 1fr) 350px;
+    grid-template-columns: 272px minmax(0, 1fr) 350px;
     min-height: 0;
   }
   .main.no-rail {
     grid-template-columns: minmax(0, 1fr) 350px;
   }
   .main.no-detail {
-    grid-template-columns: 250px minmax(0, 1fr);
+    grid-template-columns: 272px minmax(0, 1fr);
   }
   .main.no-rail.no-detail {
     grid-template-columns: minmax(0, 1fr);
@@ -430,6 +505,57 @@
   .legend i.pseudo {
     border: 1px solid var(--ink-muted);
     background: repeating-linear-gradient(135deg, var(--ink-muted) 0 1.5px, transparent 1.5px 4px);
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+  }
+  .rail :global(.rail) {
+    border-right: none;
+  }
+  .tabs {
+    display: flex;
+    gap: 2px;
+    padding: 6px 8px 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    flex: none;
+  }
+  .tabs button {
+    height: 30px;
+    border: none;
+    border-radius: 6px 6px 0 0;
+    background: none;
+    color: var(--ink-muted);
+    font-weight: 700;
+    font-size: 12.5px;
+    padding: 0 10px;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .tabs button.on {
+    color: var(--ink);
+    background: var(--surface);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .tabs button span {
+    font-weight: 400;
+    color: var(--ink-muted);
+    font-size: 11.5px;
+  }
+  .bottom {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .bottom > :global(section) {
+    flex: 1;
+    min-height: 0;
   }
   .splitter {
     cursor: row-resize;

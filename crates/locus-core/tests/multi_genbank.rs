@@ -137,3 +137,27 @@ fn next_and_previous_feature() {
         .unwrap();
     assert_eq!(back["id"], first["id"]);
 }
+
+#[test]
+fn qpcr_primers_for_a_gene() {
+    let (st, id, _) = open();
+    let hits = st.dispatch("search", json!({ "genomeId": id, "query": "TSY01_00030" })).unwrap();
+    let fid = hits[0]["feature"]["id"].clone();
+    let r = st.dispatch("design_primers", json!({ "genomeId": id, "featureId": fid })).unwrap();
+    let pairs = r["pairs"].as_array().unwrap();
+    assert!(!pairs.is_empty(), "no primer pairs found");
+    let gene_start = hits[0]["feature"]["start"].as_u64().unwrap();
+    let gene_end = hits[0]["feature"]["end"].as_u64().unwrap();
+    for p in pairs {
+        let (l, rr) = (&p["left"], &p["right"]);
+        let product = p["product"].as_u64().unwrap();
+        assert!((70..=200).contains(&product));
+        assert!(l["start"].as_u64().unwrap() >= gene_start && rr["end"].as_u64().unwrap() <= gene_end);
+        for pr in [l, rr] {
+            let tm = pr["tm"].as_f64().unwrap();
+            assert!((58.0..=62.0).contains(&tm), "Tm {}", tm);
+            assert!(pr["sites"].as_u64().unwrap() >= 1, "primer must bind its own site");
+        }
+        assert_eq!(p["amplicons"], 1, "synthetic random genome: amplicon must be unique");
+    }
+}
