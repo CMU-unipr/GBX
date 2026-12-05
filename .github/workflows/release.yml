@@ -44,7 +44,7 @@ jobs:
               tag_name: tag,
               target_commitish: context.sha,
               name: `GBX ${tag}`,
-              body: 'Scarica il file per il tuo sistema: .msi o -setup.exe per Windows, .dmg per macOS (aarch64 = Apple Silicon, x64 = Intel), .AppImage o .deb per Linux. Le build non sono firmate: al primo avvio su macOS clic destro sull\'app e Apri; su Windows "Ulteriori informazioni" e poi "Esegui comunque".',
+              body: 'Scarica il file per il tuo sistema: .msi o -setup.exe per Windows, .dmg per macOS (aarch64 = Apple Silicon, x64 = Intel), .AppImage o .deb per Linux. Le build non sono firmate da uno sviluppatore registrato. macOS: trascina GBX in Applicazioni; se compare "GBX è danneggiato" o "non può essere aperto", apri il Terminale ed esegui: xattr -dr com.apple.quarantine /Applications/GBX.app (oppure Impostazioni di Sistema > Privacy e sicurezza > Apri comunque). Windows: "Ulteriori informazioni" e poi "Esegui comunque".',
               draft: true,
               prerelease: false,
             });
