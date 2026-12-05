@@ -22,7 +22,16 @@
   const quals = $derived((d?.qualifiers ?? []).filter(([k]) => k !== 'translation'));
   const product = $derived(d?.qualifiers.find(([k]) => k === 'product')?.[1] ?? '');
   const locusTag = $derived(d?.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? '');
-  let showDna = $state(false);
+  // open/closed state of the long sections, remembered on this computer
+  const FOLD_KEY = 'gbx.detailFolds';
+  function loadFolds(): Record<string, boolean> {
+    try { return { quals: true, protein: false, dna: false, ...JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}') }; } catch { return { quals: true, protein: false, dna: false }; }
+  }
+  let folds = $state(loadFolds());
+  function fold(k: string) {
+    folds[k] = !folds[k];
+    try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch { /* storage unavailable */ }
+  }
 
   async function copy(text: string, what: string) {
     try {
@@ -108,7 +117,8 @@
     {/if}
 
     <section>
-      <h3>Qualifiers <HelpButton id="features" /></h3>
+      <h3><button class="disclose" onclick={() => fold('quals')} aria-expanded={folds.quals}>{folds.quals ? '▾' : '▸'} Qualifiers <span class="src">{quals.length}</span></button> <HelpButton id="features" /></h3>
+      {#if folds.quals}
       <dl class="quals">
         {#each quals as [k, v], i (i)}
           <dt>{k}</dt>
@@ -117,26 +127,27 @@
           </dd>
         {/each}
       </dl>
+      {/if}
     </section>
 
     {#if d.protein}
       <section>
         <h3>
-          Protein
-          <span class="src">{d.proteinSource === 'annotation' ? 'from the annotation' : `computed, genetic code ${d.translTable}`}</span>
+          <button class="disclose" onclick={() => fold('protein')} aria-expanded={folds.protein}>{folds.protein ? '▾' : '▸'} Protein</button>
+          <span class="src">{d.protein.replace(/\*$/, '').length} aa · {d.proteinSource === 'annotation' ? 'from the annotation' : `computed, genetic code ${d.translTable}`}</span>
         </h3>
-        <pre class="seq">{d.protein}</pre>
+        {#if folds.protein}<pre class="seq">{d.protein}</pre>{/if}
       </section>
     {/if}
 
     {#if d.nucleotides}
       <section>
         <h3>
-          <button class="disclose" onclick={() => (showDna = !showDna)} aria-expanded={showDna}>
-            {showDna ? '▾' : '▸'} DNA sequence
+          <button class="disclose" onclick={() => fold('dna')} aria-expanded={folds.dna}>
+            {folds.dna ? '▾' : '▸'} DNA sequence
           </button>
         </h3>
-        {#if showDna}
+        {#if folds.dna}
           <pre class="seq">{d.nucleotides}{d.nucleotidesTruncated ? ' …' : ''}</pre>
         {/if}
       </section>

@@ -40,6 +40,14 @@ export const TOPICS: HelpTopic[] = [
 - Drag on the ruler to zoom into a region; Shift + drag to select a region and work with its sequence.
 - Keyboard: \`/\` search, \`←\` \`→\` move, \`+\` \`−\` zoom, \`0\` whole sequence, \`[\` \`]\` previous/next gene, \`PageUp\` \`PageDown\` previous/next contig, \`Esc\` clear the selection.`,
       },
+      {
+        heading: 'Making space on a small screen',
+        body: `- **Panels ▾** (top bar) shows or hides the sidebar, the sequence, the tables and the details, and offers three quick layouts: **Genome first** (sidebar hidden, tables reduced to their tabs: the genome and all the RNA-seq tracks get the space), **Balanced** and **Tables first** (large tables and plots for the analyses). **Focus** keeps only the genome view.
+- The **▁** button at the right of the table tabs reduces the tables to their row of tabs; click any tab to open them again. **⤢** enlarges them to the whole height.
+- When some tracks do not fit, a **▼ tracks below** button appears at the bottom of the genome view: click it or scroll inside the view (the ruler stays at the top). **One track per condition** draws the mean of the replicates instead of one track per sample.
+- In the details panel, click a section title (Qualifiers, Protein, DNA sequence) to fold it; GBX remembers your choice.
+- On a window less than about 950 points tall the sequence becomes the first tab of the tables instead of a separate strip.`,
+      },
     ],
   },
   {

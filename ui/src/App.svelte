@@ -196,6 +196,25 @@
     queueMicrotask(checkTabs);
   });
   let tableMax = $state(false);
+  /** tables reduced to their tab bar: clicking a tab opens them again */
+  let tableMin = $state(false);
+  function layoutPreset(p: 'genome' | 'balanced' | 'analysis') {
+    tableMax = false;
+    app.tableOpen = true;
+    app.detailOpen = true;
+    if (p === 'genome') {
+      app.railOpen = false;
+      tableMin = true;
+    } else if (p === 'balanced') {
+      app.railOpen = true;
+      tableMin = false;
+      tableH = 0;
+    } else {
+      app.railOpen = false;
+      tableMin = false;
+      tableH = maxTableHeight;
+    }
+  }
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
     { id: 'features', label: 'Features', help: 'features', tip: 'All annotated features: filter, sort, export' },
     { id: 'expression', label: 'Gene expression', help: 'normalization', tip: 'Reads per gene in each sample, as counts, CPM, TPM or RPKM' },
@@ -601,7 +620,7 @@
     <div class="spacer"></div>
     <button class="toggle" onclick={() => runAnalysis('case-board')} title="Project overview">{app.settings.appearance === 'manga' && app.settings.standBanter ? 'Case Board' : 'Overview'}</button>
     <BookmarksMenu />
-    <PanelsMenu focus={focusLayout !== null} onfocus={toggleFocus} seqInDock={!seqPaneFits} />
+    <PanelsMenu focus={focusLayout !== null} onfocus={toggleFocus} seqInDock={!seqPaneFits} onpreset={layoutPreset} />
     <button class="toggle" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
     <CommandPalette bind:this={commandPalette} commands={ANALYSES} onchoose={(action) => runAnalysis(action.id)} />
     {:else}<div class="spacer"></div>{/if}
@@ -641,7 +660,7 @@
       {/if}
       <div
         class="center"
-        style:grid-template-rows={app.tableOpen ? (tableMax ? 'auto 0px 0px 6px 1fr' : `auto minmax(150px, 1fr) auto 6px ${tableHeight}px`) : 'auto minmax(150px, 1fr) auto'}
+        style:grid-template-rows={app.tableOpen ? (tableMax ? 'auto 0px 0px 6px 1fr' : tableMin ? 'auto minmax(150px, 1fr) auto 0px auto' : `auto minmax(150px, 1fr) auto 6px ${tableHeight}px`) : 'auto minmax(150px, 1fr) auto'}
       >
         <div class="record-head">
           <div class="title">
@@ -670,7 +689,7 @@
         <div class="tv"><TrackView bind:this={track} /></div>
         {#if !focusLayout && app.settings.showSeqPane && rec?.hasSequence && !(app.tableOpen && tableMax) && (seqPaneFits || !app.tableOpen)}<SequencePane />{:else}<div></div>{/if}
         {#if app.tableOpen}
-          {#if tableMax}
+          {#if tableMax || tableMin}
             <div class="splitter"></div>
           {:else}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (a focusable separator is the ARIA window-splitter pattern) -->
@@ -685,10 +704,10 @@
             <div class="tabs" role="tablist">
               <div class="scroll-tabs" bind:this={tabStrip} onscroll={checkTabs}>
                 {#if seqInDock}
-                  <button role="tab" aria-selected={bottomTab === 'sequence'} class:on={bottomTab === 'sequence'} onclick={() => (bottomTab = 'sequence')} title="Bases and six-frame translation of the region in the view (here because the window is not tall enough for a separate strip)">Sequence</button>
+                  <button role="tab" aria-selected={bottomTab === 'sequence'} class:on={bottomTab === 'sequence' && !tableMin} onclick={() => { bottomTab = 'sequence'; tableMin = false; }} title="Bases and six-frame translation of the region in the view (here because the window is not tall enough for a separate strip)">Sequence</button>
                 {/if}
                 {#each BOTTOM_TABS as t (t.id)}
-                  <button role="tab" aria-selected={bottomTab === t.id} class:on={bottomTab === t.id} onclick={() => (bottomTab = t.id)} title={t.tip}>
+                  <button role="tab" aria-selected={bottomTab === t.id} class:on={bottomTab === t.id && !tableMin} onclick={() => { bottomTab = t.id; tableMin = false; }} title={t.tip}>
                     {t.label}
                     {#if t.id === 'expression' && rna.samples.length}<span>{rna.samples.length}</span>{/if}
                     {#if t.id === 'contigs'}<span>{app.genome.records.length}</span>{/if}
@@ -700,9 +719,11 @@
                 <button class="icon sm" onclick={() => scrollTabs(1)} aria-label="Next tabs" title="More tabs on the right">›</button>
               {/if}
               <HelpButton id={bottomTab === 'sequence' ? 'reading-frames' : (BOTTOM_TABS.find((t) => t.id === bottomTab)?.help ?? 'getting-started')} />
-              <button class="icon sm" onclick={() => (tableMax = !tableMax)} title={tableMax ? 'Restore the view' : 'Enlarge the table'} aria-label={tableMax ? 'Restore' : 'Enlarge'}>{tableMax ? '▾' : '▴'}</button>
+              {#if !tableMax}<button class="icon sm" onclick={() => (tableMin = !tableMin)} title={tableMin ? 'Open the tables again' : 'Reduce the tables to this row of tabs, to give the space to the genome (click any tab to open them again)'} aria-label={tableMin ? 'Open tables' : 'Minimise tables'}>{tableMin ? '▴' : '▁'}</button>{/if}
+              {#if !tableMin}<button class="icon sm" onclick={() => (tableMax = !tableMax)} title={tableMax ? 'Restore the view' : 'Enlarge the table to the whole height'} aria-label={tableMax ? 'Restore' : 'Enlarge'}>{tableMax ? '▾' : '⤢'}</button>{/if}
             </div>
-            {#if bottomTab === 'sequence' && seqInDock}<div class="seq-dock"><SequencePane /></div>
+            {#if tableMin}<span hidden></span>
+            {:else if bottomTab === 'sequence' && seqInDock}<div class="seq-dock"><SequencePane /></div>
             {:else if bottomTab === 'features' || bottomTab === 'sequence'}<FeatureTable />
             {:else if bottomTab === 'expression'}<CountsTable />
             {:else if bottomTab === 'de'}<DEPanel />

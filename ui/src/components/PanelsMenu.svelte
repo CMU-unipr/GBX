@@ -2,7 +2,7 @@
   // One menu for the panels around the genome view, so the top bar fits on one row.
   import { app, saveSettings } from '../lib/store.svelte';
 
-  let { focus, onfocus, seqInDock }: { focus: boolean; onfocus: () => void; seqInDock: boolean } = $props();
+  let { focus, onfocus, seqInDock, onpreset }: { focus: boolean; onfocus: () => void; seqInDock: boolean; onpreset: (p: 'genome' | 'balanced' | 'analysis') => void } = $props();
 
   let open = $state(false);
   let trigger = $state<HTMLButtonElement>();
@@ -33,6 +33,13 @@
 </button>
 {#if open}
   <div bind:this={menu} class="panels" role="group" aria-label="Panels" style:left={`${left}px`} style:top={`${top}px`}>
+    <p class="lead">Quick layouts</p>
+    <div class="presets">
+      <button onclick={() => { onpreset('genome'); open = false; }} disabled={focus} title="Hide the sidebar and reduce the tables to their tabs: the genome view and its tracks get almost all the space">Genome first</button>
+      <button onclick={() => { onpreset('balanced'); open = false; }} disabled={focus} title="Every panel open with the default sizes">Balanced</button>
+      <button onclick={() => { onpreset('analysis'); open = false; }} disabled={focus} title="Large tables and plots, smaller genome view: for differential expression, QC and the other analyses">Tables first</button>
+    </div>
+    <hr />
     <label><input type="checkbox" bind:checked={app.railOpen} disabled={focus} /> <span><b>Sidebar</b> (left): contigs and RNA-seq samples</span></label>
     <label><input type="checkbox" checked={app.settings.showSeqPane} disabled={focus} onchange={() => { app.settings.showSeqPane = !app.settings.showSeqPane; saveSettings(); }} />
       <span><b>Sequence</b>: bases and six-frame translation{seqInDock && app.tableOpen ? ' — shown as the first tab of the tables, because the window is not tall enough for a separate strip' : ' under the view'}</span></label>
@@ -74,6 +81,20 @@
     border-top: 1px solid var(--line);
     margin: 2px 0;
     width: 100%;
+  }
+  .presets {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .presets button {
+    padding: 0 6px;
+    font-size: 12.5px;
+  }
+  p.lead {
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 12.5px;
   }
   p {
     margin: 0;

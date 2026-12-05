@@ -622,6 +622,13 @@
     if (covTracks.length) drawCoverage(ctx, P, ppb);
     if (userRows.length) drawUserTracks(ctx, P);
     if (!exportScale) queueMicrotask(updateBelow);
+    // when the view is scrolled down to the RNA-seq tracks, keep a ruler at the top
+    if (!exportScale && host && host.scrollTop > rulerY + RULER_H) {
+      const yy = host.scrollTop;
+      drawRuler(ctx, P, yy, span);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(0, yy + RULER_H, width, 2);
+    }
     // empty space under the genes: say what can go there
     if (!exportScale && !covTracks.length && !userRows.length && H - contentEnd > 110) {
       const cy = contentEnd + (H - contentEnd) / 2;
@@ -1652,7 +1659,7 @@
   });
 </script>
 
-<div class="track" bind:this={host} style:cursor onscroll={updateBelow}>
+<div class="track" bind:this={host} style:cursor onscroll={() => { updateBelow(); schedule(); }}>
   <canvas
     bind:this={canvas}
     onmousedown={onDown}
@@ -1662,9 +1669,14 @@
     aria-label="Locus view: drag to move, wheel to zoom, Shift+drag to select a region, click a feature for details"
   ></canvas>
   {#if below.count}
-    <button class="more-below" onclick={() => host?.scrollTo({ top: below.y - 40, behavior: 'smooth' })} title="Some tracks are below the visible part of the view: click, or scroll inside the view">
-      ▼ {below.count} {below.count === 1 ? 'track' : 'tracks'} below ({below.what}) · click or scroll
-    </button>
+    <div class="more-below">
+      <button onclick={() => host?.scrollTo({ top: below.y - 40, behavior: 'smooth' })} title="Some tracks are below the visible part of the view: click, or scroll inside the view">
+        ▼ {below.count} {below.count === 1 ? 'track' : 'tracks'} below ({below.what})
+      </button>
+      {#if !rna.groupTracks && below.what.includes('RNA-seq') && new Set(rna.samples.map((x) => x.condition)).size < rna.samples.length}
+        <button onclick={() => (rna.groupTracks = true)} title="Draw one track per condition (the mean of its replicates) instead of one per sample; switch back in the Tracks menu">One track per condition</button>
+      {/if}
+    </div>
   {/if}
   {#if covTip}
     <div class="tip" style:left="{Math.min(covTip.x + 14, width - 290)}px" style:top="{covTip.y + 16}px">
@@ -1716,10 +1728,13 @@
     bottom: 8px;
     left: 50%;
     transform: translateX(-50%);
-    display: block;
+    display: flex;
+    gap: 6px;
     width: max-content;
     margin-top: -40px;
     z-index: 4;
+  }
+  .more-below button {
     height: 30px;
     padding: 0 14px;
     border-radius: 15px;
@@ -1729,6 +1744,11 @@
     font-size: 12.5px;
     font-weight: 600;
     box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+  }
+  .more-below button + button {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
   }
   .tip {
     position: absolute;
