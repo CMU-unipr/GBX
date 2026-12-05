@@ -31,6 +31,7 @@
   import VariantsPanel from './components/VariantsPanel.svelte';
   import TracksMenu from './components/TracksMenu.svelte';
   import SequencePane from './components/SequencePane.svelte';
+  import PanelsMenu from './components/PanelsMenu.svelte';
   import HelpCenter from './components/HelpCenter.svelte';
   import HelpButton from './components/HelpButton.svelte';
   import { rna, addBams, refreshSamples, resetSamples } from './lib/samples.svelte';
@@ -164,18 +165,36 @@
 
   let warningsOpen = $state(false);
   let windowHeight = $state(window.innerHeight);
+  let windowWidth = $state(window.innerWidth);
   /** analysis pane height chosen by the user; 0 = automatic (a third of the window) */
   let tableH = $state(0);
   // keep at least ~180 px for the genome view: the table and the sequence pane give way first
   // window height in layout pixels (the web fallback zooms with CSS, which innerHeight ignores)
   const layoutHeight = $derived(windowHeight / uiZoom.css);
-  const seqPaneFits = $derived(layoutHeight >= 760);
+  // below this height the sequence strip moves into the tables as their first tab
+  const seqPaneFits = $derived(layoutHeight >= 950);
   const maxTableHeight = $derived(Math.max(120, layoutHeight - (seqPaneFits ? 520 : 400)));
   const tableHeight = $derived(Math.max(120, Math.min(tableH || Math.round(Math.max(250, layoutHeight * 0.34)), maxTableHeight)));
   let dragResize: { pointer: number; y: number; height: number } | null = null;
   let railTab = $state<'contigs' | 'samples'>('contigs');
-  type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook' | 'case-board';
+  type BottomTab = 'sequence' | 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook' | 'case-board';
   let bottomTab = $state<BottomTab>('features');
+  const seqInDock = $derived(Boolean(!focusLayout && app.settings.showSeqPane && currentRecord()?.hasSequence && app.tableOpen && !seqPaneFits));
+  let tabStrip = $state<HTMLDivElement>();
+  let tabsOverflow = $state(false);
+  function checkTabs() {
+    if (tabStrip) tabsOverflow = tabStrip.scrollWidth > tabStrip.clientWidth + 4;
+  }
+  function scrollTabs(dir: number) {
+    tabStrip?.scrollBy({ left: dir * tabStrip.clientWidth * 0.7, behavior: 'smooth' });
+  }
+  $effect(() => {
+    void windowWidth;
+    void app.detailOpen;
+    void app.railOpen;
+    void seqInDock;
+    queueMicrotask(checkTabs);
+  });
   let tableMax = $state(false);
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
     { id: 'features', label: 'Features', help: 'features', tip: 'All annotated features: filter, sort, export' },
@@ -544,7 +563,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onKey} bind:innerHeight={windowHeight} />
+<svelte:window onkeydown={onKey} bind:innerHeight={windowHeight} bind:innerWidth={windowWidth} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
@@ -580,17 +599,9 @@
       <button onclick={() => { setView(0, rec?.length ?? 1); recordPlace(); }} disabled={!app.genome} title="Show the whole sequence (0)">All</button>
     </div>
     <div class="spacer"></div>
-    {#if !focusLayout}
-    <div class="nav" role="group" aria-label="Panels">
-      <button class="toggle" aria-pressed={app.railOpen} class:on={app.railOpen} onclick={() => (app.railOpen = !app.railOpen)} title="Contigs and samples (left)">Sidebar</button>
-      <button class="toggle" aria-pressed={app.settings.showSeqPane} class:on={app.settings.showSeqPane} onclick={() => { app.settings.showSeqPane = !app.settings.showSeqPane; saveSettings(); }} title={seqPaneFits || !app.tableOpen ? 'Sequence pane: bases and six-frame translation under the view' : 'Sequence pane: hidden while the tables are open because the window is short; close the tables or enlarge the window'}>Sequence</button>
-      <button class="toggle" aria-pressed={app.tableOpen} class:on={app.tableOpen} onclick={() => (app.tableOpen = !app.tableOpen)} title="Tables and analyses (bottom)">Tables</button>
-      <button class="toggle" aria-pressed={app.detailOpen} class:on={app.detailOpen} onclick={() => (app.detailOpen = !app.detailOpen)} title="Details of the selected gene (right)">Details</button>
-    </div>
-    {/if}
     <button class="toggle" onclick={() => runAnalysis('case-board')} title="Project overview">{app.settings.appearance === 'manga' && app.settings.standBanter ? 'Case Board' : 'Overview'}</button>
     <BookmarksMenu />
-    <button class="toggle" aria-pressed={focusLayout !== null} class:on={focusLayout !== null} onclick={toggleFocus} title="Toggle locus focus">{focusLayout ? 'Restore panels' : 'Focus'}</button>
+    <PanelsMenu focus={focusLayout !== null} onfocus={toggleFocus} seqInDock={!seqPaneFits} />
     <button class="toggle" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
     <CommandPalette bind:this={commandPalette} commands={ANALYSES} onchoose={(action) => runAnalysis(action.id)} />
     {:else}<div class="spacer"></div>{/if}
@@ -672,7 +683,10 @@
           {/if}
           <div class="bottom" id="gbx-analysis-pane">
             <div class="tabs" role="tablist">
-              <div class="scroll-tabs">
+              <div class="scroll-tabs" bind:this={tabStrip} onscroll={checkTabs}>
+                {#if seqInDock}
+                  <button role="tab" aria-selected={bottomTab === 'sequence'} class:on={bottomTab === 'sequence'} onclick={() => (bottomTab = 'sequence')} title="Bases and six-frame translation of the region in the view (here because the window is not tall enough for a separate strip)">Sequence</button>
+                {/if}
                 {#each BOTTOM_TABS as t (t.id)}
                   <button role="tab" aria-selected={bottomTab === t.id} class:on={bottomTab === t.id} onclick={() => (bottomTab = t.id)} title={t.tip}>
                     {t.label}
@@ -681,10 +695,15 @@
                   </button>
                 {/each}
               </div>
-              <HelpButton id={BOTTOM_TABS.find((t) => t.id === bottomTab)?.help ?? 'getting-started'} />
+              {#if tabsOverflow}
+                <button class="icon sm" onclick={() => scrollTabs(-1)} aria-label="Previous tabs" title="More tabs on the left">‹</button>
+                <button class="icon sm" onclick={() => scrollTabs(1)} aria-label="Next tabs" title="More tabs on the right">›</button>
+              {/if}
+              <HelpButton id={bottomTab === 'sequence' ? 'reading-frames' : (BOTTOM_TABS.find((t) => t.id === bottomTab)?.help ?? 'getting-started')} />
               <button class="icon sm" onclick={() => (tableMax = !tableMax)} title={tableMax ? 'Restore the view' : 'Enlarge the table'} aria-label={tableMax ? 'Restore' : 'Enlarge'}>{tableMax ? '▾' : '▴'}</button>
             </div>
-            {#if bottomTab === 'features'}<FeatureTable />
+            {#if bottomTab === 'sequence' && seqInDock}<div class="seq-dock"><SequencePane /></div>
+            {:else if bottomTab === 'features' || bottomTab === 'sequence'}<FeatureTable />
             {:else if bottomTab === 'expression'}<CountsTable />
             {:else if bottomTab === 'de'}<DEPanel />
             {:else if bottomTab === 'novel'}<NovelPanel />
@@ -821,10 +840,10 @@
   .spacer {
     flex: 1;
   }
-  .toggle {
+  .top :global(.toggle) {
     color: var(--ink-muted);
   }
-  .toggle.on {
+  .top :global(.toggle.on) {
     color: var(--ink);
     background: var(--hover);
     border-color: transparent;
@@ -954,6 +973,11 @@
   .bottom > :global(section) {
     flex: 1;
     min-height: 0;
+  }
+  .seq-dock {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
   }
   .splitter {
     background: var(--panel);

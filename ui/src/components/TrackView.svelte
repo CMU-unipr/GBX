@@ -52,6 +52,18 @@
     rows: ReadView[][];
   }
   let covTracks: CovTrack[] = [];
+  /** tracks hidden below the visible part of the view (for the "tracks below" hint) */
+  let below = $state({ count: 0, y: 0, what: '' });
+  function updateBelow() {
+    if (!host) return;
+    const bottom = host.scrollTop + host.clientHeight;
+    const cov = covTracks.filter((t) => t.y + 12 > bottom);
+    const usr = userRows.filter((r) => r.y + 12 > bottom);
+    const n = cov.length + usr.length;
+    const first = Math.min(...cov.map((t) => t.y), ...usr.map((r) => r.y), Infinity);
+    const what = [cov.length ? 'RNA-seq' : '', usr.length ? 'your tracks' : ''].filter(Boolean).join(' and ');
+    if (n !== below.count || what !== below.what || (n && first !== below.y)) below = { count: n, y: n ? first : 0, what };
+  }
   let covMax = 1;
   let covTip = $state<{ x: number; y: number; lines: string[] } | null>(null);
 
@@ -609,6 +621,7 @@
     }
     if (covTracks.length) drawCoverage(ctx, P, ppb);
     if (userRows.length) drawUserTracks(ctx, P);
+    if (!exportScale) queueMicrotask(updateBelow);
     // empty space under the genes: say what can go there
     if (!exportScale && !covTracks.length && !userRows.length && H - contentEnd > 110) {
       const cy = contentEnd + (H - contentEnd) / 2;
@@ -1639,7 +1652,7 @@
   });
 </script>
 
-<div class="track" bind:this={host} style:cursor>
+<div class="track" bind:this={host} style:cursor onscroll={updateBelow}>
   <canvas
     bind:this={canvas}
     onmousedown={onDown}
@@ -1648,6 +1661,11 @@
     ondblclick={onDbl}
     aria-label="Locus view: drag to move, wheel to zoom, Shift+drag to select a region, click a feature for details"
   ></canvas>
+  {#if below.count}
+    <button class="more-below" onclick={() => host?.scrollTo({ top: below.y - 40, behavior: 'smooth' })} title="Some tracks are below the visible part of the view: click, or scroll inside the view">
+      ▼ {below.count} {below.count === 1 ? 'track' : 'tracks'} below ({below.what}) · click or scroll
+    </button>
+  {/if}
   {#if covTip}
     <div class="tip" style:left="{Math.min(covTip.x + 14, width - 290)}px" style:top="{covTip.y + 16}px">
       {#each covTip.lines as l, i (i)}<div class:tip-loc={i === 0}>{l}</div>{/each}
@@ -1682,6 +1700,35 @@
   }
   canvas {
     display: block;
+  }
+  .track {
+    scrollbar-gutter: stable;
+  }
+  .track::-webkit-scrollbar {
+    width: 10px;
+  }
+  .track::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--ink-muted) 45%, transparent);
+    border-radius: 5px;
+  }
+  .more-below {
+    position: sticky;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: block;
+    width: max-content;
+    margin-top: -40px;
+    z-index: 4;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 15px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
   }
   .tip {
     position: absolute;

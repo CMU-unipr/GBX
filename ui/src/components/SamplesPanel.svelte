@@ -146,7 +146,7 @@
         <button onclick={addFromInput} disabled={!pathInput.trim()}>Add</button>
       </div>
     {/if}
-    <p class="hint">Each BAM needs its index next to it (.bai or .csi, made by <code>samtools index</code>). BAM references are checked against the assembly by name or accession and length.</p>
+    {#if !rna.samples.length}<p class="hint">Each BAM needs its index next to it (.bai or .csi, made by <code>samtools index</code>). BAM references are checked against the assembly by name or accession and length.</p>{/if}
   </div>
 
   {#if rna.samples.length}
@@ -174,29 +174,15 @@
         <div class="sheet-actions"><button class="primary" onclick={applySheet} disabled={!currentSheet.rows.length}>Apply labels</button><button onclick={() => (sheet = null)}>Cancel</button></div>
       {/if}
     </details>
+    <p class="list-head">Name · condition <HelpButton id="samples" /> · <b>Reads</b> shows single reads <HelpButton id="reads" /></p>
     <ul>
       {#each rna.samples as s (s.id)}
         <li class:expanded={rna.expanded === s.id}>
           <div class="row1">
             <span class="dot" style:background={conditionColor(s.condition)}></span>
-            <input class="name" bind:value={s.name} aria-label="Sample name" />
+            <input class="name" bind:value={s.name} aria-label="Sample name" title="Sample name (click to rename)" />
+            <input class="cond" bind:value={s.condition} list="cond-list" onchange={() => rna.version++} aria-label="Condition of {s.name}" title="Condition (group) of this sample, used by Differential expression" />
             <button class="icon x" onclick={() => removeSample(s.id)} aria-label="Remove {s.name}" title="Remove">×</button>
-          </div>
-          <div class="row2">
-            <label>
-              Condition
-              <input class="cond" bind:value={s.condition} list="cond-list" onchange={() => rna.version++} />
-            </label>
-            <button
-              class="reads"
-              class:on={rna.expanded === s.id}
-              onclick={() => (rna.expanded = rna.expanded === s.id ? null : s.id)}
-              disabled={s.status !== 'done'}
-              title="Show the individual reads in the view (up to 50 kb)"
-            >
-              Reads
-            </button>
-            <HelpButton id="reads" />
           </div>
           {#if s.status === 'running'}
             <div class="progress" aria-label="Reading the BAM"><span style:width="{Math.max(3, s.progress * 100)}%"></span></div>
@@ -205,11 +191,14 @@
             <p class="meta err">{s.error}</p>
           {:else if s.result}
             {@const q = qc(s)}
-            <p class="meta">
-              {num(q.frag)} {s.result.paired ? 'read pairs' : 'reads'} · {LIB_LABEL[libraryOf(s)]}
-            </p>
-            <p class="meta">
-              Assigned to genes {pct(q.st.assigned, q.frag)} · rRNA {pct(q.rrna, q.st.assigned)} of assigned
+            <p class="meta" title="{num(q.frag)} {s.result.paired ? 'read pairs' : 'reads'}, {LIB_LABEL[libraryOf(s)]}; {pct(q.st.assigned, q.frag)} assigned to genes; rRNA {pct(q.rrna, q.st.assigned)} of the assigned reads">
+              <span>{num(q.frag)} {s.result.paired ? 'pairs' : 'reads'} · {pct(q.st.assigned, q.frag)} on genes · rRNA {pct(q.rrna, q.st.assigned)}</span>
+              <button
+                class="reads"
+                class:on={rna.expanded === s.id}
+                onclick={() => (rna.expanded = rna.expanded === s.id ? null : s.id)}
+                title="Show the individual reads of this sample in the view (up to 50 kb)"
+              >Reads</button>
             </p>
           {/if}
         </li>
@@ -313,7 +302,7 @@
   li {
     min-width: 0;
     overflow: hidden;
-    padding: 8px 8px 9px;
+    padding: 5px 6px 6px;
     border-radius: 8px;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -321,14 +310,10 @@
   li.expanded {
     border-color: var(--accent);
   }
-  .row1,
-  .row2 {
+  .row1 {
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-  .row2 {
-    margin-top: 6px;
   }
   .dot {
     width: 10px;
@@ -357,22 +342,17 @@
     border: none;
     color: var(--ink-muted);
   }
-  .row2 label {
-    display: flex;
-    overflow: hidden;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--ink-muted);
-    flex: 1;
-    min-width: 0;
-  }
   .cond {
-    flex: 1;
-    width: 100%;
+    flex: 0 1 38%;
+    width: 38%;
     min-width: 0;
     height: 26px;
     font-size: 12.5px;
+  }
+  .list-head {
+    margin: 10px 2px 4px;
+    font-size: 12px;
+    color: var(--ink-muted);
   }
   .reads {
     height: 26px;
@@ -395,9 +375,27 @@
     height: 100%;
     background: var(--accent);
   }
+  p.meta:has(.reads) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-left: 16px;
+  }
+  p.meta:has(.reads) span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .reads {
+    height: 22px !important;
+    padding: 0 7px !important;
+    font-size: 11.5px !important;
+  }
   .meta {
     overflow-wrap: anywhere;
-    margin: 5px 0 0;
+    margin: 3px 0 0;
     font-size: 11.5px;
     color: var(--ink-muted);
     font-variant-numeric: tabular-nums;
