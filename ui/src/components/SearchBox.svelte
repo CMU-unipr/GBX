@@ -1,6 +1,6 @@
 <script lang="ts">
   import { call } from '../lib/api';
-  import { app, focusFeature, goto, recordPlace, showRecord } from '../lib/store.svelte';
+  import { app, focusFeature, goto, recordPlace, selectRegion, showRecord } from '../lib/store.svelte';
   import { kindStyle } from '../lib/colors';
   import { bp, num } from '../lib/format';
   import type { SearchHit } from '../lib/types';
@@ -21,13 +21,25 @@
     input?.select();
   }
 
-  const looksLikeCoords = $derived(/^([^\s:]+:)?[\d.,_ ]+(-|\.\.)[\d.,_ ]+$/.test(query.trim()) || /^[\d.,_]+$/.test(query.trim()));
+  const looksLikeCoords = $derived(/^([^\s:]+:)?[\d.,_ ]+(-|\.\.)[\d.,_ ]+$/.test(query.trim()) || /^([^\s:]+:)?[\d.,_]+$/.test(query.trim()));
+  /** a DNA sequence (IUPAC letters, at least 8, mostly A/C/G/T): searched on both strands */
+  function isDna(q: string) {
+    const t = q.replace(/\s+/g, '');
+    return t.length >= 8 && /^[ACGTUNRYSWKMBDHV]+$/i.test(t) && (t.match(/[ACGTU]/gi)?.length ?? 0) >= t.length * 0.7;
+  }
+  type SeqHit = { record: number; start: number; end: number; strand: number; seq: string; mismatches: number; context: string };
+  let seqHits = $state<SeqHit[]>([]);
+  let seqTotal = $state(0);
+  let seqMm = $state(0);
+  const allCount = $derived(hits.length + seqHits.length);
 
   function onInput() {
     clearTimeout(timer);
     seq++;
     hitsFor = '';
     hits = [];
+    seqHits = [];
+    seqTotal = 0;
     active = -1;
     open = false;
     const q = query.trim();
@@ -41,19 +53,43 @@
     const my = ++seq;
     const current = () => my === seq && app.genome?.id === genomeId && query.trim() === q;
     try {
-      const r = await call<SearchHit[]>('search', { genomeId, query: q, limit: 40 });
+      const dna = isDna(q);
+      const [r, m] = await Promise.all([
+        call<SearchHit[]>('search', { genomeId, query: q, limit: 40 }),
+        dna ? call<{ hits: SeqHit[]; total: number }>('motif_search', { genomeId, pattern: q.replace(/\s+/g, '').toUpperCase().replace(/U/g, 'T'), mismatches: 0, limit: 200 }) : Promise.resolve(null),
+      ]);
       if (!current()) return false;
+      let mm = 0;
+      let sres = m;
+      // no exact match of a long sequence (e.g. a primer): allow one mismatch
+      if (dna && sres && !sres.total && q.replace(/\s+/g, '').length >= 15) {
+        sres = await call<{ hits: SeqHit[]; total: number }>('motif_search', { genomeId, pattern: q.replace(/\s+/g, '').toUpperCase().replace(/U/g, 'T'), mismatches: 1, limit: 200 });
+        mm = 1;
+        if (!current()) return false;
+      }
+      seqHits = sres?.hits.slice(0, 30) ?? [];
+      seqTotal = sres?.total ?? 0;
+      seqMm = mm;
       // a gene drawn by its CDS would appear twice: keep the CDS
       hits = app.settings.mergeGenes ? r.filter((h) => !(h.feature?.kind === 'gene' && h.feature.hasChild)) : r;
       hitsFor = q;
       hitsGenome = genomeId;
-      active = hits.length ? 0 : -1;
+      active = hits.length + seqHits.length ? 0 : -1;
       open = true;
       return true;
     } catch {
       if (current()) hits = [];
       return false;
     }
+  }
+
+  function chooseSeq(h: SeqHit) {
+    open = false;
+    const pad = Math.max(150, (h.end - h.start) * 3);
+    showRecord(h.record, Math.max(0, h.start - pad), h.end + pad);
+    selectRegion(h.start, h.end, { strand: h.strand });
+    recordPlace();
+    input.blur();
   }
 
   function choose(h: SearchHit) {
@@ -69,7 +105,7 @@
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       open = true;
-      active = Math.min(hits.length - 1, active + 1);
+      active = Math.min(allCount - 1, active + 1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       active = Math.max(0, active - 1);
@@ -85,7 +121,9 @@
         if (!found || query.trim() !== q || app.genome?.id !== genomeId) return;
       }
       seq++;
-      if (looksLikeCoords || active < 0 || !hits[active]) {
+      if (!looksLikeCoords && active >= hits.length && seqHits[active - hits.length]) {
+        chooseSeq(seqHits[active - hits.length]);
+      } else if (looksLikeCoords || active < 0 || !hits[active]) {
         open = false;
         if (await goto(query)) {
           recordPlace();
@@ -113,8 +151,8 @@
     onfocus={() => hits.length && hitsGenome === app.genome?.id && (open = true)}
     onblur={() => setTimeout(() => (open = false), 150)}
     type="search"
-    placeholder={(app.genome?.records.length ?? 0) > 1 ? `Search all ${app.genome?.records.length} contigs: gene, locus_tag, product, or contig:1000-2000` : 'Search gene, locus_tag, product, or a position like 1000-2000'}
-    aria-label="Search or go to a position"
+    placeholder={(app.genome?.records.length ?? 0) > 1 ? `Search ${app.genome?.records.length} contigs: gene, product, contig:1000-2000 or a DNA sequence` : 'Search gene, product, a position like 1000-2000, or a DNA sequence'}
+    aria-label="Search a gene or product, go to a position, or find a DNA sequence"
     autocomplete="off"
     spellcheck="false"
     disabled={!app.genome}
@@ -127,7 +165,7 @@
       {:else}
         {@const nrec = new Set(hits.map((h) => h.record)).size}
         <div class="hint">
-          {hits.length ? `${hits.length >= 40 ? 'First 40' : hits.length} result${hits.length === 1 ? '' : 's'}` : 'No result'}{(app.genome?.records.length ?? 0) > 1 ? ` · searched all ${app.genome?.records.length} contigs${hits.length ? `, found in ${nrec}` : ''}` : ''}
+          {hits.length ? `${hits.length >= 40 ? 'First 40' : hits.length} result${hits.length === 1 ? '' : 's'}` : seqHits.length ? 'No feature with this name' : 'No result'}{(app.genome?.records.length ?? 0) > 1 ? ` · searched all ${app.genome?.records.length} contigs${hits.length ? `, found in ${nrec}` : ''}` : ''}
         </div>
       {/if}
       {#each hits as h, i (i)}
@@ -157,9 +195,21 @@
             <span class="where">{bp(h.recordLength)}</span>
           {/if}
         </button>
-      {:else}
-        {#if !looksLikeCoords}<div class="hint">Nessun risultato</div>{/if}
       {/each}
+      {#if !looksLikeCoords && isDna(query)}
+        <div class="hint seqhead">
+          DNA sequence: {seqTotal ? `${num(seqTotal)} ${seqMm ? 'match with at most 1 mismatch' : 'exact match'}${seqTotal === 1 ? '' : 'es'} on both strands${seqTotal > seqHits.length ? `, first ${seqHits.length} shown` : ''}` : 'not found on either strand (exact, or with 1 mismatch for 15+ bases)'}
+        </div>
+        {#each seqHits as h, k (k)}
+          {@const i = hits.length + k}
+          <button class="hit" class:active={i === active} role="option" aria-selected={i === active}
+            onmousedown={(e) => { e.preventDefault(); chooseSeq(h); }} onmouseenter={() => (active = i)}>
+            <span class="sw rec"></span>
+            <span class="main"><span class="nm">{h.strand > 0 ? '+' : '−'} strand{h.mismatches ? ` · ${h.mismatches} mismatch` : ''}</span><span class="sub">{h.context}</span></span>
+            <span class="where">{app.genome?.records[h.record]?.name}<br />{num(h.start + 1)}–{num(h.end)}</span>
+          </button>
+        {/each}
+      {/if}
     </div>
   {/if}
 </div>

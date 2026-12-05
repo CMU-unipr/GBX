@@ -51,6 +51,10 @@ export const TOPICS: HelpTopic[] = [
 - On a short panel the differential-expression summary folds its explanations behind **details**, so the gene table keeps its rows.
 - **Guided tour**: a one-minute tour of the main areas appears after the first genome you open; restart it from this page or by typing *tour* in the analysis finder (Ctrl/⌘+K).`,
       },
+      {
+        heading: 'The search box',
+        body: `One box for everything: a gene name, a locus tag or a word of the product (*kinase*, *ribosomal*) lists the matching features in all contigs; a position (*35000*, *1000-2000*, *contig:1,000-2,000*) goes there with Enter; a **DNA sequence** of at least 8 bases (for example a primer) is searched on both strands, exactly, or with one mismatch when it has 15 or more bases and no exact match. Click a result, or press Enter for the first one. **Back** (‹) and **Forward** (›) move through the places you visited, like in a web browser.`,
+      },
     ],
   },
   {

@@ -34,6 +34,7 @@
   import PanelsMenu from './components/PanelsMenu.svelte';
   import LegendMenu from './components/LegendMenu.svelte';
   import Tour from './components/Tour.svelte';
+  import { addRecent, forgetRecent, loadRecent } from './lib/recent';
   import HelpCenter from './components/HelpCenter.svelte';
   import HelpButton from './components/HelpButton.svelte';
   import { rna, addBams, refreshSamples, resetSamples } from './lib/samples.svelte';
@@ -280,8 +281,10 @@
     return window.confirm('This session has unsaved annotation changes or locus notes. Continue and close the current genome?');
   }
 
+  let recent = $state(loadRecent());
   function loaded(g: GenomeInfo) {
     if (focusLayout) toggleFocus();
+    if (g.path) { addRecent(g.path, 'genome'); recent = loadRecent(); }
     resetHistory();
     resetSamples();
     resetPredictions();
@@ -293,7 +296,13 @@
         app.railOpen = true;
       }
     }).catch((e) => notify(`Cannot read samples: ${e instanceof Error ? e.message : e}`, 'error'));
-    notify(`Opened ${g.name}: ${g.records.length} ${g.records.length === 1 ? 'sequence' : 'sequences'}, ${num(g.featureCount)} features`);
+    const opened = `Opened ${g.name}: ${g.records.length} ${g.records.length === 1 ? 'sequence' : 'sequences'}, ${num(g.featureCount)} features`;
+    if (g.warnings.length) {
+      // a truncated file or a missing sequence must not go unnoticed
+      const serious = g.warnings.some((w) => /no sequence|ends without|truncat|invalid|skipped/i.test(w));
+      notify(`${opened}, with ${g.warnings.length} ${g.warnings.length === 1 ? 'warning' : 'warnings'} (see the list)`, serious ? 'error' : 'info', serious ? 9000 : 6000);
+      if (serious) warningsOpen = true;
+    } else notify(opened);
   }
 
   async function run(task: () => Promise<GenomeInfo | null>) {
@@ -308,7 +317,11 @@
         if (prev && prev.id !== g.id) call('close_genome', { genomeId: prev.id }).catch(() => {});
       }
     } catch (e) {
-      notify(`Cannot open the file: ${e instanceof Error ? e.message : e}`, 'error', 9000);
+      const msg = e instanceof Error ? e.message : String(e);
+      const hint = /unrecognised|no records/i.test(msg)
+        ? ' GBX opens genomes as GenBank (.gb, .gbk, .gbff), EMBL, GFF3 or FASTA. BAM, VCF, BED and bedGraph files are added after opening a genome.'
+        : '';
+      notify(`Cannot open the file: ${msg}.${hint}`, 'error', 12000);
     } finally {
       app.busy = false;
     }
@@ -376,6 +389,8 @@
       const prev = app.genome;
       await loadProject(text, path, (g) => {
         loaded(g);
+        addRecent(path, 'project');
+        recent = loadRecent();
         if (prev && prev.id !== g.id) call('close_genome', { genomeId: prev.id }).catch(() => {});
       });
     } catch (e) {
@@ -608,6 +623,12 @@
 </script>
 
 {#if app.tour && app.genome}<Tour onclose={endTour} />{/if}
+{#if app.message && app.messageKind === 'error'}
+  <div class="toast-error" role="alert">
+    <span>{app.message}</span>
+    <button class="icon sm" onclick={() => (app.message = '')} aria-label="Close message">×</button>
+  </div>
+{/if}
 <svelte:window onkeydown={onKey} bind:innerHeight={windowHeight} bind:innerWidth={windowWidth} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -692,6 +713,7 @@
           <div class="title">
             <strong>{rec?.name}</strong>
             <span class="def">{rec?.definition}</span>
+            {#if rec && !rec.hasSequence}<span class="nosq" title="This file contains only the annotation: GC content, sequence, translations, primers and the predictions that need the DNA are not available. Open a GenBank file with its ORIGIN section, or a GFF3 with ##FASTA.">annotation only, no DNA sequence</span>{/if}
             {#if app.genome.records.length > 1}
               <span class="recnav">
                 <button class="icon sm" onclick={() => stepRecord(-1)} disabled={app.record === 0} title="Previous contig (PageUp)" aria-label="Previous contig">‹</button>
@@ -784,6 +806,18 @@
             <button class="big" onclick={tryExample} disabled={app.busy}>{openingExample ? 'Loading example…' : 'Try the example'}</button>
           </div>
           <p class="formats">Drop a GenBank, EMBL, GFF3, FASTA or .gbx project here. Compressed genome files (.gz) are supported.</p>
+          {#if recent.length}
+            <div class="recent">
+              <p class="rtitle">Recent</p>
+              {#each recent as r (r.path)}
+                <div class="rrow">
+                  <button class="link" onclick={async () => { try { await openAnyPath(r.path); } catch (e) { notify(`Cannot open ${r.name}: ${e instanceof Error ? e.message : e}. It may have been moved or deleted.`, 'error', 9000); } }} title={r.path}>{r.name}</button>
+                  <span class="rkind">{r.kind === 'project' ? 'project' : 'genome'} · {new Date(r.when).toLocaleDateString()}</span>
+                  <button class="icon sm" onclick={() => { forgetRecent(r.path); recent = loadRecent(); }} aria-label="Remove {r.name} from the list" title="Remove from the list">×</button>
+                </div>
+              {/each}
+            </div>
+          {/if}
           {#if exampleNotice}<p class="example-notice" role="status">{exampleNotice}</p>{/if}
         </section>
 
@@ -1295,5 +1329,64 @@
       padding-left: 9px;
       padding-right: 9px;
     }
+  }
+  .toast-error {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 80;
+    max-width: min(720px, calc(100vw - 32px));
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 12px 10px 16px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--stop, #c0392b);
+    border-left-width: 5px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .toast-error span {
+    flex: 1;
+  }
+  .nosq {
+    flex: none;
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--warn-bg, #fff4d6);
+    color: var(--warn-ink, #8a5a00);
+  }
+  .recent {
+    margin-top: 18px;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+  .rtitle {
+    margin: 0 0 6px;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .rrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    padding: 2px 0;
+  }
+  .rrow .link {
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+  }
+  .rkind {
+    flex: 1;
+    color: var(--ink-muted);
+    font-size: 12px;
   }
 </style>

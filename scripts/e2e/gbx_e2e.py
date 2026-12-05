@@ -85,6 +85,24 @@ with sync_playwright() as p:
         expect(pg.locator('aside').filter(has_text='chaperonin').first).to_be_visible()
     run(pg, 'search a gene and open its details', search_gene)
 
+    def dna_search():
+        box = pg.locator('header input[type=search]').first
+        box.fill('CTTCCAAGGAGACGAGATAT'); pg.wait_for_timeout(900)
+        txt = pg.locator('[data-tour=search] .results').inner_text()
+        assert '1 exact match' in txt, txt[:200]
+        pg.keyboard.press('Enter'); pg.wait_for_timeout(900)
+        assert 'Selection' in status() or 'GC' in pg.locator('aside').first.inner_text()
+    run(pg, 'search box finds a DNA sequence', dna_search)
+
+    def history_back():
+        pg.get_by_role('button', name='All', exact=True).click(); pg.wait_for_timeout(300)
+        pg.get_by_role('button', name='Back', exact=True).click(); pg.wait_for_timeout(500)
+        v = [x for x in status().split('\n') if x.startswith('View')][0]
+        assert '60.7 kb' not in v, v
+        box = pg.locator('header input[type=search]').first
+        box.fill('groEL'); pg.wait_for_timeout(700); pg.keyboard.press('Enter'); pg.wait_for_timeout(1200)
+    run(pg, 'Back returns to the previous view right away', history_back)
+
     def detail_buttons():
         aside = pg.locator('aside').filter(has_text='chaperonin').first
         aside.get_by_role('button', name='Copy protein').click(); pg.wait_for_timeout(300)

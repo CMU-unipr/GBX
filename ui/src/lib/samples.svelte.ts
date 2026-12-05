@@ -69,6 +69,8 @@ export interface CountsData {
 export const CONDITION_COLORS = ['#0E7C7B', '#D9822B', '#7C5CC4', '#C2417A', '#5E8C31', '#3A6EA5', '#A0522D', '#2B8CBE'];
 
 export const rna = $state({
+  /** BAM files that could not be added, with a plain explanation (shown in the Samples panel) */
+  addErrors: [] as { file: string; message: string; detail: string }[],
   samples: [] as Sample[],
   /** 'auto' uses the type detected from the reads */
   library: 'auto' as 'auto' | Library,
@@ -489,10 +491,24 @@ export async function addBams(paths: string[]) {
         notify(`${s.name}: ${s.unmatchedReferences.length} BAM sequences do not match the genome (${s.unmatchedReferences.slice(0, 3).join(', ')})`, 'info', 8000);
       }
     } catch (e) {
-      notify(`${path.split(/[\\/]/).pop()}: ${e instanceof Error ? e.message : e}`, 'error', 10000);
+      const file = path.split(/[\\/]/).pop() ?? path;
+      const detail = e instanceof Error ? e.message : String(e);
+      const message = explainBamError(detail);
+      rna.addErrors = [...rna.addErrors.filter((x) => x.file !== file), { file, message, detail }];
+      notify(`${file} was not added: ${message}`, 'error', 10000);
     }
   }
   await refreshSamples();
+}
+
+/** Plain-language reason why a BAM could not be added. */
+export function explainBamError(detail: string): string {
+  if (/index .* is missing|no index|\.bai/i.test(detail)) return 'its index (.bai or .csi file) is missing next to it. Create it with "samtools index" and add the BAM again.';
+  if (/no BAM reference matches/i.test(detail)) return 'it was aligned to a different genome: none of its sequences matches this genome by name and length. Open the genome used for the alignment, or align the reads again to this genome.';
+  if (/not look like a valid BAM|not a BAM|BGZF|gzip|buffer/i.test(detail)) return 'it is not a BAM file, or it is damaged or incomplete (for example a download that did not finish).';
+  if (/No such file|cannot read|not found/i.test(detail)) return 'the file cannot be found or read (moved, renamed or on a disconnected drive?).';
+  if (/already/i.test(detail)) return 'it is already loaded.';
+  return detail;
 }
 
 /** Desktop: choose BAM files with the system dialog. */
@@ -534,6 +550,7 @@ export function resetSamples() {
   rna.deBusy = false;
   rna.deError = null;
   rna.samples = [];
+  rna.addErrors = [];
   rna.counts = null;
   rna.de = null;
   rna.novel = null;

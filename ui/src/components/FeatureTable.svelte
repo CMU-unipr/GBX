@@ -30,12 +30,20 @@
   const multi = $derived((app.genome?.records.length ?? 0) > 1);
   const kinds = $derived((app.genome?.kinds ?? []).filter(([k]) => k !== 'source'));
 
-  const filtered = $derived.by(() => {
-    const q = text.trim().toLowerCase();
+  // rows that the type and contig choices allow (the denominator of "N of M"):
+  // 'source' features are never listed, and a gene drawn with its CDS counts once
+  const base = $derived.by(() => {
     const merge = app.settings.mergeGenes;
-    let list = rows.filter((r) => {
+    return rows.filter((r) => {
+      if (r.kind === 'source' && kind !== 'source') return false;
       if (kind ? r.kind !== kind : merge && r.hasChild) return false;
       if (scope === 'record' && r.record !== app.record) return false;
+      return true;
+    });
+  });
+  const filtered = $derived.by(() => {
+    const q = text.trim().toLowerCase();
+    let list = base.filter((r) => {
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
@@ -127,7 +135,7 @@
         <option value="record">Only {app.genome?.records[app.record]?.name}</option>
       </select>
     {/if}
-    <span class="count">{num(filtered.length)} of {num(rows.length)}</span>
+    <span class="count" title="Features listed / features of the chosen type and contig. Genes drawn together with their CDS are listed once (as the CDS).">{filtered.length === base.length ? `${num(base.length)} features` : `${num(filtered.length)} of ${num(base.length)}`}</span>
     <button onclick={onExport} disabled={!filtered.length}>Export CSV</button>
     <HelpButton id="features" />
   </div>

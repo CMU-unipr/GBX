@@ -153,9 +153,10 @@ export function setGenome(g: GenomeInfo) {
   // start at a readable zoom (genes and labels visible), not the whole sequence
   const len = g.records[best].length;
   showRecord(best, 0, Math.min(len, INITIAL_SPAN));
-  if (g.warnings.length) {
-    notify(`${g.warnings.length} warnings while reading the file: see the bar at the bottom`, 'info', 6000);
-  }
+  // the opening view is the first place of the history
+  clearTimeout(historyTimer);
+  historyTimer = undefined;
+  last = { record: app.record, start: app.start, end: app.end };
 }
 
 export function startLocusNote() {
@@ -291,19 +292,36 @@ let last: Place | null = null;
 let historyTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Called by the view after it settles on a place. */
+function storePlace() {
+  historyTimer = undefined;
+  const p = { record: app.record, start: app.start, end: app.end };
+  if (last && last.record === p.record && Math.abs(last.start - p.start) < 1 && Math.abs(last.end - p.end) < 1) return;
+  if (last) back.push(last);
+  if (back.length > 100) back.shift();
+  fwd.length = 0;
+  last = p;
+}
+
 export function recordPlace() {
   clearTimeout(historyTimer);
-  historyTimer = setTimeout(() => {
-    const p = { record: app.record, start: app.start, end: app.end };
-    if (last && last.record === p.record && Math.abs(last.start - p.start) < 1 && Math.abs(last.end - p.end) < 1) return;
-    if (last) back.push(last);
-    if (back.length > 100) back.shift();
-    fwd.length = 0;
-    last = p;
-  }, 700);
+  // the first place of a genome is remembered at once, so Back can return to it
+  if (!last) {
+    last = { record: app.record, start: app.start, end: app.end };
+    return;
+  }
+  historyTimer = setTimeout(storePlace, 700);
+}
+
+/** record a pending place now (Back pressed right after moving) */
+function flushPlace() {
+  if (historyTimer !== undefined) {
+    clearTimeout(historyTimer);
+    storePlace();
+  }
 }
 
 export function historyBack() {
+  flushPlace();
   const p = back.pop();
   if (!p) return;
   if (last) fwd.push(last);
@@ -312,6 +330,7 @@ export function historyBack() {
 }
 
 export function historyForward() {
+  flushPlace();
   const p = fwd.pop();
   if (!p) return;
   if (last) back.push(last);
@@ -342,7 +361,8 @@ export async function stepFeature(direction: 1 | -1) {
     genomeId: g.id,
     record: app.record,
     featureId: current,
-    position: Math.floor(direction > 0 ? app.start : app.end),
+    // without a selection, step from the centre of the view (not from its edge)
+    position: Math.floor((app.start + app.end) / 2),
     direction,
     hiddenKinds: app.settings.hiddenKinds,
     mergeGenes: app.settings.mergeGenes,

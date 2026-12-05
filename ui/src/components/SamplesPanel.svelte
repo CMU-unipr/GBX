@@ -146,6 +146,14 @@
         <button onclick={addFromInput} disabled={!pathInput.trim()}>Add</button>
       </div>
     {/if}
+    {#if rna.addErrors.length}
+      <div class="adderr" role="alert">
+        <p><b>{rna.addErrors.length === 1 ? 'One file was not added' : `${rna.addErrors.length} files were not added`}</b> <button class="link" onclick={() => (rna.addErrors = [])}>dismiss</button></p>
+        <ul>
+          {#each rna.addErrors as e (e.file)}<li title={e.detail}><b>{e.file}</b>: {e.message}</li>{/each}
+        </ul>
+      </div>
+    {/if}
     {#if !rna.samples.length}<p class="hint">Each BAM needs its index next to it (.bai or .csi, made by <code>samtools index</code>). BAM references are checked against the assembly by name or accession and length.</p>{/if}
   </div>
 
@@ -444,4 +452,26 @@
     width: 100%;
   }
   .same { color: var(--ink-muted); }
+  .adderr {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--stop, #c0392b);
+    border-left-width: 4px;
+    background: var(--surface);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .adderr p {
+    margin: 0 0 4px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .adderr ul {
+    margin: 0;
+    padding-left: 16px;
+  }
+  .adderr li {
+    margin-bottom: 4px;
+  }
 </style>
