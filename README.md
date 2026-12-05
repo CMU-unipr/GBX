@@ -131,6 +131,10 @@ some empty panels, and **Stand banter** adds short jokes (Italian or
 English); both can be switched off separately. The artwork never appears
 in saved images or exports.
 
+**Settings → Interface size** (or Ctrl/⌘ + and −) scales text, buttons and
+plots. *Automatic* enlarges the interface 1.5× on 4K screens used at 100%
+system scaling and leaves Full HD and already-scaled screens unchanged.
+
 The default Manga illustration is GBX's own mascot, a detective bacterium
 drawn in SVG. An optional pack of JoJo-themed pictures can be placed in
 `ui/src/assets/manga/` for local builds (see the LEGGIMI.txt there): it
@@ -213,3 +217,14 @@ Builds are not signed: macOS and Windows show a warning the first time. On macOS
 ## License
 
 MIT
+
+## Testing
+
+- Rust engine: `cargo test -p locus-core -p locus-dev`
+- Interface logic (Node): `node review/test-*.mjs`
+- Demo data: `python3 review/verify-demo-bam.py`
+- Whole interface in a browser (Playwright, 25 steps covering every panel,
+  exports, project save/reopen and interface size):
+  start `locus-dev` with the example data as described in
+  `scripts/e2e/gbx_e2e.py`, then run `python3 scripts/e2e/gbx_e2e.py --size 2560x1440`.
+

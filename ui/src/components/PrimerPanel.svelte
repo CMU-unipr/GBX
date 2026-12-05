@@ -231,7 +231,7 @@
   .ok,
   .warn {
     margin-left: auto;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 700;
     padding: 0 6px;
     border-radius: 9px;

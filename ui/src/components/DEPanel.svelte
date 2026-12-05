@@ -277,7 +277,8 @@
           <p class="method">Method: {res.method}{rna.deMethod === 'deseq2' && rna.deBusy ? ' · running DESeq2 in R…' : ''}</p>
           <p>
             Adjusted p-value below {rna.fdr} ({rna.fdr * 100}% FDR target) among {num(testedN)} genes with adjusted p-values. Of these, {num(up2)} up and {num(down2)} down change at least two-fold.
-            {#if res.nA < 3 || res.nB < 3}<span class="warn">With fewer than three samples per condition the test has little power: many real changes may be missed. <HelpButton id="replicates" /></span>{/if}
+            {#if res.nA === 1 || res.nB === 1}<span class="warn">One condition has a single sample: its variability is not measured and is assumed to be like that of the other condition. Treat the results as exploratory and confirm them with biological replicates. <HelpButton id="replicates" /></span>
+            {:else if res.nA < 3 || res.nB < 3}<span class="warn">With fewer than three samples per condition the test has little power: many real changes may be missed. <HelpButton id="replicates" /></span>{/if}
           </p>
         {:else}
           <p class="big">Fold changes only: {res.nA === 1 && res.nB === 1 ? 'one sample per condition' : 'limited replication'}</p>
@@ -514,7 +515,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+    grid-template-columns: minmax(300px, max(420px, 38%)) minmax(0, 1fr);
   }
   .plotbox {
     border-right: 1px solid var(--line);
@@ -591,7 +592,7 @@
     fill: var(--ink-muted);
   }
   .axl {
-    font-size: 10px;
+    font-size: 11.5px;
     fill: var(--ink-muted);
   }
   .tip {

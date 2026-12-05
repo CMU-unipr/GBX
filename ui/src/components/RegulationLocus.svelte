@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpButton from './HelpButton.svelte';
   import PanelEmpty from './PanelEmpty.svelte';
   import { app, notify, recordPlace, selectRegion, setView, showRecord } from '../lib/store.svelte';
   import { addTrackFiles } from '../lib/tracks.svelte';
@@ -157,8 +158,8 @@
 <section class="locus" aria-label="Regulatory evidence for the locus">
   <div class="head">
     <div>
-      <h3>Regulatory evidence</h3>
-      <p>Inspect candidates and imported observations at the same locus. A nearby TFBS or peak does not establish a regulatory target or the direction of regulation.</p>
+      <h3>Regulatory evidence <HelpButton id="regulatory-evidence" label="How to read this" /></h3>
+      <p>Everything known about the regulation of the region on screen, in one list: GBX's own sequence predictions (operons, σ70 promoters, ribosome binding sites, terminators: labelled <i>candidate</i>) and the experimental observations you import (TSS, ChIP-seq peaks, binding sites: labelled with the evidence given in your file). A binding site or peak near a gene does not prove that it regulates that gene, nor whether it activates or represses it. Use the tabs above for each prediction method: <HelpButton id="operons" label="operons" /> <HelpButton id="promoters" label="promoters" /> <HelpButton id="rbs" label="RBS" /> <HelpButton id="terminators" label="terminators" /></p>
     </div>
     <div class="actions">
       <input bind:this={input} type="file" accept=".tsv,text/tab-separated-values" hidden onchange={importEvidence} />
@@ -231,7 +232,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 7px 9px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
   th { background: var(--panel); color: var(--ink-muted); }
-  .type { display: block; color: var(--ink-muted); font-size: 11px; }
+  .type { display: block; color: var(--ink-muted); font-size: 11.5px; }
   .location { font-family: var(--mono); max-width: 100%; }
   .method, small { display: block; overflow-wrap: anywhere; }
   small, .foot { color: var(--ink-muted); }

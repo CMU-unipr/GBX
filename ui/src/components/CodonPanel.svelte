@@ -403,7 +403,7 @@
     padding: 0 6px;
     margin-right: 4px;
     border-radius: 9px;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
     border: 1px solid;
   }
@@ -467,7 +467,7 @@
   }
   .tick,
   .axl {
-    font-size: 10.5px;
+    font-size: 11.5px;
     fill: var(--ink-muted);
   }
   .wright {

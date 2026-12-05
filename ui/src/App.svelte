@@ -2,6 +2,7 @@
   import { standLine } from './lib/stand-copy';
   import { onMount } from 'svelte';
   import { mangaArt } from './lib/manga-art';
+  import { applyUiScale, currentUiScale, UI_SCALES, uiZoom } from './lib/ui-scale.svelte';
   import DetectiveBacterium from './components/DetectiveBacterium.svelte';
   const mangaCover = mangaArt('cover');
   import BookmarksMenu from './components/BookmarksMenu.svelte';
@@ -163,11 +164,14 @@
 
   let warningsOpen = $state(false);
   let windowHeight = $state(window.innerHeight);
-  let tableH = $state(Math.round(Math.max(250, window.innerHeight * 0.33)));
+  /** analysis pane height chosen by the user; 0 = automatic (a third of the window) */
+  let tableH = $state(0);
   // keep at least ~180 px for the genome view: the table and the sequence pane give way first
-  const seqPaneFits = $derived(windowHeight >= 760);
-  const maxTableHeight = $derived(Math.max(120, windowHeight - (seqPaneFits ? 520 : 400)));
-  const tableHeight = $derived(Math.max(120, Math.min(tableH, maxTableHeight)));
+  // window height in layout pixels (the web fallback zooms with CSS, which innerHeight ignores)
+  const layoutHeight = $derived(windowHeight / uiZoom.css);
+  const seqPaneFits = $derived(layoutHeight >= 760);
+  const maxTableHeight = $derived(Math.max(120, layoutHeight - (seqPaneFits ? 520 : 400)));
+  const tableHeight = $derived(Math.max(120, Math.min(tableH || Math.round(Math.max(250, layoutHeight * 0.34)), maxTableHeight)));
   let dragResize: { pointer: number; y: number; height: number } | null = null;
   let railTab = $state<'contigs' | 'samples'>('contigs');
   type BottomTab = 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook' | 'case-board';
@@ -203,6 +207,9 @@
     void app.settings.theme;
     document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
     document.documentElement.dataset.appearance = app.settings.appearance === 'classic' ? 'classic' : 'manga';
+  });
+  $effect(() => {
+    void applyUiScale(app.settings.uiScale ?? 0);
   });
 
   function canReplaceGenome() {
@@ -289,7 +296,7 @@
       }
       app.tableOpen = true;
       bottomTab = 'qc';
-      tableH = Math.round(Math.max(250, window.innerHeight * 0.34));
+      tableH = 0;
     } catch (e) {
       exampleNotice = `Cannot open the example: ${e instanceof Error ? e.message : e}`;
     } finally {
@@ -351,6 +358,19 @@
     if (mod && e.key.toLowerCase() === 'k' && app.genome) {
       e.preventDefault();
       void commandPalette?.open();
+      return;
+    }
+    // interface size: Ctrl/⌘ + and − step through the sizes, Ctrl/⌘ 0 back to automatic
+    if (mod && (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '0')) {
+      e.preventDefault();
+      const sizes = UI_SCALES.map(([v]) => v).filter((v) => v > 0);
+      const cur = currentUiScale();
+      let next = 0;
+      if (e.key === '-') next = [...sizes].reverse().find((v) => v < cur - 1e-3) ?? sizes[0];
+      else if (e.key !== '0') next = sizes.find((v) => v > cur + 1e-3) ?? sizes[sizes.length - 1];
+      app.settings.uiScale = next;
+      saveSettings();
+      notify(`Interface size: ${next ? `${Math.round(next * 100)}%` : 'automatic'}`);
       return;
     }
     if (mod && e.key.toLowerCase() === 'o') {
@@ -456,7 +476,7 @@
 
   function moveResize(e: PointerEvent) {
     if (dragResize?.pointer !== e.pointerId) return;
-    tableH = Math.max(120, Math.min(maxTableHeight, dragResize.height + dragResize.y - e.clientY));
+    tableH = Math.max(120, Math.min(maxTableHeight, dragResize.height + (dragResize.y - e.clientY) / uiZoom.css));
   }
 
   function stopResize(e: PointerEvent) {

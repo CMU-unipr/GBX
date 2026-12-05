@@ -5,6 +5,7 @@
   import { kindStyle } from '../lib/colors';
   import { num } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
+  import { UI_SCALES, autoScale } from '../lib/ui-scale.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
   let panel: HTMLDivElement;
@@ -55,6 +56,15 @@
         </label>
       {/if}
     {/if}
+  </fieldset>
+  <fieldset>
+    <legend>Interface size <HelpButton id="appearance" /></legend>
+    <label>Size of text, buttons and plots
+      <select value={app.settings.uiScale ?? 0} onchange={(e) => { app.settings.uiScale = Number(e.currentTarget.value); saveSettings(); }}>
+        {#each UI_SCALES as [v, l] (v)}<option value={v}>{l}{v === 0 ? ` (now ${Math.round(autoScale() * 100)}%)` : ''}</option>{/each}
+      </select>
+    </label>
+    <p class="note">Automatic enlarges the interface on 4K screens used at 100% system scaling. Choose a larger size if the text looks small on your monitor.</p>
   </fieldset>
   <fieldset>
     <legend>Theme</legend>

@@ -47,7 +47,7 @@
     return () => { request++; };
   });
 
-  const ORDER = ['nonsense', 'frameshift', 'start lost', 'stop lost', 'start changed', 'missense', 'in-frame deletion', 'in-frame insertion', 'synonymous', 'upstream', 'non-coding gene', 'intergenic'];
+  const ORDER = ['nonsense', 'frameshift', 'start lost', 'stop lost', 'start changed', 'missense', 'in-frame deletion', 'in-frame insertion', 'synonymous', 'upstream', 'non-coding gene', 'intergenic', 'REF mismatch'];
   const counts = $derived.by(() => {
     const c: Record<string, number> = {};
     for (const v of all) c[v.effect] = (c[v.effect] ?? 0) + 1;
@@ -124,6 +124,9 @@
       {#if total > all.length}The engine returned {num(all.length)} rows. Filters and export apply to that subset.{/if}
       Effects are computed from the annotation with the genome's genetic code; click a row to see the variant and the gene.
     </p>
+    {#if counts['REF mismatch']}
+      <p class="summary warn" role="alert"><strong>{counts['REF mismatch']} variants have a reference base (REF) different from this genome.</strong> The VCF was probably made on another assembly or version: their effects are not computed and the other effects may also be unreliable. Use a VCF made against exactly this genome file.</p>
+    {/if}
     <div class="scroll">
       <table>
         <thead>
@@ -254,4 +257,5 @@
     gap: 5px;
     align-items: center;
   }
+  .warn { color: var(--danger, #b4232a); background: color-mix(in oklab, var(--danger, #b4232a) 8%, transparent); }
 </style>

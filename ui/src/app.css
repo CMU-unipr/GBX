@@ -234,3 +234,16 @@ kbd {
 :root[data-appearance='manga'] .onboarding {
   box-shadow: 5px 5px 0 var(--line);
 }
+
+/* inline text-like button (e.g. a position to jump to) */
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  height: auto;
+  min-height: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

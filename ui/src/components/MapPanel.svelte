@@ -113,6 +113,42 @@
     };
   });
 
+  // summary of the sequence, with the replication origin/terminus estimated from the cumulative GC skew
+  const stats = $derived.by(() => {
+    const plus = genes.filter((x) => x.strand > 0).length;
+    const minus = genes.filter((x) => x.strand < 0).length;
+    const cds = genes.filter((x) => x.kind === 'CDS');
+    let covered = 0, last = -1;
+    for (const x of [...cds].sort((a, b) => a.start - b.start)) {
+      const a = Math.max(x.start, last);
+      if (x.end > a) covered += x.end - a;
+      last = Math.max(last, x.end);
+    }
+    let ori: number | null = null, ter: number | null = null, amp = 0;
+    const g = gc;
+    // only meaningful on complete circular chromosomes (not plasmids or contigs)
+    if (g && g.record === app.record && g.skew.length > 20 && rec?.circular && len >= 500_000) {
+      let c = 0, mn = Infinity, mx = -Infinity, imn = 0, imx = 0;
+      g.skew.forEach((v, i) => {
+        if (g.gc[i] < 0) return;
+        c += v;
+        if (c < mn) { mn = c; imn = i; }
+        if (c > mx) { mx = c; imx = i; }
+      });
+      const n = g.skew.length;
+      ori = Math.round(((imn + 0.5) / n) * len);
+      ter = Math.round(((imx + 0.5) / n) * len);
+      amp = mx - mn;
+    }
+    return { plus, minus, cds: cds.length, density: len ? covered / len : 0, ori, ter, amp };
+  });
+  function goTo(pos: number) {
+    const span = app.end - app.start;
+    setView(pos - span / 2, pos + span / 2);
+    app.lensCenter = pos;
+    recordPlace();
+  }
+
   const viewArc = $derived(rec ? arc(R_OUT - 4, R_OUT + 8, app.start, app.end) : '');
 
   function posFromEvent(e: MouseEvent): { pos: number; r: number } | null {
@@ -210,6 +246,22 @@
       </ol>
       {#if colorBy === 'lfc'}<p>Genes are coloured by log2 fold change of significant genes: red higher, blue lower in {contrast?.b}; grey = not significant.</p>{/if}
     </div>
+    <div class="legend stats">
+      <p><b>This sequence</b></p>
+      <dl>
+        <dt>Length</dt><dd>{bp(len)} ({rec?.circular ? 'circular' : 'linear'})</dd>
+        {#if gc}<dt>GC content</dt><dd>{dec(gc.mean * 100, 1)}%</dd>{/if}
+        <dt>Features drawn</dt><dd>{num(stats.plus)} on +, {num(stats.minus)} on −</dd>
+        <dt>Protein-coding genes</dt><dd>{num(stats.cds)}, covering {dec(stats.density * 100, 0)}% of the sequence</dd>
+        {#if stats.ori === null}
+          <dt>Origin of replication</dt><dd>not estimated (only for complete circular sequences of at least 500 kb)</dd>
+        {:else if stats.ter !== null}
+          <dt>Cumulative GC skew minimum</dt><dd><button class="link" onclick={() => goTo(stats.ori!)}>{num(stats.ori + 1)}</button> – probable origin of replication</dd>
+          <dt>Cumulative GC skew maximum</dt><dd><button class="link" onclick={() => goTo(stats.ter!)}>{num(stats.ter + 1)}</button> – probable terminus</dd>
+        {/if}
+      </dl>
+      <p class="hint">Bacterial genomes usually have 85–90% of their sequence coding for proteins; much less suggests a missing or partial annotation. The origin and terminus estimate (where the GC skew changes sign) is reliable only for complete circular chromosomes; ignore it for plasmids, contigs and draft assemblies. Confirm with the position of <i>dnaA</i>, normally next to the origin.</p>
+    </div>
   </div>
 </section>
 
@@ -243,7 +295,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, auto) minmax(220px, 1fr);
+    grid-template-columns: minmax(0, auto) minmax(240px, 1fr) minmax(240px, 1fr);
     gap: 16px;
     padding: 8px 14px;
     overflow: auto;
@@ -271,7 +323,7 @@
     stroke: var(--ink-muted);
   }
   .tick {
-    font-size: 10px;
+    font-size: 11.5px;
     fill: var(--ink-muted);
   }
   .title {
@@ -304,9 +356,33 @@
     opacity: 0.35;
   }
   .legend {
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: 1.5;
     max-width: 52ch;
+  }
+  .stats dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 3px 12px;
+    margin: 0 0 8px;
+  }
+  .stats dt {
+    color: var(--ink-muted);
+  }
+  .stats dd {
+    margin: 0;
+  }
+  .hint {
+    color: var(--ink-muted);
+    font-size: 12px;
+  }
+  @media (max-width: 1300px) {
+    .wrap {
+      grid-template-columns: minmax(0, auto) minmax(220px, 1fr);
+    }
+    .stats {
+      grid-column: 2;
+    }
   }
   .legend ol {
     padding-left: 18px;

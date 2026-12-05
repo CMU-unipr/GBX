@@ -192,7 +192,7 @@
     right: 9px;
     top: 50%;
     transform: translateY(-50%);
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--ink-muted);
     border: 1px solid var(--line);
     border-radius: 4px;

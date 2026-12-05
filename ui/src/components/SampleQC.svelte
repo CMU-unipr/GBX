@@ -137,7 +137,7 @@
     let minRep = 1, who = '';
     for (let a = 0; a < c.names.length; a++)
       for (let b = a + 1; b < c.names.length; b++)
-        if (c.conds[a] === c.conds[b] && c.r[a][b] < minRep) {
+        if (c.conds[a] === c.conds[b] && !Number.isNaN(c.r[a][b]) && c.r[a][b] < minRep) {
           minRep = c.r[a][b];
           who = `${c.names[a]} and ${c.names[b]}`;
         }
@@ -165,7 +165,7 @@
     }));
   });
 
-  const corLo = $derived(cor ? Math.min(0.9, ...cor.r.flat()) : 0.9);
+  const corLo = $derived(cor ? Math.min(0.9, ...cor.r.flat().filter((x) => !Number.isNaN(x))) : 0.9);
 </script>
 
 <section class="qc" aria-label="Sample quality">
@@ -179,7 +179,7 @@
         {/snippet}
       </PanelEmpty>
     {:else}
-      <ReferenceAudit />
+      <div class="full"><ReferenceAudit /></div>
       {#if !done.length}
         <p class="none" role="status">{rna.samples.some((s) => s.status === 'running') ? 'Waiting for the BAM scans to complete…' : 'The scans failed. Open Samples to review errors.'}
           <button onclick={onSamples}>Open Samples</button>
@@ -246,9 +246,10 @@
               {/each}
               {#each cor.r as row, a (a)}
                 {#each row as v, b (b)}
-                  {@const t = Math.max(0, Math.min(1, (v - corLo) / (1 - corLo || 1)))}
-                  <rect x={LW + b * C + 1} y={TH + a * C + 1} width={C - 2} height={C - 2} rx="3" class="cell" style:fill-opacity={0.12 + t * 0.88}><title>{cor.names[a]} vs {cor.names[b]}: r = {dec(v, 3)}</title></rect>
-                  <text class="cv" class:light={t > 0.6} x={LW + b * C + C / 2} y={TH + a * C + C / 2 + 3.5} text-anchor="middle">{dec(v, 2)}</text>
+                  {@const na = Number.isNaN(v)}
+                  {@const t = na ? 0 : Math.max(0, Math.min(1, (v - corLo) / (1 - corLo || 1)))}
+                  <rect x={LW + b * C + 1} y={TH + a * C + 1} width={C - 2} height={C - 2} rx="3" class="cell" style:fill-opacity={na ? 0.04 : 0.12 + t * 0.88}><title>{cor.names[a]} vs {cor.names[b]}: {na ? 'not defined (a sample without variation, e.g. no counted reads)' : `r = ${dec(v, 3)}`}</title></rect>
+                  <text class="cv" class:light={t > 0.6} x={LW + b * C + C / 2} y={TH + a * C + C / 2 + 3.5} text-anchor="middle">{na ? 'n/a' : dec(v, 2)}</text>
                 {/each}
               {/each}
             </svg>
@@ -282,6 +283,9 @@
   }
   .block {
     margin-bottom: 14px;
+  }
+  .full {
+    grid-column: 1 / -1;
   }
   .block.two {
     display: grid;
@@ -377,7 +381,7 @@
   }
   .axl,
   .pl {
-    font-size: 10px;
+    font-size: 11.5px;
     fill: var(--ink-muted);
   }
   .pl {
@@ -393,14 +397,14 @@
     height: auto;
   }
   .hl {
-    font-size: 11px;
+    font-size: 11.5px;
     fill: var(--ink);
   }
   .cell {
     fill: var(--accent);
   }
   .cv {
-    font-size: 10.5px;
+    font-size: 11.5px;
     fill: var(--ink);
     font-variant-numeric: tabular-nums;
   }

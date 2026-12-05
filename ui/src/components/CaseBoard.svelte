@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpButton from './HelpButton.svelte';
   import { standLine } from '../lib/stand-copy';
   import { app, notify, recordPlace, selectFeature, showRecord } from '../lib/store.svelte';
   import { bookmarkRecord, type Bookmark } from '../lib/bookmarks';
@@ -29,7 +30,8 @@
 <section class="board" aria-label="Project overview">
   <header>
     <div>
-      <h3>{banter ? 'The Morioh Case Board' : 'Project overview'}</h3>
+      <h3>{banter ? 'The Morioh Case Board' : 'Project overview'} <HelpButton id="project-overview" /></h3>
+      <p>The state of your work at a glance: what is loaded, what is unsaved and what you marked to follow up.</p>
       <p>{app.genome?.name} · {app.genome?.records.length ?? 0} sequences</p>
       {#if banter}<p class="quip">{standLine(app.settings.standLanguage, 'board')}</p>{/if}
     </div>

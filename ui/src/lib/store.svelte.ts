@@ -14,6 +14,8 @@ export type Theme = 'system' | 'light' | 'dark';
 export interface Settings {
   theme: Theme;
   appearance: Appearance;
+  /** interface size: 0 = automatic (larger on 4K screens at 100% system scaling), else a zoom factor */
+  uiScale: number;
   showArtwork: boolean;
   standBanter: boolean;
   standLanguage: StandLanguage;
@@ -38,6 +40,7 @@ export interface Settings {
 const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   appearance: 'classic',
+  uiScale: 0,
   showArtwork: true,
   standBanter: true,
   standLanguage: 'it',

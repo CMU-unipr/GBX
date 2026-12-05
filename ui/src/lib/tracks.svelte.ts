@@ -192,6 +192,7 @@ export const EFFECT_COLORS: Record<string, string> = {
   frameshift: '#c0392b',
   missense: '#e08a1e',
   'start changed': '#e08a1e',
+  'REF mismatch': '#8a8f98',
   'in-frame insertion': '#e08a1e',
   'in-frame deletion': '#e08a1e',
   synonymous: '#2e9d5b',

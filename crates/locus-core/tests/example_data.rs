@@ -127,3 +127,37 @@ fn example_tracks_load_and_variants_are_annotated() {
     let mx = r["bins"].as_array().unwrap().iter().filter_map(|b| b.as_f64()).fold(0.0, f64::max);
     assert!(mx > 10.0);
 }
+
+#[test]
+fn vcf_alleles_frequencies_and_ref_check() {
+    let st = State::new();
+    let info = st.dispatch("open_path", json!({ "path": path("example_genome.gbk") })).unwrap();
+    let gid = info["id"].as_u64().unwrap();
+    let s: Value = st.dispatch("get_sequence", json!({ "genomeId": gid, "record": 0, "start": 30000, "end": 30010 })).unwrap();
+    let seq = s["seq"].as_str().unwrap().to_string();
+    let r0 = &seq[0..1];
+    let other = |b: &str, k: usize| ["A", "C", "G", "T"].iter().filter(|x| **x != b).nth(k).unwrap().to_string();
+    let (a1, a2) = (other(r0, 0), other(r0, 1));
+    let wrong = other(&seq[5..6], 0);
+    let vcf = format!(
+        "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n\
+         NZ_TSY010000001\t30001\t.\t{r0}\t{a1},{a2}\t50\tPASS\tDP=40;AF=0.25,0.70\tGT\t1/2\n\
+         NZ_TSY010000001\t30001\t.\t{r0}\t{a1},{a2}\t50\tPASS\t.\tGT:AD:DP\t1/2:10,20,10:40\n\
+         NZ_TSY010000001\t30006\t.\t{wrong}\t{r0}\t50\tPASS\t.\n"
+    );
+    let t = st.dispatch("add_track_text", json!({ "genomeId": gid, "name": "multi.vcf", "text": vcf })).unwrap();
+    let v: Value = st.dispatch("list_variants", json!({ "trackId": t["id"] })).unwrap();
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 5);
+    // INFO AF is per allele
+    assert_eq!(items[0]["alt"], a1.as_str());
+    assert!((items[0]["freq"].as_f64().unwrap() - 0.25).abs() < 1e-9);
+    assert!((items[1]["freq"].as_f64().unwrap() - 0.70).abs() < 1e-9);
+    assert_eq!(items[0]["depth"].as_f64().unwrap(), 40.0);
+    // AD: allele 1 = 20/40, allele 2 = 10/40; DP from FORMAT
+    assert!((items[2]["freq"].as_f64().unwrap() - 0.5).abs() < 1e-9);
+    assert!((items[3]["freq"].as_f64().unwrap() - 0.25).abs() < 1e-9);
+    assert_eq!(items[3]["depth"].as_f64().unwrap(), 40.0);
+    // a REF that does not match the genome is flagged, not annotated
+    assert_eq!(items[4]["effect"], "REF mismatch");
+}

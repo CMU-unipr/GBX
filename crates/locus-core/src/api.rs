@@ -883,7 +883,7 @@ impl State {
                         json!({"kind": "intervals", "items": list})
                     }
                     TrackData::Signal { items, .. } => {
-                        // maximum per bin, so peaks stay visible when zoomed out
+                        // most extreme value per bin (largest in absolute value, sign kept), so peaks and dips stay visible when zoomed out
                         let bins = a.bins.unwrap_or(1000).clamp(10, 4000);
                         let mut out: Vec<Option<f64>> = vec![None; bins];
                         let w = (e0 - s0) as f64 / bins as f64;
@@ -896,7 +896,7 @@ impl State {
                                 let b0 = ((x.0.max(s0) - s0) as f64 / w) as usize;
                                 let b1 = (((x.1.min(e0) - s0) as f64 / w).ceil() as usize).min(bins);
                                 for o in out.iter_mut().take(b1.max(b0 + 1)).skip(b0) {
-                                    *o = Some(o.map_or(x.2, |p| p.max(x.2)));
+                                    *o = Some(o.map_or(x.2, |p| if x.2.abs() > p.abs() { x.2 } else { p }));
                                 }
                             }
                         }

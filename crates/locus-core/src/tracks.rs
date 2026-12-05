@@ -152,26 +152,31 @@ pub fn load(id: u32, path: &str, bytes: Vec<u8>, g: &Genome, model: &CountModel)
                 };
                 let Ok(pos1) = c[1].parse::<u64>() else { continue };
                 let info = c.get(7).copied().unwrap_or("");
-                let get_info = |k: &str| info.split(';').find_map(|kv| kv.strip_prefix(k).and_then(|v| v.strip_prefix('='))).and_then(|v| v.split(',').next()?.parse::<f64>().ok());
-                let mut freq = get_info("AF");
-                // AD of the first sample
-                if freq.is_none() && c.len() >= 10 {
-                    let keys: Vec<&str> = c[8].split(':').collect();
-                    let vals: Vec<&str> = c[9].split(':').collect();
-                    if let Some(i) = keys.iter().position(|k| *k == "AD") {
-                        if let Some(ad) = vals.get(i) {
-                            let n: Vec<f64> = ad.split(',').filter_map(|x| x.parse().ok()).collect();
-                            let tot: f64 = n.iter().sum();
-                            if n.len() >= 2 && tot > 0.0 {
-                                freq = Some(n[1] / tot);
-                            }
-                        }
+                // INFO values: one per ALT allele for AF, a single value for DP
+                let info_list = |k: &str| -> Vec<Option<f64>> {
+                    info.split(';')
+                        .find_map(|kv| kv.strip_prefix(k).and_then(|v| v.strip_prefix('=')))
+                        .map(|v| v.split(',').map(|x| x.parse::<f64>().ok()).collect())
+                        .unwrap_or_default()
+                };
+                let af = info_list("AF");
+                // FORMAT fields of the first sample
+                let sample_field = |key: &str| -> Option<&str> {
+                    if c.len() < 10 {
+                        return None;
                     }
-                }
-                for alt in c[4].split(',') {
+                    let i = c[8].split(':').position(|k| k == key)?;
+                    c[9].split(':').nth(i)
+                };
+                let ad: Vec<f64> = sample_field("AD").map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default();
+                let depth = info_list("DP").first().copied().flatten().or_else(|| sample_field("DP").and_then(|x| x.parse().ok()));
+                for (ai, alt) in c[4].split(',').enumerate() {
                     if alt == "." || alt == "*" || alt.starts_with('<') {
                         continue;
                     }
+                    // frequency of THIS allele: INFO AF[ai], else AD[ai + 1] / sum(AD)
+                    let tot: f64 = ad.iter().sum();
+                    let freq = af.get(ai).copied().flatten().or_else(|| (ad.len() > ai + 1 && tot > 0.0).then(|| ad[ai + 1] / tot));
                     items.push(Variant {
                         record: ri,
                         pos: pos1.saturating_sub(1),
@@ -180,7 +185,7 @@ pub fn load(id: u32, path: &str, bytes: Vec<u8>, g: &Genome, model: &CountModel)
                         alt: alt.to_ascii_uppercase(),
                         qual: c.get(5).and_then(|q| q.parse().ok()),
                         filter: c.get(6).unwrap_or(&".").to_string(),
-                        depth: get_info("DP"),
+                        depth,
                         freq,
                         kind: "snv",
                         effect: String::new(),
@@ -353,6 +358,16 @@ pub fn annotate(vars: &mut [Variant], g: &Genome, model: &CountModel) {
             "complex"
         };
         let seq = &g.records[v.record].sequence;
+        // the REF allele must match the genome, otherwise the VCF was made on another assembly
+        if !seq.is_empty() {
+            let a = v.pos as usize;
+            let ok = seq.get(a..a + rl).is_some_and(|s| s.eq_ignore_ascii_case(v.reference.as_bytes()));
+            if !ok {
+                v.effect = "REF mismatch".into();
+                v.change = format!("REF {} differs from the genome ({})", v.reference, seq.get(a..(a + rl).min(seq.len())).map(|s| String::from_utf8_lossy(s).to_string()).unwrap_or_else(|| "beyond the end".into()));
+                continue;
+            }
+        }
         let inside: Vec<&(u64, u64, i8, u32)> = genes[v.record].iter().filter(|x| x.0 <= v.pos && v.pos < x.1).collect();
         // prefer a CDS
         let cds = inside.iter().find(|x| g.features[x.3 as usize].kind == "CDS");

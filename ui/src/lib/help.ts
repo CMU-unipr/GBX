@@ -391,13 +391,20 @@ A gene of 1,000 bp with 250 reads has the same RPKM (25): per base of gene it is
         body: `- **Reads (or pairs)**: how many passed the filters. GBX judges them as reads assigned per gene: 300 or more is plenty, below 50 counts get noisy. For a bacterium with 4,000 genes, a few million reads is plenty.
 - **Assigned**: share counted on genes. Above 70% is good; much lower values suggest the wrong library type, the wrong genome, or many intergenic reads.
 - **Ambiguous**: reads on two overlapping genes. A few percent is normal.
-- **No feature**: reads outside annotated genes (intergenic RNA, unannotated genes, genomic DNA contamination).
+- **No gene**: reads outside annotated genes (intergenic RNA, unannotated genes, genomic DNA contamination).
 - **rRNA**: share of assigned reads on rRNA genes. Total RNA without depletion is often 80–95% rRNA; after depletion 1–20% is typical. A high value leaves fewer reads for mRNA.
-- **Multi-mapping**: reads that map to repeated regions (rRNA operons, transposons); they are not counted.`,
+- **Multi-mapping**: reads that map to repeated regions (rRNA operons, transposons); they are not counted.
+- **Strandedness**: share of reads on the same strand as the gene. About 50% means an unstranded library; above 90% (or below 10%, for reverse-stranded kits) means stranded. See [[library-types]].`,
       },
       {
         heading: 'Traffic lights',
         body: `GBX colours each value green (fine), amber (worth a look) or red (likely problem) using the ranges above. They are guidelines, not hard rules: what matters most is that samples you compare are similar to each other.`,
+      },
+      {
+        heading: 'What to do with a red value',
+        body: `- **Low assigned share** in all samples: check the library type (Samples tab) and that the BAM files were aligned to this genome (see [[reference-audit]]).
+- **One sample unlike its replicates** (here or in the PCA): check its metrics, the lab notes and the sample labels before excluding it; never exclude a sample only because it weakens a result you hoped for.
+- **High rRNA**: the depletion failed or was not done; the sample is usable if enough reads remain on genes, but it will be noisier.`,
       },
     ],
   },
@@ -418,6 +425,10 @@ GBX uses the 500 most variable genes, on log2 of normalised counts plus one.`,
       {
         heading: 'Correlation heatmap',
         body: `Each cell is the Pearson correlation between two samples, computed on log2 normalised counts. Values close to 1 (dark) mean very similar profiles. Replicates typically correlate above 0.95; a sample with clearly lower values than its replicates deserves a check.`,
+      },
+      {
+        heading: 'Pitfalls',
+        body: `With 3 samples per condition a PCA is a rough picture: one odd sample can dominate PC1. Batch effects (samples processed on different days) can separate groups as strongly as the treatment; if the samples of each condition were processed together, the two cannot be told apart. The correlation of replicates is usually very high in bacteria (above 0.95), so small differences between 0.97 and 0.99 are not meaningful.`,
       },
     ],
   },
@@ -523,6 +534,10 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
 - The cloud is wide on the left because genes with few reads have noisy fold changes, and narrow on the right. A significant gene on the right with a modest fold change can be more trustworthy than a large fold change on the far left.
 - Click a dot to open the gene.`,
       },
+      {
+        heading: 'What to check',
+        body: `The cloud of non-significant genes should be centred on 0 across the whole range. If it is tilted or shifted (for example most genes above 0), normalisation did not work well: one condition may have much more rRNA or a few hugely expressed genes, and fold changes should be read with care.`,
+      },
     ],
   },
   {
@@ -538,6 +553,12 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
 - The dashed lines mark the significance threshold and a two-fold change.
 - Genes high up and far from the centre change a lot **and** reliably. Click a dot to open the gene.`,
       },
+      {
+        heading: 'Pitfalls',
+        body: `- Genes with very few reads can show huge fold changes that are not significant: they stay low in the plot, and that is correct.
+- The threshold lines are a convention (padj 0.05, two-fold); a gene just below them is not "unchanged", it just has weaker evidence.
+- With only 2–3 replicates per condition many real but modest changes stay below the line: absence from the significant list is not proof that a gene does not change.`,
+      },
     ],
   },
   {
@@ -549,6 +570,10 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
       {
         heading: 'How to read it',
         body: `The **Antisense** column gives, for each gene, the reads on the opposite strand as a percentage of the reads on the gene's own strand. A few percent is common background. Clearly higher values point to an antisense RNA, an overlapping gene on the other strand, or read-through from a neighbouring gene; look at the coverage tracks to tell them apart.`,
+      },
+      {
+        heading: 'Why it matters and pitfalls',
+        body: `Antisense RNAs can switch genes off by pairing with their mRNA, so a gene with strong antisense signal may be regulated this way. But the value is only meaningful with a **stranded** library (see [[library-types]]): with unstranded data reads cannot be assigned to a strand. In stranded libraries a background of 1–3% comes from imperfect strand specificity of the kit; compare genes within the same sample, and check that a high value is present in all replicates.`,
       },
     ],
   },
@@ -714,7 +739,7 @@ Reads on excluded sequences are not counted. **Export TSV** saves the table for 
       },
       {
         heading: 'Keyboard',
-        body: `+ and − zoom, ← → move, 0 shows the whole contig, [ and ] go to the previous/next gene, PageUp/PageDown change contig, / or Ctrl+F search, Ctrl+O open, Ctrl+S save project, F1 or ? open this guide, Esc clears the selection.`,
+        body: `+ and − zoom, ← → move, 0 shows the whole contig, [ and ] go to the previous/next gene, PageUp/PageDown change contig, / or Ctrl+F search, Ctrl+O open, Ctrl+S save project, F1 or ? open this guide, Esc clears the selection. **Ctrl + and Ctrl −** (⌘ on Mac) make the whole interface larger or smaller, **Ctrl 0** returns to the automatic size (see [[appearance]]).`,
       },
     ],
   },
@@ -732,6 +757,10 @@ Reads on excluded sequences are not counted. **Export TSV** saves the table for 
         heading: 'What changes and what does not',
         body: `Only colours, pictures and jokes change. Buttons keep the same names and do the same things, results, files and exports are identical, and saved projects open the same way in both modes (the appearance is a preference of your computer, not of the project). The illustrations and the jokes can be switched off separately, and the jokes can be in Italian or English. Images saved with **Save image** never contain illustrations or jokes.`,
       },
+      {
+        heading: 'Interface size (4K and large screens)',
+        body: `**Settings → Interface size** makes text, buttons and plots larger or smaller. **Automatic** (the default) enlarges the interface by 1.5× on 4K screens used at 100% system scaling, where normal text would be tiny, and leaves it unchanged on Full HD or when the operating system already scales (for example Windows at 150%). Choose a fixed size (100–200%), or press Ctrl + / Ctrl − (⌘ on Mac), if you prefer: it is remembered on this computer and never stored in projects.`,
+      },
     ],
   },
   {
@@ -748,6 +777,13 @@ Reads on excluded sequences are not counted. **Export TSV** saves the table for 
         heading: 'Read the results',
         body: `Compare the annotated features, strand and local GC fraction. This comparison does not align sequences or assign homology. Export a TSV with the two windows and the returned annotation coordinates in 1-based inclusive format.`,
       },
+      {
+        heading: 'When it is useful',
+        body: `- Two copies of a similar cluster or operon: are the genes in the same order and orientation?
+- A region and its counterpart on a plasmid or another contig.
+- Before and after an insertion element or a deletion, using bookmarks you set on each side.
+For real sequence similarity (identity, homology) use an alignment tool such as BLAST; GBX compares only positions, annotation and GC.`,
+      },
     ],
   },
   {
@@ -763,6 +799,10 @@ Reads on excluded sequences are not counted. **Export TSV** saves the table for 
       {
         heading: 'Import and reuse',
         body: `Download the TSV template from **Locus evidence**. Use 1-based inclusive coordinates for TSV rows, a contig name or accession and the exact contig length. Write a method and source on every row. The optional factor, score, p-value and q-value report values supplied by the source. GBX does not recalculate them. Use + or − for TSS and record it as one coordinate. Export BED or use **Show as track** for a snapshot of the imported rows. Save the .gbx project to restore imported evidence with the assembly. Save a separate TSV for use in other projects.`,
+      },
+      {
+        heading: 'Candidates versus evidence',
+        body: `GBX keeps two kinds of information apart. **Candidates** are its own predictions from the DNA sequence (promoters, RBS, terminators, operons, motif matches): useful leads, but many are false. **Imported evidence** comes from experiments or the literature (a mapped transcription start site, a ChIP-seq peak, a footprint) and carries the method and source you wrote in the file. A candidate supported by imported evidence and by RNA-seq coverage is much more convincing than any of them alone.`,
       },
     ],
   },
@@ -826,6 +866,10 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
 - Genes without an RBS can be **leaderless** (the mRNA starts at the start codon), **translationally coupled** to the previous gene of an operon, or poorly translated.
 - Some bacteria (for example Bacteroidetes, many Cyanobacteria) rely little on Shine–Dalgarno sequences: few strong sites there is normal.`,
       },
+      {
+        heading: 'How much to trust it',
+        body: `The search only looks at sequence similarity to AGGAGG in a fixed window. A "none" does not mean the gene is not translated, and a "strong" site does not measure how efficiently it is used: secondary structure of the mRNA, the start codon (ATG > GTG > TTG) and the spacing all matter. Use it to compare genes and to question doubtful start codons, not as an absolute measure.`,
+      },
     ],
   },
   {
@@ -878,6 +922,10 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
       {
         heading: 'Tips',
         body: `Linear contigs of a draft assembly are drawn as circles too: the ends then meet at the top without being joined. Save the map as SVG to edit it for a figure.`,
+      },
+      {
+        heading: 'The "This sequence" summary',
+        body: `Next to the map GBX lists the length, GC content, number of features on each strand and the share of the sequence covered by protein-coding genes (85–90% is typical for bacteria; much less suggests a partial annotation). It also gives the positions of the minimum and maximum of the **cumulative GC skew**: on a complete circular chromosome the minimum is close to the origin of replication and the maximum to the terminus. Click a position to go there. The estimate is meaningless on plasmids, short contigs and draft assemblies; check it against the position of *dnaA*, normally next to the origin.`,
       },
     ],
   },
@@ -937,7 +985,7 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
       {
         heading: 'What you can load',
         body: `- **BED** (.bed): regions, for example ChIP-seq or Term-seq peaks, transcription start sites, regions predicted by another program. Drawn as boxes, blue on the + strand, pink on the − strand, grey without strand. The name is written inside the box when it fits.
-- **bedGraph** (.bedgraph, .bdg) and **WIG** (.wig): a number along the genome, for example ChIP-seq enrichment, Ribo-seq or Term-seq coverage, conservation scores. Drawn as a bar plot; when zoomed out each bar shows the highest value in that stretch, so short peaks stay visible.
+- **bedGraph** (.bedgraph, .bdg) and **WIG** (.wig): a number along the genome, for example ChIP-seq enrichment, Ribo-seq or Term-seq coverage, conservation scores. Drawn as a bar plot; when zoomed out each bar shows the most extreme value in that stretch (the highest peak, or the deepest dip for negative values such as log2 ratios), so short features stay visible. Negative values are drawn below a zero line.
 - **VCF** (.vcf): mutations from a variant caller (Snippy, breseq, bcftools, GATK). Each variant is a lollipop coloured by its effect; the height shows the share of reads carrying it. See [[variants]].
 - Compressed files (.gz) are read too.`,
       },
@@ -974,7 +1022,10 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
 - **start changed** (orange): the start codon becomes another codon that can still start translation (for example ATG to GTG or CTG); the protein is the same but usually less is made.
 - **in-frame insertion / deletion** (orange): amino acids are added or removed without shifting the frame.
 - **upstream** (purple): up to 300 bases before the start of a gene, where the promoter and the ribosome binding site are; such changes can alter how much the gene is expressed.
-- **non-coding gene**: inside a tRNA, rRNA or ncRNA. **intergenic** (grey): far from any gene.`,
+- **non-coding gene**: inside a tRNA, rRNA or ncRNA. **intergenic** (grey): far from any gene.
+- **REF mismatch**: the reference base written in the VCF is not the base of this genome at that position, so the VCF was made on a different assembly; GBX does not compute an effect and warns you.
+
+A line with several alternative alleles (ALT = A,T) gives one row per allele, each with its own frequency (from INFO AF, or from the AD read counts of the first sample).`,
       },
       {
         heading: 'How reliable it is',

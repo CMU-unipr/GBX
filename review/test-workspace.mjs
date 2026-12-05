@@ -126,7 +126,7 @@ console.log('PASS: 4.5:1 for checked text/background pairs in both Manga palette
 
 const appSource = await readFile('ui/src/App.svelte', 'utf8');
 const resizeSource = appSource.slice(appSource.indexOf('  function startResize('), appSource.indexOf('  onMount('));
-const resizer = { tableMax: false, maxTableHeight: 420, tableHeight: 240, tableH: 240, dragResize: null };
+const resizer = { tableMax: false, maxTableHeight: 420, tableHeight: 240, tableH: 240, dragResize: null, uiZoom: { css: 1 } };
 vm.createContext(resizer);
 vm.runInContext(stripTypeScriptTypes(resizeSource) + '\nObject.assign(globalThis, { startResize, moveResize, stopResize, resizeByKey });', resizer);
 let capture;

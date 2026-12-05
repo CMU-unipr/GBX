@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""End-to-end test of the GBX interface in a browser (Playwright).
+
+Start the dev server first, from the repository root, with the example data:
+  cargo build --release -p locus-dev && (cd ui && npm run build)
+  target/release/locus-dev --port 7878 testdata/example/example_genome.gbk \
+      $(for s in control_1 control_2 control_3 heat_1 heat_2 heat_3; do echo --bam testdata/example/$s.bam; done)
+then:  python3 scripts/e2e/gbx_e2e.py [--size 2560x1440] [--out /tmp/gbx_e2e]
+
+Every step uses a real function of the interface; the script reports PASS/FAIL
+per step, page errors and console errors, and saves a screenshot of failures.
+"""
+import argparse, json, os, re, sys, time, traceback
+from playwright.sync_api import sync_playwright, expect
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--url', default='http://127.0.0.1:7878/')
+ap.add_argument('--size', default='1920x1080')
+ap.add_argument('--out', default='/tmp/gbx_e2e')
+ap.add_argument('--manga', action='store_true')
+args = ap.parse_args()
+W, H = map(int, args.size.split('x'))
+EX = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'testdata', 'example')
+os.makedirs(args.out, exist_ok=True)
+results, errors = [], []
+
+
+def run(pg, name, fn):
+    t0 = time.time()
+    try:
+        fn()
+        results.append((name, 'PASS', ''))
+    except Exception as e:  # noqa: BLE001
+        msg = str(e).split('\n')[0][:200]
+        results.append((name, 'FAIL', msg))
+        pg.screenshot(path=os.path.join(args.out, f'FAIL_{len(results):02d}_{re.sub(r"[^a-z0-9]+", "_", name.lower())}.png'))
+        traceback.print_exc(limit=1)
+    print(f'{results[-1][1]}  {name}  ({time.time() - t0:.1f}s) {results[-1][2]}', flush=True)
+
+
+def tab(pg, label):
+    pg.locator('.scroll-tabs button', has_text=label).first.click()
+    pg.wait_for_timeout(600)
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    ctx = b.new_context(viewport={'width': W, 'height': H}, screen={'width': W, 'height': H}, accept_downloads=True, permissions=['clipboard-read', 'clipboard-write'])
+    pg = ctx.new_page()
+    pg.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+    pg.on('console', lambda m: m.type == 'error' and errors.append(f'console: {m.text}'))
+    settings = {'theme': 'light', 'appearance': 'manga' if args.manga else 'classic'}
+    pg.add_init_script(f"localStorage.setItem('gbx.settings', JSON.stringify({json.dumps(settings)}))")
+    pg.goto(args.url)
+    pg.wait_for_timeout(2500)
+    status = lambda: pg.locator('footer.status').inner_text()
+
+    def opened():
+        expect(pg.locator('.record-head strong').first).to_contain_text('NZ_TSY')
+        assert 'example_genome.gbk' in status()
+    run(pg, 'genome and BAMs loaded', opened)
+
+    def search_gene():
+        box = pg.locator('header input[type=search]').first
+        box.fill('groEL'); pg.wait_for_timeout(700); pg.keyboard.press('Enter'); pg.wait_for_timeout(1200)
+        expect(pg.locator('aside').filter(has_text='chaperonin').first).to_be_visible()
+    run(pg, 'search a gene and open its details', search_gene)
+
+    def detail_buttons():
+        aside = pg.locator('aside').filter(has_text='chaperonin').first
+        aside.get_by_role('button', name='Copy protein').click(); pg.wait_for_timeout(300)
+        clip = pg.evaluate('navigator.clipboard.readText()')
+        assert clip.startswith('>') and len(clip) > 100, clip[:80]
+        aside.get_by_role('button', name='Next ›').click(); pg.wait_for_timeout(800)
+        aside2 = pg.locator('aside').first
+        aside2.get_by_role('button', name='‹ Previous').click(); pg.wait_for_timeout(800)
+    run(pg, 'copy protein, next/previous feature', detail_buttons)
+
+    def coordinates():
+        pg.keyboard.press('Control+k'); pg.wait_for_timeout(400)
+        pg.keyboard.type('copy locus'); pg.wait_for_timeout(300); pg.keyboard.press('Enter'); pg.wait_for_timeout(400)
+        clip = pg.evaluate('navigator.clipboard.readText()')
+        assert re.match(r'^NZ_TSY010000001:\d+-\d+$', clip), clip
+    run(pg, 'analysis finder: copy locus coordinates', coordinates)
+
+    def palette_esc():
+        pg.keyboard.press('Control+k'); pg.wait_for_timeout(300)
+        assert pg.locator('dialog[open]').count() == 1
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+        assert pg.locator('dialog[open]').count() == 0
+    run(pg, 'analysis finder opens and closes with Esc', palette_esc)
+
+    def expression():
+        tab(pg, 'Gene expression')
+        sel = pg.locator('#gbx-analysis-pane select').filter(has_text='CPM').first
+        for unit in ['tpm', 'rpkm', 'raw', 'cpm']:
+            sel.select_option(value=unit); pg.wait_for_timeout(300)
+        n = pg.locator('#gbx-analysis-pane .row').count() + pg.locator('#gbx-analysis-pane tbody tr').count()
+        assert n > 10, n
+    run(pg, 'gene expression: switch units', expression)
+
+    def de():
+        tab(pg, 'Differential expression'); pg.wait_for_timeout(1500)
+        txt = pg.locator('section.de').inner_text()
+        m = re.search(r'(\d+) genes? higher and (\d+) genes? lower', txt)
+        assert m and int(m.group(1)) + int(m.group(2)) >= 8, txt[:200]
+        for mode in ['MA plot', 'Heatmap', 'Volcano']:
+            pg.locator('section.de').get_by_role('tab', name=mode, exact=True).click(); pg.wait_for_timeout(400)
+        with pg.expect_download() as d:
+            pg.locator('section.de').get_by_role('button', name='Export results').click()
+        rows = open(d.value.path()).read().strip().split('\n')
+        assert len(rows) > 40, len(rows)
+    run(pg, 'differential expression: result, plots, CSV export', de)
+
+    def novel():
+        tab(pg, 'Unannotated transcripts'); pg.wait_for_timeout(1500)
+        n = pg.locator('section.nv tbody tr').count()
+        assert n >= 4, n
+        pg.locator('section.nv tbody tr').first.click(); pg.wait_for_timeout(600)
+    run(pg, 'unannotated transcripts found and selectable', novel)
+
+    def gmap():
+        tab(pg, 'Genome map'); pg.wait_for_timeout(300)
+        pg.locator('section.mp select').first.select_option(index=0); pg.wait_for_timeout(1200)
+        assert pg.locator('section.mp svg path').count() > 30, pg.locator('section.mp svg path').count()
+        assert 'This sequence' in pg.locator('section.mp').inner_text()
+        box = pg.locator('section.mp svg').first.bounding_box()
+        pg.mouse.click(box['x'] + box['width'] * 0.5, box['y'] + box['height'] * 0.08); pg.wait_for_timeout(600)
+    run(pg, 'genome map draws, summary, click to navigate', gmap)
+
+    def codons():
+        tab(pg, 'Codons & ORFs'); pg.wait_for_timeout(1500)
+        sec = pg.locator('#gbx-analysis-pane')
+        for sub in ['Codon table', 'Plot', 'Unannotated ORFs', 'Genes']:
+            sec.get_by_role('tab', name=sub, exact=True).click(); pg.wait_for_timeout(900)
+        assert 'CAI' in sec.inner_text()
+    run(pg, 'codon usage and ORF sub-tabs', codons)
+
+    def regulation():
+        tab(pg, 'Operons & regulation'); pg.wait_for_timeout(2000)
+        sec = pg.locator('#gbx-analysis-pane')
+        for sub in ['Operons', 'Promoters', 'Ribosome binding sites', 'Terminators', 'Motif search']:
+            sec.locator('[role=tablist] [role=tab]', has_text=re.compile('^' + sub)).last.click(); pg.wait_for_timeout(600)
+        sec.locator('input[type=text], input:not([type])').first.fill('TTGACA'); pg.wait_for_timeout(200)
+        sec.get_by_role('button', name=re.compile('^Search')).click(); pg.wait_for_timeout(1500)
+        assert re.search(r'\d+ (match|hit)', sec.inner_text()), sec.inner_text()[:300]
+    run(pg, 'regulation sub-tabs and motif search', regulation)
+
+    def variants():
+        tab(pg, 'Variants')
+        pg.locator('input[type=file]').first.set_input_files(os.path.join(EX, 'example_variants.vcf')); pg.wait_for_timeout(1500)
+        tab(pg, 'Variants'); pg.wait_for_timeout(800)
+        txt = pg.locator('#gbx-analysis-pane').inner_text()
+        assert 'missense' in txt and 'frameshift' in txt, txt[:300]
+        pg.locator('#gbx-analysis-pane tbody tr').first.click(); pg.wait_for_timeout(800)
+    run(pg, 'VCF loaded, effects listed, row opens locus', variants)
+
+    def tracks():
+        for f in ['example_regions.bed', 'example_signal.bedgraph']:
+            pg.locator('input[type=file]').first.set_input_files(os.path.join(EX, f)); pg.wait_for_timeout(1200)
+        pg.get_by_role('button', name='Tracks ▾').click(); pg.wait_for_timeout(400)
+        menu = pg.locator('.menu').first
+        assert 'example_signal.bedgraph' in menu.inner_text()
+        menu.get_by_label('GC skew', exact=True).check(); pg.wait_for_timeout(300)
+        menu.get_by_label('GC skew', exact=True).uncheck()
+        pg.keyboard.press('Escape'); pg.mouse.click(5, H - 5); pg.wait_for_timeout(300)
+    run(pg, 'BED and bedGraph tracks, Tracks menu', tracks)
+
+    def qc():
+        tab(pg, 'Sample QC'); pg.wait_for_timeout(1000)
+        sec = pg.locator('section.qc')
+        assert 'healthy' in sec.inner_text() or 'look' in sec.inner_text()
+        sec.locator('summary', has_text='BAM reference audit').click(position={'x': 20, 'y': 8}); pg.wait_for_timeout(500)
+        assert 'Exact' in sec.inner_text() or 'exact' in sec.inner_text()
+    run(pg, 'sample QC and BAM reference audit', qc)
+
+    def notebook():
+        pg.locator('header input[type=search]').first.fill('sdhA'); pg.wait_for_timeout(600); pg.keyboard.press('Enter'); pg.wait_for_timeout(1000)
+        tab(pg, 'Notebook')
+        sec = pg.locator('#gbx-analysis-pane')
+        sec.get_by_role('button', name='New note at current locus').click(); pg.wait_for_timeout(400)
+        sec.get_by_label('Title').fill('sdhA check')
+        sec.get_by_label('Observation').fill('Line one\nLine two')
+        sec.get_by_role('button', name='Record note').click(); pg.wait_for_timeout(500)
+        with pg.expect_download() as d:
+            sec.get_by_role('button', name='Share filtered JSON').click()
+        data = json.load(open(d.value.path()))
+        assert 'Line one\nLine two' in json.dumps(data, ensure_ascii=False).replace('\\n', '\n'), data
+        sec.locator('input[type=file]').set_input_files(d.value.path()); pg.wait_for_timeout(800)
+        assert 'duplicate' in status().lower() or 'skipped' in status().lower() or 'already' in status().lower(), status()
+    run(pg, 'notebook: record, share JSON, re-import as duplicate', notebook)
+
+    def bookmarks_compare():
+        bm = pg.get_by_role('button', name=re.compile('^Bookmarks'))
+        for q in ['groEL', 'rpoB']:
+            pg.locator('header input[type=search]').first.fill(q); pg.wait_for_timeout(600); pg.keyboard.press('Enter'); pg.wait_for_timeout(900)
+            bm.click(); pg.wait_for_timeout(300)
+            pg.get_by_label('Bookmark name').fill(q); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
+            pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+        tab(pg, 'Compare loci')
+        sec = pg.locator('#gbx-analysis-pane')
+        sels = sec.locator('select')
+        sels.nth(0).select_option(index=1); sels.nth(1).select_option(index=2); pg.wait_for_timeout(300)
+        sec.get_by_role('button', name='Compare', exact=True).click(); pg.wait_for_timeout(1500)
+        assert sec.locator('svg').count() >= 1 or 'GC' in sec.inner_text()
+    run(pg, 'bookmarks and compare loci', bookmarks_compare)
+
+    def overview():
+        tab(pg, 'Overview')
+        txt = pg.locator('#gbx-analysis-pane').inner_text()
+        assert '6/6 scans ready' in txt and 'Recent bookmarks · 2' in txt, txt[:300]
+    run(pg, 'project overview reflects the session', overview)
+
+    def contigs():
+        tab(pg, 'Contigs')
+        pg.locator('#gbx-analysis-pane tbody tr').nth(1).click(); pg.wait_for_timeout(800)
+        expect(pg.locator('.record-head strong').first).to_contain_text('NZ_TSY010000002')
+        pg.locator('#gbx-analysis-pane tbody tr').nth(0).click(); pg.wait_for_timeout(800)
+    run(pg, 'contig table switches contig', contigs)
+
+    def region_primers():
+        pg.locator('header input[type=search]').first.fill('NZ_TSY010000001:9001-11000'); pg.wait_for_timeout(500); pg.keyboard.press('Enter'); pg.wait_for_timeout(1200)
+        cv = pg.locator('.tv canvas').first.bounding_box()
+        y = cv['y'] + 120
+        pg.keyboard.down('Shift')
+        pg.mouse.move(cv['x'] + cv['width'] * 0.5, y); pg.mouse.down()
+        pg.mouse.move(cv['x'] + cv['width'] * 0.65, y, steps=8); pg.mouse.up()
+        pg.keyboard.up('Shift'); pg.wait_for_timeout(1000)
+        aside = pg.locator('aside').first
+        assert 'GC' in aside.inner_text(), aside.inner_text()[:200]
+        pg.keyboard.press('Control+k'); pg.keyboard.type('primer'); pg.keyboard.press('Enter'); pg.wait_for_timeout(1500)
+        txt = pg.locator('aside').first.inner_text()
+        assert 'Tm' in txt or 'primer' in txt.lower(), txt[:300]
+    run(pg, 'region selection and qPCR primers', region_primers)
+
+    def edit_feature():
+        aside = pg.locator('aside').first
+        aside.get_by_role('button', name='Add feature here').click(); pg.wait_for_timeout(400)
+        aside.get_by_role('button', name='Add feature', exact=True).click(); pg.wait_for_timeout(1200)
+        assert 'unsaved' in pg.locator('body').inner_text().lower() or 'added' in status().lower(), status()
+        pg.keyboard.press('Control+k'); pg.keyboard.type('genbank'); 
+        with pg.expect_download() as d:
+            pg.keyboard.press('Enter')
+        gb = open(d.value.path()).read()
+        assert gb.startswith('LOCUS') and gb.count('     misc_feature') + gb.count('     gene') >= 1, gb[:120]
+    run(pg, 'add a feature and save annotation as GenBank', edit_feature)
+
+    def project():
+        with pg.expect_download() as d:
+            pg.keyboard.press('Control+s')
+        proj = json.load(open(d.value.path()))
+        assert proj.get('notes') and proj.get('bookmarks'), list(proj)
+        json.dump(proj, open(os.path.join(args.out, 'session.gbx'), 'w'))
+    run(pg, 'save project (.gbx) with notes and bookmarks', project)
+
+    def reopen():
+        pg.once('dialog', lambda d: d.accept())
+        pg.locator('input[type=file]').first.set_input_files(os.path.join(args.out, 'session.gbx')); pg.wait_for_timeout(4000)
+        tab(pg, 'Overview')
+        txt = pg.locator('#gbx-analysis-pane').inner_text()
+        assert 'Recent bookmarks · 2' in txt, txt[:300]
+        tab(pg, 'Notebook')
+        assert 'sdhA check' in pg.locator('#gbx-analysis-pane').inner_text()
+    run(pg, 'reopen the saved project: bookmarks and notes restored', reopen)
+
+    def image():
+        pg.keyboard.press('Control+k'); pg.keyboard.type('save image')
+        with pg.expect_download() as d:
+            pg.keyboard.press('Enter')
+        assert os.path.getsize(d.value.path()) > 50_000
+    run(pg, 'save image of the view (PNG)', image)
+
+    def guide():
+        pg.keyboard.press('F1'); pg.wait_for_timeout(500)
+        hc = pg.locator('.help, [aria-label*="Guide"], dialog').filter(has_text='Getting started').first
+        links = pg.locator('nav button, .topics button').all()
+        n = 0
+        for l in links:
+            if l.is_visible():
+                l.click(); n += 1; pg.wait_for_timeout(60)
+        assert n >= 45, n
+        pg.keyboard.press('Escape')
+    run(pg, 'guide: every topic opens', guide)
+
+    def settings_scale():
+        pg.get_by_role('button', name='Settings').click(); pg.wait_for_timeout(300)
+        sel = pg.get_by_label('Size of text, buttons and plots')
+        sel.select_option(label='150%'); pg.wait_for_timeout(500)
+        z = pg.evaluate("getComputedStyle(document.documentElement).zoom")
+        sel.select_option(index=0); pg.wait_for_timeout(300)
+        assert str(z) in ('1.5',), z
+        pg.get_by_role('button', name='Settings').click()
+    run(pg, 'settings: interface size', settings_scale)
+
+    pg.screenshot(path=os.path.join(args.out, 'final.png'))
+    b.close()
+
+fails = [r for r in results if r[1] == 'FAIL']
+print(f'\n{len(results) - len(fails)}/{len(results)} steps passed; {len(errors)} page/console errors')
+for e in errors[:20]:
+    print('  ', e[:200])
+sys.exit(1 if fails or errors else 0)

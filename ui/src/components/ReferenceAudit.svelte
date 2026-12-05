@@ -13,12 +13,12 @@
   const sample = $derived(samples.find((item) => item.id === sampleId) ?? samples[0]);
   const rows = $derived(sample?.referenceAudit ?? []);
   const labels: Record<ReferenceAudit['status'], string> = {
-    exact: 'Name/accession and length',
-    unversioned: 'Unversioned alias and length',
-    unmatched: 'Name/accession not found',
-    ambiguous: 'Ambiguous name/accession',
-    length_mismatch: 'Length mismatch',
-    duplicate_mapping: 'Multiple BAM references map here',
+    exact: 'Exact: name and length match',
+    unversioned: 'Unversioned: accession without version, same length',
+    unmatched: 'Unmatched: no contig with this name',
+    ambiguous: 'Ambiguous: the name fits several contigs',
+    length_mismatch: 'Length mismatch: probably another assembly',
+    duplicate_mapping: 'Duplicate: two BAM sequences on one contig',
   };
   const accepted = (row: ReferenceAudit) => row.status === 'exact' || row.status === 'unversioned';
   const visible = $derived(issuesOnly ? rows.filter((row) => row.status !== 'exact') : rows);

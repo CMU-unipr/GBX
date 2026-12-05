@@ -175,7 +175,7 @@
   button.exp {
     height: 20px;
     padding: 0 6px;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
   }
   .stats {
@@ -268,11 +268,11 @@
     stroke-width: 1.5;
   }
   .lbl {
-    font-size: 10.5px;
+    font-size: 11.5px;
     fill: var(--ink-muted);
   }
   .val {
-    font-size: 10px;
+    font-size: 11.5px;
     fill: var(--ink);
     font-weight: 700;
   }

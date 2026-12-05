@@ -137,7 +137,7 @@
     position: absolute;
     right: 8px;
     top: 3px;
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--ink-muted);
     pointer-events: none;
     background: var(--panel);

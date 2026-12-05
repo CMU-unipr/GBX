@@ -196,6 +196,7 @@
             >
               Reads
             </button>
+            <HelpButton id="reads" />
           </div>
           {#if s.status === 'running'}
             <div class="progress" aria-label="Reading the BAM"><span style:width="{Math.max(3, s.progress * 100)}%"></span></div>

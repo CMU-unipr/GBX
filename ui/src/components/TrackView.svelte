@@ -270,6 +270,14 @@
         const mx = Math.max(r.t.max, 1e-9), mn = Math.min(0, r.t.min);
         const top = r.y + 14, h = r.h - 18;
         const Y = (v: number) => top + h - ((v - mn) / (mx - mn)) * h;
+        if (mn < 0) {
+          ctx.strokeStyle = P.muted;
+          ctx.globalAlpha = 0.5;
+          ctx.beginPath();
+          ctx.moveTo(0, Math.round(Y(0)) + 0.5);
+          ctx.lineTo(width, Math.round(Y(0)) + 0.5);
+          ctx.stroke();
+        }
         ctx.fillStyle = '#3a6ea5';
         ctx.globalAlpha = 0.75;
         for (let i = 0; i < n; i++) {
@@ -284,7 +292,7 @@
       } else if (d?.kind === 'intervals') {
         // up to 2 rows of boxes, names inside when they fit
         const rowsEnd: number[] = [];
-        ctx.font = `10.5px ${sans}`;
+        ctx.font = `11px ${sans}`;
         for (const it of d.items) {
           const x0 = X(it.start), x1 = Math.max(X(it.end), x0 + 1.5);
           if (x1 < 0 || x0 > width) continue;
@@ -523,6 +531,7 @@
     }
     y += 10;
     const H = Math.max(y, avail);
+    const contentEnd = y;
     if (H !== height) height = H;
 
     const dpr = exportScale || window.devicePixelRatio || 1;
@@ -600,6 +609,19 @@
     }
     if (covTracks.length) drawCoverage(ctx, P, ppb);
     if (userRows.length) drawUserTracks(ctx, P);
+    // empty space under the genes: say what can go there
+    if (!exportScale && !covTracks.length && !userRows.length && H - contentEnd > 110) {
+      const cy = contentEnd + (H - contentEnd) / 2;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = P.muted;
+      ctx.globalAlpha = 0.75;
+      ctx.font = `600 14px ${sans}`;
+      ctx.fillText('RNA-seq coverage and your own tracks are drawn here', width / 2, cy - 10);
+      ctx.font = `13px ${sans}`;
+      ctx.fillText('Add BAM files in the Samples tab (left), or drag a BED, bedGraph, WIG or VCF file onto the window', width / 2, cy + 12);
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'left';
+    }
     if (marks) drawPrimers(ctx, P, primerY, marks.items);
 
     const sel = hits.find((h) => h.f.id === app.selected);
@@ -747,7 +769,7 @@
       ctx.fillText(label, 19, t.y + 8.5);
       if (stranded) {
         ctx.fillStyle = P.faint;
-        ctx.font = `10px ${sans}`;
+        ctx.font = `11px ${sans}`;
         ctx.fillText('+', 6, top + 6);
         ctx.fillText('−', 6, top + h - 5);
       }
@@ -864,7 +886,7 @@
       }
     });
     if (cov.reads && cov.reads.total > cov.reads.list.length) {
-      ctx.font = `10.5px ${sans}`;
+      ctx.font = `11px ${sans}`;
       ctx.fillStyle = P.muted;
       ctx.textAlign = 'right';
       ctx.fillText(`showing ${num(cov.reads.list.length)} of ${num(cov.reads.total)} reads`, width - 6, t.readsY + t.rows.length * t.rowH + 4);

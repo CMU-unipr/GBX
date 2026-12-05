@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpButton from './HelpButton.svelte';
   import { app, currentRecord, notify, recordPlace, selectFeature, showRecord } from '../lib/store.svelte';
   import { call, saveText } from '../lib/api';
   import { bookmarkRecord, makeBookmark, type Bookmark } from '../lib/bookmarks';
@@ -102,7 +103,7 @@
 
 <section class="compare" aria-label="Compare loci">
   <header>
-    <div><h3>Compare loci</h3><p>Inspect two regions of the open assembly on the same base-pair scale.</p></div>
+    <div><h3>Compare loci <HelpButton id="locus-compare" label="How it works" /></h3><p>Put two regions of this genome one above the other on the same scale, for example two copies of an operon, a gene cluster and its paralog, or a region before and after an insertion. Choose each region from your bookmarks or take the one on screen, then press Compare. It compares the annotation and GC, not the DNA sequence: it is not an alignment.</p></div>
     <div class="actions">
       <button class="primary" onclick={compare} disabled={!saved[0] || !saved[1] || busy}>{busy ? 'Loading…' : 'Compare'}</button>
       <button onclick={saveComparison} disabled={!results}>Export annotation TSV</button>

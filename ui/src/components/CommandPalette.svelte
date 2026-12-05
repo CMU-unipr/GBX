@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends Command">
+  import HelpButton from './HelpButton.svelte';
   import { tick } from 'svelte';
   import { recentCommand, searchCommands, type Command } from '../lib/commands';
 
@@ -59,7 +60,7 @@
 
 <dialog bind:this={dialog} onclose={() => opener?.focus()} aria-labelledby="gbx-command-title">
   <header>
-    <h2 id="gbx-command-title">Find an analysis</h2>
+    <h2 id="gbx-command-title">Find an analysis <HelpButton id="shortcuts" /></h2>
     <button class="icon" onclick={() => dialog.close()} aria-label="Close analyses">×</button>
   </header>
   <input type="search" bind:this={input} bind:value={query} aria-label="Filter analyses" placeholder="Search analyses and actions" aria-describedby="gbx-command-hint"

@@ -378,7 +378,8 @@ export function correlations(): { names: string[]; conds: string[]; r: number[][
     for (let b = a + 1; b < ns; b++) {
       let s = 0;
       for (let i = 0; i < d.m[a].length; i++) s += (d.m[a][i] - stats[a].mu) * (d.m[b][i] - stats[b].mu);
-      r[a][b] = r[b][a] = s / (stats[a].sd * stats[b].sd || 1);
+      // undefined when a sample has no variation (e.g. all counts zero): shown as n/a, never as 0
+      r[a][b] = r[b][a] = stats[a].sd > 0 && stats[b].sd > 0 ? s / (stats[a].sd * stats[b].sd) : NaN;
     }
   return { names: d.names, conds: d.conds, r };
 }

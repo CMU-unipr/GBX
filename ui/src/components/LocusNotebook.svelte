@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpButton from './HelpButton.svelte';
   import { standLine } from '../lib/stand-copy';
   import { app, notify, recordPlace, selectFeature, showRecord, startLocusNote } from '../lib/store.svelte';
   import { bookmarkRecord, type Bookmark } from '../lib/bookmarks';
@@ -118,7 +119,7 @@
 
 <section class="notebook" aria-label="Locus notebook">
   <header>
-    <div><h3>Locus notebook</h3><p>Record observations and follow-up tasks alongside the genomic coordinates.</p></div>
+    <div><h3>Locus notebook <HelpButton id="locus-notebook" label="How it works" /></h3><p>Your lab notes attached to places in the genome: what you observed, tags, and what is still to do (status <i>Follow-up</i>). Click a note to go back to its region. Notes are saved with the project and can be shared as a file with colleagues working on the same genome.</p></div>
     <div class="actions">
       <button class="primary" onclick={startLocusNote} disabled={!!draft}>New note at current locus</button>
       <button onclick={exportNotes} disabled={!notes.length}>Export filtered TSV</button>

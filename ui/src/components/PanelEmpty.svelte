@@ -55,7 +55,7 @@
   figure { margin: 0; }
   img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; border-radius: 5px; border: 1px solid var(--line); }
   figcaption span { display: block; font-style: italic; }
-  figcaption { margin-top: 3px; color: var(--ink-muted); font-size: 11px; }
+  figcaption { margin-top: 3px; color: var(--ink-muted); font-size: 11.5px; }
   @media (max-width: 640px) {
     .illustrated { grid-template-columns: minmax(0, 1fr); }
     figure { width: min(100%, 220px); }
