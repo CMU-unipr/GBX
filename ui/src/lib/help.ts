@@ -46,7 +46,10 @@ export const TOPICS: HelpTopic[] = [
 - The **▁** button at the right of the table tabs reduces the tables to their row of tabs; click any tab to open them again. **⤢** enlarges them to the whole height.
 - When some tracks do not fit, a **▼ tracks below** button appears at the bottom of the genome view: click it or scroll inside the view (the ruler stays at the top). **One track per condition** draws the mean of the replicates instead of one track per sample.
 - In the details panel, click a section title (Qualifiers, Protein, DNA sequence) to fold it; GBX remembers your choice.
-- On a window less than about 950 points tall the sequence becomes the first tab of the tables instead of a separate strip.`,
+- On a window less than about 950 points tall the sequence becomes the first tab of the tables instead of a separate strip.
+- **Colours ▾** (above the view) explains the colour of each feature type and lets you hide the types you do not need; on very wide screens the colours are also shown directly in the header.
+- On a short panel the differential-expression summary folds its explanations behind **details**, so the gene table keeps its rows.
+- **Guided tour**: a one-minute tour of the main areas appears after the first genome you open; restart it from this page or by typing *tour* in the analysis finder (Ctrl/⌘+K).`,
       },
     ],
   },

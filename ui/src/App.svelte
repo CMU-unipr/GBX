@@ -32,6 +32,8 @@
   import TracksMenu from './components/TracksMenu.svelte';
   import SequencePane from './components/SequencePane.svelte';
   import PanelsMenu from './components/PanelsMenu.svelte';
+  import LegendMenu from './components/LegendMenu.svelte';
+  import Tour from './components/Tour.svelte';
   import HelpCenter from './components/HelpCenter.svelte';
   import HelpButton from './components/HelpButton.svelte';
   import { rna, addBams, refreshSamples, resetSamples } from './lib/samples.svelte';
@@ -76,8 +78,9 @@
   let tracksOpen = $state(false);
   let commandPalette = $state<{ open: () => Promise<void>; isOpen: () => boolean }>();
   let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'copy-coordinates'; label: string; desc: string; aliases?: string[] }[] = [
+  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'copy-coordinates' | 'tour'; label: string; desc: string; aliases?: string[] }[] = [
     { id: 'case-board', label: 'Project overview', desc: 'Project status: RNA-seq scans, evidence, follow-up notes and recent bookmarks', aliases: ['riepilogo', 'dashboard', 'case board'] },
+    { id: 'tour', label: 'Guided tour', desc: 'A one-minute tour of the main areas of GBX', aliases: ['tour', 'introduzione', 'come si usa', 'help'] },
     { id: 'copy-coordinates', label: 'Copy locus coordinates', desc: 'Copy the selected interval or visible window, 1-based inclusive', aliases: ['coordinate', 'copia posizione'] },
     { id: 'expression', label: 'Gene expression', desc: 'Reads per gene as counts, CPM, TPM or RPKM; antisense %' },
     { id: 'de', label: 'Differential expression', desc: 'Built-in test or DESeq2 (R); volcano, MA plot, heatmap' },
@@ -99,6 +102,11 @@
   function runAnalysis(id: (typeof ANALYSES)[number]['id']) {
     if (id === 'copy-coordinates') {
       void copyLocusCoordinates();
+      return;
+    }
+    if (id === 'tour') {
+      app.help.open = false;
+      app.tour = true;
       return;
     }
     if (id === 'primers') {
@@ -234,11 +242,28 @@
   const rec = $derived(currentRecord());
   // the side panel opens when there is something to show, so the view gets the width
   const showDetail = $derived(!focusLayout && app.detailOpen && (app.selected !== null || app.region !== null));
+  // the colour chips stay in the header only on wide windows; otherwise they live in the Colours menu
+  const legendInline = $derived(windowWidth / uiZoom.css >= 1800);
   const legend = $derived(
     (app.genome?.kinds ?? [])
       .filter(([k]) => k !== 'source' && !(k === 'gene' && app.settings.mergeGenes) && !app.settings.hiddenKinds.includes(k))
       .slice(0, 7),
   );
+
+  // guided tour: once, a moment after the first genome is opened on this computer
+  const TOUR_KEY = 'gbx.tourDone';
+  let tourChecked = false;
+  $effect(() => {
+    if (!app.genome || tourChecked) return;
+    tourChecked = true;
+    let done = true;
+    try { done = localStorage.getItem(TOUR_KEY) === '1'; } catch { /* storage unavailable */ }
+    if (!done) setTimeout(() => (app.tour = true), 1200);
+  });
+  function endTour() {
+    app.tour = false;
+    try { localStorage.setItem(TOUR_KEY, '1'); } catch { /* storage unavailable */ }
+  }
 
   // theme
   $effect(() => {
@@ -582,6 +607,7 @@
   });
 </script>
 
+{#if app.tour && app.genome}<Tour onclose={endTour} />{/if}
 <svelte:window onkeydown={onKey} bind:innerHeight={windowHeight} bind:innerWidth={windowWidth} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -621,10 +647,10 @@
     <button class="toggle" onclick={() => runAnalysis('case-board')} title="Project overview">{app.settings.appearance === 'manga' && app.settings.standBanter ? 'Case Board' : 'Overview'}</button>
     <BookmarksMenu />
     <PanelsMenu focus={focusLayout !== null} onfocus={toggleFocus} seqInDock={!seqPaneFits} onpreset={layoutPreset} />
-    <button class="toggle" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
+    <button class="toggle" data-tour="analysis" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
     <CommandPalette bind:this={commandPalette} commands={ANALYSES} onchoose={(action) => runAnalysis(action.id)} />
     {:else}<div class="spacer"></div>{/if}
-    <button class="guide-btn" class:on={app.help.open} onclick={() => (app.help.open ? (app.help.open = false) : openHelp(app.help.topic ?? 'getting-started'))} title="Guide: what every panel does and how to read the results (F1)">
+    <button class="guide-btn" data-tour="guide" class:on={app.help.open} onclick={() => (app.help.open ? (app.help.open = false) : openHelp(app.help.topic ?? 'getting-started'))} title="Guide: what every panel does and how to read the results (F1)">
       <span aria-hidden="true">?</span> Guide
     </button>
     <div class="settings-wrap">
@@ -646,7 +672,7 @@
       {/if}
       <div class="main" class:no-rail={!app.railOpen} class:no-detail={!showDetail}>
       {#if app.railOpen}
-        <div class="rail">
+        <div class="rail" data-tour="rail">
           <div class="tabs" role="tablist">
             <button role="tab" aria-selected={railTab === 'contigs'} class:on={railTab === 'contigs'} onclick={() => (railTab = 'contigs')}>
               Contigs <span>{app.genome.records.length}</span>
@@ -674,9 +700,12 @@
               </span>
             {/if}
             <span class="legend" aria-label="Colour legend">
-              {#each legend as [k] (k)}<span><i style:background={kindStyle(k).fill}></i>{k}</span>{/each}
-              <span><i class="pseudo"></i>pseudo</span>
-              <span class="tracks-wrap">
+              {#if legendInline}
+                {#each legend as [k] (k)}<span><i style:background={kindStyle(k).fill}></i>{k}</span>{/each}
+                <span><i class="pseudo"></i>pseudo</span>
+              {/if}
+              <LegendMenu />
+              <span class="tracks-wrap" data-tour="tracks">
                 <button class="sm imgbtn" class:on={tracksOpen} onclick={() => (tracksOpen = !tracksOpen)} aria-expanded={tracksOpen} title="Choose what the view shows: GC plots, reading frames, sequence, each BAM track…">Tracks ▾</button>
                 {#if tracksOpen}<TracksMenu onclose={() => (tracksOpen = false)} />{/if}
               </span>
@@ -686,7 +715,7 @@
           </div>
           <Overview />
         </div>
-        <div class="tv"><TrackView bind:this={track} /></div>
+        <div class="tv" data-tour="view"><TrackView bind:this={track} /></div>
         {#if !focusLayout && app.settings.showSeqPane && rec?.hasSequence && !(app.tableOpen && tableMax) && (seqPaneFits || !app.tableOpen)}<SequencePane />{:else}<div></div>{/if}
         {#if app.tableOpen}
           {#if tableMax || tableMin}
@@ -701,7 +730,7 @@
               title="Drag or use ↑ and ↓ to resize the analysis pane"></div>
           {/if}
           <div class="bottom" id="gbx-analysis-pane">
-            <div class="tabs" role="tablist">
+            <div class="tabs" role="tablist" data-tour="tables">
               <div class="scroll-tabs" bind:this={tabStrip} onscroll={checkTabs}>
                 {#if seqInDock}
                   <button role="tab" aria-selected={bottomTab === 'sequence'} class:on={bottomTab === 'sequence' && !tableMin} onclick={() => { bottomTab = 'sequence'; tableMin = false; }} title="Bases and six-frame translation of the region in the view (here because the window is not tall enough for a separate strip)">Sequence</button>

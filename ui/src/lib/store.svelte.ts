@@ -102,6 +102,8 @@ export const app = $state({
   edits: 0,
   /** guide drawer */
   help: { open: false, topic: 'getting-started' as string | null },
+  /** guided tour of the main areas (shown once after the first genome, or on request) */
+  tour: false,
   /** centre of the sequence pane (0-based position) */
   lensCenter: 0,
   /** bases shown by the sequence pane (0 when hidden) */

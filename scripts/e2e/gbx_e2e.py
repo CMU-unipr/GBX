@@ -50,7 +50,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
     pg.on('console', lambda m: m.type == 'error' and errors.append(f'console: {m.text}'))
     settings = {'theme': 'light', 'appearance': 'manga' if args.manga else 'classic'}
-    pg.add_init_script(f"localStorage.setItem('gbx.settings', JSON.stringify({json.dumps(settings)}))")
+    pg.add_init_script(f"localStorage.setItem('gbx.settings', JSON.stringify({json.dumps(settings)})); localStorage.setItem('gbx.tourDone', '1')")
     pg.goto(args.url)
     pg.wait_for_timeout(2500)
     status = lambda: pg.locator('footer.status').inner_text()
@@ -59,6 +59,25 @@ with sync_playwright() as p:
         expect(pg.locator('.record-head strong').first).to_contain_text('NZ_TSY')
         assert 'example_genome.gbk' in status()
     run(pg, 'genome and BAMs loaded', opened)
+
+    def tour():
+        pg.keyboard.press('Control+k'); pg.wait_for_timeout(300)
+        pg.keyboard.type('guided tour'); pg.wait_for_timeout(300); pg.keyboard.press('Enter'); pg.wait_for_timeout(600)
+        count = pg.locator('.bubble .count').inner_text()
+        n = int(count.split('/')[1])
+        assert n >= 6, count
+        for _ in range(n):
+            pg.locator('.bubble button.primary').click(); pg.wait_for_timeout(250)
+        assert pg.locator('.bubble').count() == 0
+    run(pg, 'guided tour: every step and close', tour)
+
+    def legend():
+        pg.get_by_role('button', name=re.compile('Colours')).click(); pg.wait_for_timeout(300)
+        box = pg.locator('.legend-menu')
+        assert 'CDS' in box.inner_text()
+        box.get_by_label(re.compile('misc_feature')).uncheck(); pg.wait_for_timeout(300)
+        box.get_by_label(re.compile('misc_feature')).check(); pg.keyboard.press('Escape')
+    run(pg, 'colour legend menu hides and shows a feature type', legend)
 
     def search_gene():
         box = pg.locator('header input[type=search]').first

@@ -55,6 +55,7 @@
       {:else if current}
         <h2>{current.title}</h2>
         <p class="summary">{current.summary}</p>
+        {#if current.id === 'getting-started' && app.genome}<p><button class="primary" onclick={() => { app.help.open = false; app.tour = true; }}>Take the one-minute guided tour</button></p>{/if}
         {#each current.sections as s (s.heading)}
           <h3>{s.heading}</h3>
           {@html render(s.body)}

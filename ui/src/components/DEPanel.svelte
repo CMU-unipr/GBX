@@ -1,4 +1,8 @@
 <script lang="ts">
+  // on a short panel the explanations fold behind a 'details' link, so the gene table keeps its rows
+  let panelH = $state(600);
+  let showMore = $state(false);
+  const compact = $derived(panelH < 460);
   // Differential expression between two conditions, with MA and volcano plots.
   import { app, focusFeature, notify, recordPlace } from '../lib/store.svelte';
   import { saveText } from '../lib/api';
@@ -214,7 +218,7 @@
   }
 </script>
 
-<section class="de" aria-label="Differential expression">
+<section class="de" aria-label="Differential expression" bind:clientHeight={panelH}>
   {#if !rna.counts}
     <p class="none">
       Add BAM files in the Samples tab and give each one a condition: here GBX will test which genes change between two conditions.
@@ -273,13 +277,18 @@
           <p class="big">
             <strong class="up">{num(up.length)}</strong> genes higher and <strong class="down">{num(down.length)}</strong> genes lower in
             <b>{res.b}</b> than in <b>{res.a}</b>
+            {#if compact}<button class="link more" onclick={() => (showMore = !showMore)} aria-expanded={showMore}>{showMore ? 'less' : 'details'}</button>{/if}
           </p>
+          {#if !compact || showMore}
           <p class="method">Method: {res.method}{rna.deMethod === 'deseq2' && rna.deBusy ? ' · running DESeq2 in R…' : ''}</p>
           <p>
             Adjusted p-value below {rna.fdr} ({rna.fdr * 100}% FDR target) among {num(testedN)} genes with adjusted p-values. Of these, {num(up2)} up and {num(down2)} down change at least two-fold.
             {#if res.nA === 1 || res.nB === 1}<span class="warn">One condition has a single sample: its variability is not measured and is assumed to be like that of the other condition. Treat the results as exploratory and confirm them with biological replicates. <HelpButton id="replicates" /></span>
             {:else if res.nA < 3 || res.nB < 3}<span class="warn">With fewer than three samples per condition the test has little power: many real changes may be missed. <HelpButton id="replicates" /></span>{/if}
           </p>
+          {:else if res.nA < 3 || res.nB < 3}
+          <p class="warn">Few replicates: see details.</p>
+          {/if}
         {:else}
           <p class="big">Fold changes only: {res.nA === 1 && res.nB === 1 ? 'one sample per condition' : 'limited replication'}</p>
           <p>
@@ -416,10 +425,12 @@
             </div>
             {#if !filtered.length}<p class="none small">No gene matches.</p>{/if}
           </div>
+          {#if !compact || showMore}
           <p class="sf">
             Size factors (depth correction):
             {#each res.sizeFactors as s (s.sampleId)}<span><i style:background={conditionColor(s.condition)}></i>{s.name} {dec(s.factor)}</span>{/each}
           </p>
+          {/if}
         </div>
       </div>
     {:else if error}
@@ -735,5 +746,10 @@
   }
   .none.small {
     padding: 10px;
+  }
+  .more {
+    margin-left: 10px;
+    font-size: 13px;
+    font-weight: 400;
   }
 </style>

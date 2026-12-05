@@ -28,7 +28,7 @@
 
 <svelte:window onpointerdown={outside} onresize={() => open && place()} onkeydown={(e) => { if (open && e.key === 'Escape') { open = false; trigger?.focus(); } }} />
 
-<button bind:this={trigger} class="toggle" class:on={focus} aria-expanded={open} aria-haspopup="true" onclick={() => { place(); open = !open; }} title="Show or hide the panels around the genome view">
+<button bind:this={trigger} data-tour="panels" class="toggle" class:on={focus} aria-expanded={open} aria-haspopup="true" onclick={() => { place(); open = !open; }} title="Show or hide the panels around the genome view">
   {focus ? 'Panels: focus' : `Panels ▾`}
 </button>
 {#if open}
