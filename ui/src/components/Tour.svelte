@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { layoutRect, viewport } from '../lib/ui-scale.svelte';
   // A short guided tour of the main areas, shown once after the first genome
   // is opened and available any time from the Guide and the analysis finder.
   import { tick } from 'svelte';
@@ -25,7 +26,7 @@
   async function measure() {
     await tick();
     const el = step ? (document.querySelector(step.sel) as HTMLElement | null) : null;
-    rect = el ? el.getBoundingClientRect() : null;
+    rect = el ? layoutRect(el) : null;
   }
   $effect(() => {
     void i;
@@ -47,8 +48,8 @@
   const bubble = $derived.by(() => {
     if (!rect) return { left: 24, top: 24 };
     const w = 340, h = 190, pad = 12;
-    const left = Math.max(12, Math.min(rect.left + rect.width / 2 - w / 2, window.innerWidth - w - 12));
-    if (rect.bottom + pad + h < window.innerHeight) return { left, top: rect.bottom + pad };
+    const left = Math.max(12, Math.min(rect.left + rect.width / 2 - w / 2, viewport().w - w - 12));
+    if (rect.bottom + pad + h < viewport().h) return { left, top: rect.bottom + pad };
     if (rect.top - pad - h > 0) return { left, top: rect.top - pad - h };
     return { left, top: Math.max(12, rect.top + 16) };
   });

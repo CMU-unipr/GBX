@@ -139,7 +139,7 @@
 <section class="cp" aria-label="Codons and ORFs">
   <div class="toolbar">
     <div class="subs" role="tablist">
-      {#each [['genes', 'Genes'], ['table', 'Codon table'], ['plot', 'Plot'], ['orfs', 'Unannotated ORFs']] as [id, l] (id)}
+      {#each [['genes', 'Codon use per gene'], ['table', 'Codon table'], ['plot', 'Plot'], ['orfs', 'Unannotated ORFs']] as [id, l] (id)}
         <button role="tab" aria-selected={sub === id} class:on={sub === id} onclick={() => (sub = id as Sub)}>{l}</button>
       {/each}
     </div>

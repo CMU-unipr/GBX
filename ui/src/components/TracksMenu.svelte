@@ -88,6 +88,7 @@
   <section>
     <h4>RNA-seq <HelpButton id="coverage" /></h4>
     {#if done.length}
+      <label title="Fold the coverage tracks into one header row under the genes, to give the space to the genome; click the header row in the view to show them again"><input type="checkbox" checked={!rna.covCollapsed} onchange={(e) => (rna.covCollapsed = !(e.target as HTMLInputElement).checked)} /> Show the coverage tracks</label>
       <label><input type="checkbox" bind:checked={rna.groupTracks} /> One track per condition (mean)</label>
       <label><input type="checkbox" checked={rna.scale === 'log'} onchange={(e) => (rna.scale = (e.target as HTMLInputElement).checked ? 'log' : 'linear')} /> Logarithmic scale</label>
       <label><input type="checkbox" bind:checked={rna.normalize} onchange={() => rna.version++} /> Normalise per million reads</label>
@@ -157,7 +158,7 @@
     right: 0;
     top: calc(100% + 6px);
     width: 330px;
-    max-height: calc(100vh - 140px);
+    max-height: calc(calc(100 * var(--vh, 1vh)) - 140px);
     overflow-y: auto;
     padding: 4px 14px 12px;
     background: var(--surface);

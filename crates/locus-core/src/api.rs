@@ -217,6 +217,17 @@ struct BinsArg {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct FastaArg {
+    genome_id: u32,
+    ids: Vec<u32>,
+    /// "dna" or "protein"
+    molecule: String,
+    /// line width of the sequence (default 60)
+    width: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct FeatureArg {
     genome_id: u32,
     feature_id: u32,
@@ -584,6 +595,11 @@ impl State {
                     .map(|&i| FeatureLite::from(&g.genome.features[i as usize]))
                     .collect();
                 Ok(json!({ "features": feats, "truncated": truncated }))
+            }
+            "features_fasta" => {
+                let a: FastaArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                features_fasta(&g, &a.ids, a.molecule == "protein", a.width.unwrap_or(60))
             }
             "get_feature" => {
                 let a: FeatureArg = parse(args)?;
@@ -1189,27 +1205,14 @@ fn transl_table(f: &Feature) -> u8 {
         .unwrap_or(11)
 }
 
-fn feature_detail(g: &LoadedGenome, id: u32) -> Result<Value, String> {
-    let f = g
-        .genome
-        .features
-        .get(id as usize)
-        .ok_or("no such feature")?;
-    let rec = &g.genome.records[f.record as usize];
-    let mut nt = Vec::new();
-    let mut protein = String::new();
-    let mut protein_source = "";
-    let mut computed_differs = false;
-    if !rec.sequence.is_empty() {
-        nt = seq::extract(&rec.sequence, &f.location);
-    }
+/// Protein of a feature: the annotated /translation when present (checked
+/// against the computed one), otherwise translated from the DNA with the
+/// feature's genetic code. Returns (protein, source, annotated differs from computed).
+fn feature_protein(f: &Feature, nt: &[u8]) -> (String, &'static str, bool) {
     let annotated = f.qualifier("translation").map(|s| s.replace(char::is_whitespace, ""));
     if f.kind == "CDS" {
         let computed = if !nt.is_empty() {
-            let cs: usize = f
-                .qualifier("codon_start")
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(1);
+            let cs: usize = f.qualifier("codon_start").and_then(|v| v.trim().parse().ok()).unwrap_or(1);
             let offset = cs.saturating_sub(1).min(nt.len());
             let first_is_start = !f.location.partial5 && offset == 0;
             let mut p = seq::translate(&nt[offset..], transl_table(f), first_is_start);
@@ -1220,26 +1223,82 @@ fn feature_detail(g: &LoadedGenome, id: u32) -> Result<Value, String> {
         } else {
             None
         };
-        match (&annotated, &computed) {
+        return match (annotated, computed) {
             (Some(a), Some(c)) => {
-                protein = a.clone();
-                protein_source = "annotation";
-                computed_differs = a != c && !f.is_pseudo();
+                let differs = a != c && !f.is_pseudo();
+                (a, "annotation", differs)
             }
-            (Some(a), None) => {
-                protein = a.clone();
-                protein_source = "annotation";
-            }
-            (None, Some(c)) => {
-                protein = c.clone();
-                protein_source = "computed";
-            }
-            _ => {}
-        }
-    } else if let Some(a) = annotated {
-        protein = a;
-        protein_source = "annotation";
+            (Some(a), None) => (a, "annotation", false),
+            (None, Some(c)) => (c, "computed", false),
+            _ => (String::new(), "", false),
+        };
     }
+    match annotated {
+        Some(a) => (a, "annotation", false),
+        None => (String::new(), "", false),
+    }
+}
+
+/// Multi-FASTA of several features, nucleotides (as on the coding strand,
+/// joins spliced) or proteins (CDS only). Header: >locus_tag gene product [contig:start-end(strand)]
+fn features_fasta(g: &LoadedGenome, ids: &[u32], protein: bool, width: usize) -> Result<Value, String> {
+    let width = width.clamp(10, 1000);
+    let mut out = String::new();
+    let (mut written, mut skipped) = (0usize, Vec::<String>::new());
+    for &id in ids.iter().take(100_000) {
+        let Some(f) = g.genome.features.get(id as usize) else { continue };
+        let rec = &g.genome.records[f.record as usize];
+        let locus = f.qualifier("locus_tag").map(str::trim).filter(|s| !s.is_empty());
+        let label = locus.map(str::to_string).unwrap_or_else(|| if f.name.is_empty() { format!("{}_{}", f.kind, id + 1) } else { f.name.replace(' ', "_") });
+        let nt = if rec.sequence.is_empty() { Vec::new() } else { seq::extract(&rec.sequence, &f.location) };
+        let body: String = if protein {
+            let (p, _, _) = feature_protein(f, &nt);
+            if p.is_empty() {
+                skipped.push(label);
+                continue;
+            }
+            p
+        } else {
+            if nt.is_empty() {
+                skipped.push(label);
+                continue;
+            }
+            String::from_utf8_lossy(&nt).into_owned()
+        };
+        let mut header = format!(">{label}");
+        if let Some(gene) = f.qualifier("gene").map(str::trim).filter(|n| !n.is_empty() && Some(*n) != locus) {
+            header.push(' ');
+            header.push_str(gene);
+        }
+        if let Some(p) = f.qualifier("product") {
+            header.push(' ');
+            header.push_str(p.trim());
+        }
+        let strand = if f.location.strand() == crate::model::Strand::Reverse { '-' } else { '+' };
+        header.push_str(&format!(" [{}:{}-{}({strand})]", rec.name, f.location.min_start() + 1, f.location.max_end()));
+        out.push_str(&header);
+        out.push('\n');
+        for chunk in body.as_bytes().chunks(width) {
+            out.push_str(std::str::from_utf8(chunk).unwrap_or(""));
+            out.push('\n');
+        }
+        written += 1;
+    }
+    Ok(json!({ "fasta": out, "count": written, "skipped": skipped }))
+}
+
+fn feature_detail(g: &LoadedGenome, id: u32) -> Result<Value, String> {
+    let f = g
+        .genome
+        .features
+        .get(id as usize)
+        .ok_or("no such feature")?;
+    let rec = &g.genome.records[f.record as usize];
+    let mut nt = Vec::new();
+    if !rec.sequence.is_empty() {
+        nt = seq::extract(&rec.sequence, &f.location);
+    }
+    let (protein, protein_source, computed_differs) = feature_protein(f, &nt);
     let nt_len = nt.len();
     let truncated = nt_len > MAX_FEATURE_SEQ;
     nt.truncate(MAX_FEATURE_SEQ);

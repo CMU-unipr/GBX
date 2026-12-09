@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unzoom } from '../lib/ui-scale.svelte';
   // Circular map of a record: genes by strand, GC content and GC skew,
   // optionally genes coloured by fold change.
   import { app, recordPlace, setView, showRecord } from '../lib/store.svelte';
@@ -177,7 +178,7 @@
     const b = svgEl!.getBoundingClientRect();
     const strand = p.r > R_PLUS - 10 ? 1 : p.r > R_MINUS - 10 ? -1 : 0;
     const g = strand ? genes.find((x) => x.strand === strand && x.start <= p.pos && x.end >= p.pos) : undefined;
-    hover = { x: e.clientX - b.left, y: e.clientY - b.top, text: g ? `${g.locusTag || g.name}${g.product ? ` · ${g.product}` : ''}` : `${num(Math.floor(p.pos) + 1)} bp` };
+    hover = { x: unzoom(e.clientX - b.left), y: unzoom(e.clientY - b.top), text: g ? `${g.locusTag || g.name}${g.product ? ` · ${g.product}` : ''}` : `${num(Math.floor(p.pos) + 1)} bp` };
   }
 </script>
 

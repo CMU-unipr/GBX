@@ -255,7 +255,7 @@
     top: calc(100% + 6px);
     left: 0;
     right: 0;
-    max-height: min(480px, 70vh);
+    max-height: min(480px, calc(70 * var(--vh, 1vh)));
     overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--line);

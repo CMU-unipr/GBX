@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { layoutRect, viewport } from '../lib/ui-scale.svelte';
   // Colour legend of the feature types, as a small menu: it also lets the user
   // hide or show each type in the view.
   import { app, saveSettings } from '../lib/store.svelte';
@@ -16,9 +17,9 @@
 
   function place() {
     if (!trigger) return;
-    const r = trigger.getBoundingClientRect();
+    const r = layoutRect(trigger);
     const w = 300;
-    left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
+    left = Math.max(12, Math.min(r.left, viewport().w - w - 12));
     top = r.bottom + 6;
   }
   function toggle(k: string) {
@@ -79,7 +80,7 @@
     position: fixed;
     z-index: 40;
     width: 300px;
-    max-height: 70vh;
+    max-height: calc(70 * var(--vh, 1vh));
     overflow: auto;
     padding: 10px 12px;
     background: var(--surface);

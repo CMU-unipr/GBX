@@ -122,7 +122,7 @@
     right: 0;
     top: calc(100% + 8px);
     width: 330px;
-    max-height: calc(100vh - 90px);
+    max-height: calc(calc(100 * var(--vh, 1vh)) - 90px);
     overflow-y: auto;
     padding: 6px 14px 14px;
     background: var(--surface);

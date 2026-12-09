@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unzoom } from '../lib/ui-scale.svelte';
   import { onMount } from 'svelte';
   import { app, currentRecord, focusFeature, isDark, pan, recordPlace, selectFeature, selectRegion, setView, zoom } from '../lib/store.svelte';
   import { ViewData, SEQ_MAX_SPAN } from '../lib/viewdata';
@@ -12,6 +13,7 @@
   import { currentPredictions } from '../lib/predict.svelte';
   import type { Predictions } from '../lib/predict.svelte';
   import { tracks, loadTrackRegions, EFFECT_COLORS, type TrackInfo } from '../lib/tracks.svelte';
+  import { picks, setPicks, togglePick, clearPicks, openFeatureMenu, addKey } from '../lib/selection.svelte';
 
   // ---- layout (CSS pixels) ----
   const RULER_H = 30;
@@ -39,6 +41,7 @@
   const data = new ViewData(() => tick++);
   const cov = new CoverageData(() => tick++);
   let COV_H = 60;
+  const COV_HEAD_H = 26;
   const MAX_READ_ROWS = 36;
 
   interface CovTrack {
@@ -52,6 +55,8 @@
     rows: ReadView[][];
   }
   let covTracks: CovTrack[] = [];
+  /** header row of the RNA-seq block (click folds/unfolds it); null when there are no samples */
+  let covHead: { y: number; n: number } | null = null;
   /** tracks hidden below the visible part of the view (for the "tracks below" hint) */
   let below = $state({ count: 0, y: 0, what: '' });
   function updateBelow() {
@@ -464,7 +469,9 @@
     const visTracks = tracks.list.filter((t) => !tracks.hidden.includes(t.id));
     const userH = visTracks.reduce((h, t) => h + USER_H[t.kind], visTracks.length ? 6 : 0);
     // one track per sample, or one per condition (mean of its replicates)
-    const shown = doneSamples.filter((s) => !rna.hiddenSamples.includes(s.id));
+    const allShown = doneSamples.filter((s) => !rna.hiddenSamples.includes(s.id));
+    const nShown = allShown.length;
+    const shown = rna.covCollapsed ? [] : allShown;
     const groups: { s: Sample; members: Sample[]; label: string }[] = [];
     if (rna.groupTracks) {
       for (const s of shown) {
@@ -498,7 +505,7 @@
       const others = RULER_H + gcBlock + 6 + (showFrames ? 6 * FRAME_H : 0) + SEQ_H + 22 + (fwd.lanes + rev.lanes) * MIN_LANE_H + readsH + userH;
       COV_H = groups.length ? Math.max(26, Math.min(60, Math.floor((host.clientHeight - others) / groups.length))) : 60;
     }
-    let rnaH = groups.length ? 12 + readsH : 0;
+    let rnaH = nShown ? COV_HEAD_H + readsH : 0;
     for (const _ of groups) rnaH += COV_H;
 
     // vertical layout, fitted to the panel height when possible
@@ -531,8 +538,9 @@
       }
     }
     covTracks = [];
+    covHead = nShown ? { y: y + 4, n: nShown } : null;
+    if (nShown) y += COV_HEAD_H;
     if (groups.length) {
-      y += 12;
       for (const gr of groups) {
         const s = gr.s;
         const mine = gr.members.some((m) => m.id === rna.expanded);
@@ -619,6 +627,7 @@
       const yMinus = revY + laneH / 2;
       drawPredictions(ctx, P, yPlus, yMinus, glyphH, predictions);
     }
+    if (covHead && !exportScale) drawCovHead(ctx, P, covHead);
     if (covTracks.length) drawCoverage(ctx, P, ppb);
     if (userRows.length) drawUserTracks(ctx, P);
     if (!exportScale) queueMicrotask(updateBelow);
@@ -698,6 +707,21 @@
       const len = Math.round(posAt(b)) - Math.round(posAt(a));
       ctx.fillText(`${dragMode === 'zoom' ? 'Zoom to' : 'Select'} ${num(len)} bp`, a + 6, RULER_H + 12);
     }
+  }
+
+  function drawCovHead(ctx: CanvasRenderingContext2D, P: Pal, h: { y: number; n: number }) {
+    ctx.fillStyle = P.dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)';
+    ctx.fillRect(0, h.y, width, COV_HEAD_H - 6);
+    ctx.font = `600 12px ${sans}`;
+    ctx.fillStyle = P.ink;
+    ctx.textBaseline = 'middle';
+    const open = !rna.covCollapsed;
+    const txt = `${open ? '▾' : '▸'}  RNA-seq coverage · ${h.n} ${h.n === 1 ? 'sample' : 'samples'}`;
+    ctx.fillText(txt, 8, h.y + (COV_HEAD_H - 6) / 2 + 0.5);
+    const tw = ctx.measureText(txt).width;
+    ctx.font = `12px ${sans}`;
+    ctx.fillStyle = P.muted;
+    ctx.fillText(open ? 'click here to fold the tracks and give the space to the genes' : 'folded: click here to show the tracks', 8 + tw + 12, h.y + (COV_HEAD_H - 6) / 2 + 0.5);
   }
 
   function drawCoverage(ctx: CanvasRenderingContext2D, P: Pal, ppb: number) {
@@ -1455,6 +1479,15 @@
     const x0 = Math.max(leftmost.a, 0);
     const x1 = Math.min(rightmost.b, width);
     hits.push({ x0, x1: Math.max(x1, x0 + 2), y0, y1: y0 + glyphH, f });
+    if (picks.ids.length > 1 && picks.ids.includes(f.id)) {
+      // part of a multiple selection: a ring around the glyph
+      ctx.save();
+      ctx.strokeStyle = P.ink;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 2]);
+      ctx.strokeRect(x0 - 2, y0 - 2, Math.max(x1, x0 + 2) - x0 + 4, glyphH + 4);
+      ctx.restore();
+    }
     // label: inside when it fits, otherwise after the glyph if packing left room
     ctx.font = LABEL_FONT;
     const label = labelOf(f);
@@ -1491,7 +1524,7 @@
 
   function local(e: MouseEvent) {
     const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { x: unzoom(e.clientX - r.left), y: unzoom(e.clientY - r.top) };
   }
 
   function onDown(e: MouseEvent) {
@@ -1533,7 +1566,22 @@
         const span = app.end - app.start;
         setView(c - span / 2, c + span / 2);
       } else {
+        if (covHead && y >= covHead.y && y < covHead.y + COV_HEAD_H - 6) {
+          rna.covCollapsed = !rna.covCollapsed;
+          schedule();
+          return;
+        }
         const f = hitAt(x, y);
+        if (addKey(e) && !f) return; // Ctrl/⌘-click beside the genes keeps the selection
+        if (f && addKey(e)) {
+          // Ctrl/⌘-click adds the gene to (or removes it from) the multiple selection
+          if (!picks.ids.length && app.selected !== null) setPicks([app.selected]);
+          togglePick(f.id);
+          schedule();
+          return;
+        }
+        if (f) setPicks([f.id]);
+        else clearPicks();
         if (f || app.selected !== null) selectFeature(f ? f.id : null);
         else app.region = null;
         // move the sequence pane: to the start codon of a clicked gene, or to the clicked base
@@ -1551,12 +1599,21 @@
     schedule();
   }
 
+  function onContext(e: MouseEvent) {
+    const { x, y } = local(e);
+    const f = hitAt(x, y);
+    if (!f) return;
+    tooltip = null;
+    openFeatureMenu(e, f.id, 'view');
+  }
+
   function onMove(e: MouseEvent) {
     if (dragMode !== 'none') return;
     const { x, y } = local(e);
     app.hoverPos = posAt(x);
     const f = hitAt(x, y);
-    cursor = f ? 'pointer' : y < RULER_H ? 'zoom-in' : e.shiftKey ? 'text' : 'grab';
+    const onHead = !f && covHead !== null && y >= covHead.y && y < covHead.y + COV_HEAD_H - 6;
+    cursor = f || onHead ? 'pointer' : y < RULER_H ? 'zoom-in' : e.shiftKey ? 'text' : 'grab';
     tooltip = f ? { x, y, f } : null;
     covTip = null;
     const ur = userRows.find((r) => y >= r.y && y < r.y + r.h);
@@ -1644,7 +1701,7 @@
     const { start, end, record, version } = app;
     const s = app.settings;
     void s.theme; void s.appearance; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
-    void app.selected; void app.region; void app.primerMarks; void tick; void width;
+    void app.selected; void picks.ids; void app.region; void app.primerMarks; void tick; void width;
     if (!g || !rec) return;
     if (g.id !== lastGenome) {
       data.reset();
@@ -1653,7 +1710,7 @@
     }
     data.ensure(g.id, version, record, rec.length, start, end, rec.hasSequence, s.geneticCode, width, s.showGc || s.showGcSkew);
     const ids = rna.samples.filter((x) => x.status === 'done').map((x) => x.id);
-    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void currentPredictions(); void tracks.version; void tracks.hidden.length; void app.settings.showPredictions; void rna.groupTracks; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
+    void app.lensCenter; void app.lensSpan; void app.settings.labelBy; void currentPredictions(); void tracks.version; void tracks.hidden.length; void app.settings.showPredictions; void rna.groupTracks; void rna.covCollapsed; void rna.novel; void rna.showNovel; void rna.hiddenSamples.length; void rna.normalize; void rna.library; void rna.scale; void rna.samples.map((x) => x.condition + x.name).join();
     cov.ensure(ids, rna.version, record, start, end, width, rna.expanded);
     schedule();
   });
@@ -1666,7 +1723,8 @@
     onmousemove={onMove}
     onmouseleave={onLeave}
     ondblclick={onDbl}
-    aria-label="Locus view: drag to move, wheel to zoom, Shift+drag to select a region, click a feature for details"
+    oncontextmenu={onContext}
+    aria-label="Locus view: drag to move, wheel to zoom, Shift+drag to select a region, click a feature for details, Ctrl/⌘-click to select several, right-click for FASTA"
   ></canvas>
   {#if below.count}
     <div class="more-below">

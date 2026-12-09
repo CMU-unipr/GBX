@@ -50,3 +50,16 @@ export async function applyUiScale(setting: number): Promise<number> {
 export function currentUiScale(): number {
   return applied;
 }
+
+// With the CSS-zoom fallback, mouse positions and getBoundingClientRect() are in
+// screen pixels while `left`/`top` and canvas drawing use page pixels: divide by the zoom.
+/** a screen-pixel length or position in page pixels */
+export const unzoom = (v: number) => v / uiZoom.css;
+/** an element's box in page pixels (for fixed-position menus and the tour) */
+export function layoutRect(el: Element): DOMRect {
+  const r = el.getBoundingClientRect();
+  const z = uiZoom.css;
+  return z === 1 ? r : new DOMRect(r.x / z, r.y / z, r.width / z, r.height / z);
+}
+/** window size in page pixels */
+export const viewport = () => ({ w: window.innerWidth / uiZoom.css, h: window.innerHeight / uiZoom.css });

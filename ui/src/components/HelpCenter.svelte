@@ -71,7 +71,7 @@
     top: 54px;
     right: 0;
     bottom: 28px;
-    width: min(760px, 100vw);
+    width: min(760px, calc(100 * var(--vw, 1vw)));
     display: flex;
     flex-direction: column;
     background: var(--surface);

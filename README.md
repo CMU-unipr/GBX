@@ -34,7 +34,9 @@ Privacy & Security → Open Anyway. On Windows choose "More info" → "Run anywa
 - **Tracks menu**: show or hide GC content, **GC skew**, the Artemis **GC frame plot** (GC at codon position 3 per frame), reading frames, bases, the sequence pane and every RNA-seq sample. Genes sit in one row per strand next to the DNA; other features further out.
 - **Contig table**: length, GC (unusual values flagged), genes, CDS, RNAs, pseudogenes and mean RNA-seq depth per sample for every contig; previous/next contig with PageUp/PageDown.
 - Region selection (Shift+drag): length, GC, copy sequence or reverse complement, translation in any frame.
-- Feature details with all qualifiers, protein (annotated or computed, with a warning when they differ), FASTA copy; feature table with filter, sort and CSV export.
+- Feature details with all qualifiers, protein (annotated or computed, with a warning when they differ), FASTA copy.
+- **Gene list** under the genome view, as in Artemis: one gene per row with locus tag, gene name and product, following the view; filter, sort, CSV export. Select one or many genes (Ctrl/⌘-click, Shift-click, Ctrl/⌘+A, also in the view) and right-click to save or copy a **nucleotide or protein multi-FASTA** (validated against Biopython).
+- RNA-seq coverage tracks fold into one header row to give the space back to the genes.
 
 ### RNA-seq
 

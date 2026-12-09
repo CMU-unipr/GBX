@@ -34,6 +34,7 @@
   import PanelsMenu from './components/PanelsMenu.svelte';
   import LegendMenu from './components/LegendMenu.svelte';
   import Tour from './components/Tour.svelte';
+  import FeatureMenu from './components/FeatureMenu.svelte';
   import { addRecent, forgetRecent, loadRecent } from './lib/recent';
   import HelpCenter from './components/HelpCenter.svelte';
   import HelpButton from './components/HelpButton.svelte';
@@ -94,7 +95,7 @@
     { id: 'notebook', label: 'Locus notebook', desc: 'Notes, tags and follow-up tasks attached to genomic coordinates', aliases: ['taccuino', 'appunti'] },
     { id: 'compare', label: 'Compare loci', desc: 'Two bookmarked or captured regions on one base-pair scale', aliases: ['confronta loci'] },
     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
-    { id: 'features', label: 'Feature table', desc: 'All annotated features: filter, sort, export' },
+    { id: 'features', label: 'Gene list', desc: 'One gene per row with locus tag and product; select several to save a multi-FASTA', aliases: ['feature table', 'elenco geni', 'fasta', 'multifasta'] },
     { id: 'primers', label: 'qPCR primers', desc: 'Select a gene or a region: primers appear in the right panel' },
     { id: 'session-report', label: 'Export session provenance', desc: 'JSON with assembly, sample conditions, BAM audit and current DE settings' },
     { id: 'image', label: 'Save image of the view', desc: 'PNG at 3× resolution; plots have their own SVG/PNG buttons' },
@@ -182,6 +183,11 @@
   const layoutHeight = $derived(windowHeight / uiZoom.css);
   // below this height the sequence strip moves into the tables as their first tab
   const seqPaneFits = $derived(layoutHeight >= 950);
+  // viewport units corrected for the CSS zoom of the web fallback (1vh / 1vw in layout pixels)
+  $effect(() => {
+    document.documentElement.style.setProperty('--vh', `${layoutHeight / 100}px`);
+    document.documentElement.style.setProperty('--vw', `${windowWidth / uiZoom.css / 100}px`);
+  });
   const maxTableHeight = $derived(Math.max(120, layoutHeight - (seqPaneFits ? 520 : 400)));
   const tableHeight = $derived(Math.max(120, Math.min(tableH || Math.round(Math.max(250, layoutHeight * 0.34)), maxTableHeight)));
   let dragResize: { pointer: number; y: number; height: number } | null = null;
@@ -225,7 +231,7 @@
     }
   }
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
-    { id: 'features', label: 'Features', help: 'features', tip: 'All annotated features: filter, sort, export' },
+    { id: 'features', label: 'Genes', help: 'features', tip: 'One gene per row with its locus tag and product (function); follows the view; select several to save a FASTA' },
     { id: 'expression', label: 'Gene expression', help: 'normalization', tip: 'Reads per gene in each sample, as counts, CPM, TPM or RPKM' },
     { id: 'de', label: 'Differential expression', help: 'differential-expression', tip: 'Which genes change between two conditions' },
     { id: 'novel', label: 'Unannotated transcripts', help: 'unannotated', tip: 'RNA from regions without an annotated gene: small RNAs, antisense RNAs, UTRs' },
@@ -371,7 +377,7 @@
         return;
       }
       app.tableOpen = true;
-      bottomTab = 'qc';
+      bottomTab = 'features';
       tableH = 0;
     } catch (e) {
       exampleNotice = `Cannot open the example: ${e instanceof Error ? e.message : e}`;
@@ -623,6 +629,7 @@
 </script>
 
 {#if app.tour && app.genome}<Tour onclose={endTour} />{/if}
+{#if app.genome}<FeatureMenu />{/if}
 {#if app.message && app.messageKind === 'error'}
   <div class="toast-error" role="alert">
     <span>{app.message}</span>
@@ -634,6 +641,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="app"
+  style:height="{layoutHeight}px"
   ondragover={(e) => {
     e.preventDefault();
     dragOver = true;
@@ -754,15 +762,16 @@
           <div class="bottom" id="gbx-analysis-pane">
             <div class="tabs" role="tablist" data-tour="tables">
               <div class="scroll-tabs" bind:this={tabStrip} onscroll={checkTabs}>
-                {#if seqInDock}
-                  <button role="tab" aria-selected={bottomTab === 'sequence'} class:on={bottomTab === 'sequence' && !tableMin} onclick={() => { bottomTab = 'sequence'; tableMin = false; }} title="Bases and six-frame translation of the region in the view (here because the window is not tall enough for a separate strip)">Sequence</button>
-                {/if}
-                {#each BOTTOM_TABS as t (t.id)}
+
+                {#each BOTTOM_TABS as t, ti (t.id)}
                   <button role="tab" aria-selected={bottomTab === t.id} class:on={bottomTab === t.id && !tableMin} onclick={() => { bottomTab = t.id; tableMin = false; }} title={t.tip}>
                     {t.label}
                     {#if t.id === 'expression' && rna.samples.length}<span>{rna.samples.length}</span>{/if}
                     {#if t.id === 'contigs'}<span>{app.genome.records.length}</span>{/if}
                   </button>
+                  {#if ti === 0}{#if seqInDock}
+                  <button role="tab" aria-selected={bottomTab === 'sequence'} class:on={bottomTab === 'sequence' && !tableMin} onclick={() => { bottomTab = 'sequence'; tableMin = false; }} title="Bases and six-frame translation of the region in the view (here because the window is not tall enough for a separate strip)">Sequence</button>
+                {/if}{/if}
                 {/each}
               </div>
               {#if tabsOverflow}
@@ -889,7 +898,8 @@
   .app {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) 28px;
-    height: 100vh;
+    /* the height is set from the window height divided by the interface zoom (100vh is zoomed too by recent Chromium) */
+    height: calc(100 * var(--vh, 1vh));
     overflow: hidden;
   }
   .top {
@@ -937,8 +947,8 @@
   }
   .main {
     display: grid;
-    --rail-width: clamp(150px, 20vw, 272px);
-    --detail-width: clamp(210px, 25vw, 350px);
+    --rail-width: clamp(150px, calc(20 * var(--vw, 1vw)), 272px);
+    --detail-width: clamp(210px, calc(25 * var(--vw, 1vw)), 350px);
     grid-template-columns: var(--rail-width) minmax(0, 1fr) var(--detail-width);
     min-height: 0;
   }
@@ -1081,7 +1091,7 @@
     display: flex;
     align-items: safe center;
     justify-content: center;
-    padding: clamp(16px, 5vw, 72px);
+    padding: clamp(16px, calc(5 * var(--vw, 1vw)), 72px);
     overflow: auto;
     background: radial-gradient(ellipse at 18% 0%, var(--selected-bg), var(--track-bg) 65%);
   }
@@ -1104,7 +1114,7 @@
     border: 1px solid var(--line);
     background: var(--surface);
     border-radius: 16px;
-    padding: clamp(16px, 3vw, 32px);
+    padding: clamp(16px, calc(3 * var(--vw, 1vw)), 32px);
   }
   .manga-figure { margin: 0 0 6px; }
   figcaption {
@@ -1216,7 +1226,7 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    padding: clamp(22px, 5vw, 54px);
+    padding: clamp(22px, calc(5 * var(--vw, 1vw)), 54px);
     border: 1px solid var(--line);
     border-top: 4px solid var(--accent);
     border-radius: 16px;
@@ -1228,7 +1238,7 @@
     background: var(--selected-bg);
   }
   .drop h1 {
-    font-size: clamp(29px, 4vw, 48px);
+    font-size: clamp(29px, calc(4 * var(--vw, 1vw)), 48px);
     line-height: 1.08;
     margin: 0 0 12px;
     letter-spacing: -0.035em;
@@ -1284,8 +1294,8 @@
     position: fixed;
     left: 12px;
     bottom: 36px;
-    width: min(640px, calc(100vw - 24px));
-    max-height: 50vh;
+    width: min(640px, calc(calc(100 * var(--vw, 1vw)) - 24px));
+    max-height: calc(50 * var(--vh, 1vh));
     display: flex;
     flex-direction: column;
     background: var(--surface);
@@ -1336,7 +1346,7 @@
     left: 50%;
     transform: translateX(-50%);
     z-index: 80;
-    max-width: min(720px, calc(100vw - 32px));
+    max-width: min(720px, calc(calc(100 * var(--vw, 1vw)) - 32px));
     display: flex;
     gap: 10px;
     align-items: flex-start;

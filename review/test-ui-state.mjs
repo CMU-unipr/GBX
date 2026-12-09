@@ -105,7 +105,7 @@ await Promise.all([example.tryExample(), example.tryExample()]);
 assert.equal(example.opens.length, 1, 'double-click opens a single example');
 assert.equal(example.opens[0], 'C:\\example\\example_genome.gbk');
 assert.equal(example.bamImports[0].length, 6);
-assert.equal(example.bottomTab, 'qc');
+assert.equal(example.bottomTab, 'features', 'the example opens on the gene list');
 assert.equal(example.app.busy, false);
 example.allPresent = false;
 await example.tryExample();

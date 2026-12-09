@@ -106,9 +106,33 @@ The **Contigs** tab on the left lists them with their length; click one to show 
   {
     id: 'features',
     group: 'Genome',
-    title: 'Features, locus tags and qualifiers',
-    summary: 'Features are annotated regions such as genes and CDS; qualifiers describe them.',
+    title: 'The gene list, locus tags and FASTA export',
+    summary: 'The Genes tab under the view lists one gene per row with its locus tag and product (its function). Select one or several genes to see or save their DNA or protein sequences.',
     sections: [
+      {
+        heading: 'What the gene list is',
+        body: `The **Genes** tab, right under the genome view, lists the annotated genes one per row, like the list under the sequence in Artemis: **locus tag**, gene name (when known), **product** (the function written in the annotation), start, end, strand (+ or −) and length.
+- With **Follow the view** on (the default), the list scrolls by itself to the genes you are looking at, which are marked by a coloured bar on the left.
+- **Click** a row to centre the genome on that gene and open its details (with the DNA and protein sequence).
+- Type in **Filter** to find a gene by locus tag, name or product (for example "ribosomal" or "hypothetical").
+- Click a column header to sort; click again to reverse.
+- With several contigs, the list shows the contig in view; choose **All contigs** to list everything.`,
+      },
+      {
+        heading: 'Selecting several genes',
+        body: `- **Ctrl-click** (**⌘-click** on Mac) adds a gene to the selection or removes it.
+- **Shift-click** selects every row between the last clicked row and this one.
+- **Ctrl+A** (**⌘A**) selects all listed genes: filter first (for example "transporter") to select a whole group.
+- **Esc** clears the selection.
+- In the genome view, **Ctrl/⌘-click** on gene arrows adds them too; selected arrows get a dashed frame.`,
+      },
+      {
+        heading: 'Saving sequences (FASTA)',
+        body: `**Right-click** a gene (in the list or in the view) for a menu: save or copy the **nucleotide** FASTA (the DNA of the gene, in the gene's direction, joins included) or the **protein** FASTA (the annotated translation, or GBX's own translation when the file has none). With several genes selected you get one **multi-FASTA** file with all of them; the bar above the list has the same buttons.
+- Each header reads \`>locus_tag gene product [contig:start-end(strand)]\`, so the file opens directly in BLAST, MEGA, Jalview or a text editor.
+- Protein FASTA contains only protein-coding genes (CDS); rRNA, tRNA and other features are skipped and GBX tells you how many.
+- Files with annotation but no DNA sequence (some GFF files) cannot give sequences.`,
+      },
       {
         heading: 'Common feature types',
         body: `- **gene**: the region of a gene.
@@ -313,6 +337,10 @@ Three codons (TAA, TAG, TGA in the bacterial code) are **stop codons**: translat
 - **Stranded libraries**: the part above the line is RNA from the **+ strand** (genes drawn above the DNA), the paler part below the line is RNA from the **− strand**.
 - **Unstranded**: one area, both strands together.
 - All tracks share **the same scale**, written at the top right, so heights can be compared between samples.`,
+      },
+      {
+        heading: 'Folding the tracks',
+        body: `The coverage tracks start under a header row, **RNA-seq coverage · N samples**. Click it to fold all the tracks into that one row and give the space back to the genes; click it again (or use **Tracks → Show the coverage tracks**) to see them. When you load new BAM files the tracks unfold by themselves.`,
       },
       {
         heading: 'One track per condition',

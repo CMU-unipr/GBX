@@ -161,3 +161,26 @@ fn vcf_alleles_frequencies_and_ref_check() {
     // a REF that does not match the genome is flagged, not annotated
     assert_eq!(items[4]["effect"], "REF mismatch");
 }
+
+#[test]
+fn features_fasta_nucleotide_and_protein() {
+    let st = State::new();
+    let info = st.dispatch("open_path", json!({ "path": path("example_genome.gbk") })).unwrap();
+    let gid = info["id"].as_u64().unwrap();
+    let feats = st.dispatch("list_features", json!({ "genomeId": gid })).unwrap();
+    let rows = feats.as_array().unwrap();
+    let pick = |kind: &str| rows.iter().find(|r| r["kind"] == kind).unwrap()["id"].as_u64().unwrap();
+    let (cds, rrna) = (pick("CDS"), pick("rRNA"));
+    let dna = st.dispatch("features_fasta", json!({ "genomeId": gid, "ids": [cds, rrna], "molecule": "dna" })).unwrap();
+    assert_eq!(dna["count"], 2);
+    let text = dna["fasta"].as_str().unwrap();
+    assert_eq!(text.matches('>').count(), 2);
+    for line in text.lines().filter(|l| !l.starts_with('>')) {
+        assert!(line.len() <= 60 && line.bytes().all(|b| b"ACGTN".contains(&b)), "{line}");
+    }
+    let aa = st.dispatch("features_fasta", json!({ "genomeId": gid, "ids": [cds, rrna], "molecule": "protein" })).unwrap();
+    assert_eq!(aa["count"], 1, "only the CDS has a protein");
+    assert_eq!(aa["skipped"].as_array().unwrap().len(), 1);
+    let prot: String = aa["fasta"].as_str().unwrap().lines().skip(1).collect();
+    assert!(prot.starts_with('M') && !prot.trim_end_matches('*').contains('*'), "{prot}");
+}

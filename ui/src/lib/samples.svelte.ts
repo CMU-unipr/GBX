@@ -88,6 +88,8 @@ export const rna = $state({
   version: 0,
   /** one coverage track per condition (mean of replicates) instead of one per sample */
   groupTracks: false,
+  /** RNA-seq coverage tracks folded to one header row in the genome view */
+  covCollapsed: false,
   /** samples whose coverage track is hidden */
   hiddenSamples: [] as number[],
   /** mark unannotated transcripts in the view */
@@ -479,6 +481,8 @@ export async function refreshSamples() {
 export async function addBams(paths: string[]) {
   const g = app.genome;
   if (!g) return;
+  // show the coverage that is being added (it can be folded again from its header row)
+  rna.covCollapsed = false;
   for (const path of paths) {
     try {
       const s = await call<SampleInfo>('add_bam', {

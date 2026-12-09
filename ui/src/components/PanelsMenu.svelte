@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { layoutRect, viewport } from '../lib/ui-scale.svelte';
   // One menu for the panels around the genome view, so the top bar fits on one row.
   import { app, saveSettings } from '../lib/store.svelte';
 
@@ -12,9 +13,9 @@
 
   function place() {
     if (!trigger) return;
-    const r = trigger.getBoundingClientRect();
-    const w = Math.min(320, window.innerWidth - 24);
-    left = Math.max(12, Math.min(r.right - w, window.innerWidth - w - 12));
+    const r = layoutRect(trigger);
+    const w = Math.min(320, viewport().w - 24);
+    left = Math.max(12, Math.min(r.right - w, viewport().w - w - 12));
     top = r.bottom + 8;
   }
   function outside(e: PointerEvent) {
@@ -55,7 +56,7 @@
   .panels {
     position: fixed;
     z-index: 40;
-    width: min(320px, calc(100vw - 24px));
+    width: min(320px, calc(calc(100 * var(--vw, 1vw)) - 24px));
     padding: 10px 12px;
     background: var(--surface);
     border: 1px solid var(--line);

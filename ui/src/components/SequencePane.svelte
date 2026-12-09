@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unzoom } from '../lib/ui-scale.svelte';
   // Base-level pane (like the lower panel of Artemis): six-frame translation,
   // both DNA strands and the features, for a short window around app.lensCenter.
   import { onMount } from 'svelte';
@@ -282,7 +283,7 @@
     dragC = app.lensCenter;
     moved = false;
     const move = (ev: MouseEvent) => {
-      const dx = ev.clientX - dragX;
+      const dx = unzoom(ev.clientX - dragX);
       if (Math.abs(dx) > 3) moved = true;
       if (moved) app.lensCenter = Math.round(dragC - dx / CELL);
     };
@@ -293,7 +294,7 @@
         window.removeEventListener('mousemove', move);
         if (!moved) {
           const r = canvas.getBoundingClientRect();
-          const x = ev.clientX - r.left, y = ev.clientY - r.top;
+          const x = unzoom(ev.clientX - r.left), y = unzoom(ev.clientY - r.top);
           const h = hits.find((t) => x >= t.x0 && x <= t.x1 && y >= t.y0 && y <= t.y1);
           if (h) selectFeature(h.f.id);
         }
@@ -308,7 +309,7 @@
   }
   function onMove(e: MouseEvent) {
     const r = canvas.getBoundingClientRect();
-    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const x = unzoom(e.clientX - r.left), y = unzoom(e.clientY - r.top);
     const h = hits.find((t) => x >= t.x0 && x <= t.x1 && y >= t.y0 && y <= t.y1);
     if (h) {
       hover = { x, text: `${h.f.name}${h.f.locusTag && h.f.locusTag !== h.f.name ? ` · ${h.f.locusTag}` : ''}${h.f.product ? ` · ${h.f.product}` : ''} (${num(h.f.start + 1)}–${num(h.f.end)} ${strandSymbol(h.f.strand)})` };

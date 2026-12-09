@@ -80,8 +80,8 @@
   dialog {
     color: var(--ink);
     background: var(--surface);
-    width: min(540px, calc(100vw - 28px));
-    max-height: min(590px, calc(100vh - 28px));
+    width: min(540px, calc(calc(100 * var(--vw, 1vw)) - 28px));
+    max-height: min(590px, calc(calc(100 * var(--vh, 1vh)) - 28px));
     padding: 12px;
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -93,7 +93,7 @@
   input { width: 100%; }
   .hint { margin: 4px 0 0; color: var(--ink-muted); font-size: 12px; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  ul { max-height: min(420px, 58vh); overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
+  ul { max-height: min(420px, calc(58 * var(--vh, 1vh))); overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
   li button {
     display: grid;
     gap: 3px;

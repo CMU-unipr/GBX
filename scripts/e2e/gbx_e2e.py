@@ -18,6 +18,7 @@ ap.add_argument('--url', default='http://127.0.0.1:7878/')
 ap.add_argument('--size', default='1920x1080')
 ap.add_argument('--out', default='/tmp/gbx_e2e')
 ap.add_argument('--manga', action='store_true')
+ap.add_argument('--only', default='', help='run only the first step and the steps whose name contains this text')
 args = ap.parse_args()
 W, H = map(int, args.size.split('x'))
 EX = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'testdata', 'example')
@@ -26,6 +27,8 @@ results, errors = [], []
 
 
 def run(pg, name, fn):
+    if args.only and results and args.only not in name:
+        return
     t0 = time.time()
     try:
         fn()
@@ -168,7 +171,7 @@ with sync_playwright() as p:
     def codons():
         tab(pg, 'Codons & ORFs'); pg.wait_for_timeout(1500)
         sec = pg.locator('#gbx-analysis-pane')
-        for sub in ['Codon table', 'Plot', 'Unannotated ORFs', 'Genes']:
+        for sub in ['Codon table', 'Plot', 'Unannotated ORFs', 'Codon use per gene']:
             sec.get_by_role('tab', name=sub, exact=True).click(); pg.wait_for_timeout(900)
         assert 'CAI' in sec.inner_text()
     run(pg, 'codon usage and ORF sub-tabs', codons)
@@ -299,6 +302,46 @@ with sync_playwright() as p:
         tab(pg, 'Notebook')
         assert 'sdhA check' in pg.locator('#gbx-analysis-pane').inner_text()
     run(pg, 'reopen the saved project: bookmarks and notes restored', reopen)
+
+    def gene_list():
+        tab(pg, 'Genes')
+        gl = pg.locator('section[aria-label="Gene list"]')
+        rows = gl.locator('.row')
+        assert rows.count() > 5, rows.count()
+        head = gl.locator('.head').inner_text()
+        assert 'Locus tag' in head and 'Product' in head, head
+        # a short filtered list, so every row is on screen
+        gl.locator('input[type=search]').fill('ribosomal protein'); pg.wait_for_timeout(300)
+        rows.nth(0).click(); pg.wait_for_timeout(300)
+        rows.nth(2).click(modifiers=['ControlOrMeta']); pg.wait_for_timeout(300)
+        bar = gl.locator('.selbar')
+        assert '2 selected' in bar.inner_text(), bar.inner_text()
+        with pg.expect_download() as d:
+            bar.get_by_role('button', name='Save DNA FASTA').click()
+        fa = open(d.value.path()).read()
+        assert fa.count('>') == 2 and set(fa.replace('\n', '').split(']')[-1]) <= set('ACGTN'), fa[:200]
+        rows.nth(0).click(button='right'); pg.wait_for_timeout(300)
+        menu = pg.locator('[role=menu][aria-label="Selected features"]')
+        assert '2 features' in menu.inner_text(), menu.inner_text()
+        with pg.expect_download() as d:
+            menu.get_by_role('menuitem', name='Save protein FASTA…').click()
+        faa = open(d.value.path()).read()
+        assert faa.startswith('>') and faa.count('>') >= 1, faa[:200]
+        gl.locator('input[type=search]').fill('hypothetical'); pg.wait_for_timeout(300)
+        n = rows.count()
+        rows.nth(0).click(); pg.keyboard.press('ControlOrMeta+a'); pg.wait_for_timeout(200)
+        assert 'selected' in bar.inner_text()
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+        gl.locator('input[type=search]').fill(''); pg.wait_for_timeout(200)
+        # fold and unfold the RNA-seq coverage from the Tracks menu
+        pg.get_by_role('button', name=re.compile('^Tracks')).first.click(); pg.wait_for_timeout(300)
+        cb = pg.get_by_label('Show the coverage tracks')
+        cb.uncheck(); pg.wait_for_timeout(500)
+        folded = pg.locator('.more-below').count() == 0 or 'RNA-seq' not in pg.locator('.more-below').inner_text()
+        cb.check(); pg.wait_for_timeout(300)
+        pg.keyboard.press('Escape')
+        assert folded
+    run(pg, 'gene list: multi-select, FASTA export, fold coverage', gene_list)
 
     def image():
         pg.keyboard.press('Control+k'); pg.keyboard.type('save image')

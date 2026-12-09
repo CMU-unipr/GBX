@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { layoutRect, viewport } from '../lib/ui-scale.svelte';
   import { standLine } from '../lib/stand-copy';
   import { app, currentRecord, notify, recordPlace, selectFeature, showRecord } from '../lib/store.svelte';
   import { bookmarkRecord, makeBookmark, type Bookmark } from '../lib/bookmarks';
@@ -14,10 +15,10 @@
 
   function positionMenu() {
     if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    const width = Math.min(390, window.innerWidth - 24);
-    left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
-    top = Math.min(rect.bottom + 8, Math.max(12, window.innerHeight - 190));
+    const rect = layoutRect(trigger);
+    const width = Math.min(390, viewport().w - 24);
+    left = Math.max(12, Math.min(rect.right - width, viewport().w - width - 12));
+    top = Math.min(rect.bottom + 8, Math.max(12, viewport().h - 190));
   }
 
   function close() {
@@ -82,7 +83,7 @@
   <button bind:this={trigger} onclick={() => { if (!open) positionMenu(); open = !open; }} aria-expanded={open} aria-controls="gbx-bookmarks">
     Bookmarks{app.bookmarks.length ? ` (${app.bookmarks.length})` : ''}
   </button>
-  <div id="gbx-bookmarks" class="bookmark-menu" hidden={!open} style:left={`${left}px`} style:top={`${top}px`} style:max-height={`calc(100vh - ${top + 12}px)`}>
+  <div id="gbx-bookmarks" class="bookmark-menu" hidden={!open} style:left={`${left}px`} style:top={`${top}px`} style:max-height={`calc(calc(100 * var(--vh, 1vh)) - ${top + 12}px)`}>
     <form onsubmit={add}>
       <input type="text" bind:this={input} bind:value={name} maxlength="120" placeholder="Bookmark name (optional)" aria-label="Bookmark name" />
       <button class="primary" type="submit" disabled={!valid}>{app.region ? 'Pin selection' : 'Pin view'}</button>
@@ -112,7 +113,7 @@
   .bookmark-menu {
     position: fixed;
     z-index: 31;
-    width: min(390px, calc(100vw - 24px));
+    width: min(390px, calc(calc(100 * var(--vw, 1vw)) - 24px));
     overflow: auto;
     padding: 10px;
     background: var(--surface);

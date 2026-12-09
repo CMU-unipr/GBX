@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unzoom } from '../lib/ui-scale.svelte';
   // on a short panel the explanations fold behind a 'details' link, so the gene table keeps its rows
   let panelH = $state(600);
   let showMore = $state(false);
@@ -202,7 +203,7 @@
   }
   function enter(e: MouseEvent, r: Row) {
     const b = wrap!.getBoundingClientRect();
-    hover = { x: e.clientX - b.left, y: e.clientY - b.top, r };
+    hover = { x: unzoom(e.clientX - b.left), y: unzoom(e.clientY - b.top), r };
   }
 
   async function exportCsv() {
