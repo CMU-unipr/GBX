@@ -4,6 +4,24 @@ A modern desktop genome browser for Windows, macOS and Linux, built as an everyd
 
 GBX is also meant to teach: every panel has a **?** button that explains what it is for, how to use it and how to read the results, written for people who are new to genomics and RNA-seq. The **Guide** (F1) collects all topics with a glossary, and **Try the example data** on the start screen opens a small genome with three control and three heat-shock samples so every function can be tried.
 
+## Download and install
+
+Latest version (links that always point to the newest release):
+
+| System | File |
+| --- | --- |
+| Windows | [GBX_windows_x64-setup.exe](https://github.com/CMU-unipr/GBX/releases/latest/download/GBX_windows_x64-setup.exe) (or [.msi](https://github.com/CMU-unipr/GBX/releases/latest/download/GBX_windows_x64.msi)) |
+| macOS, Apple chip (M1–M4) | [GBX_macos_apple_silicon.dmg](https://github.com/CMU-unipr/GBX/releases/latest/download/GBX_macos_apple_silicon.dmg) |
+| macOS, Intel | [GBX_macos_intel.dmg](https://github.com/CMU-unipr/GBX/releases/latest/download/GBX_macos_intel.dmg) |
+| Linux, Debian/Ubuntu 22.04+ | [GBX_linux_amd64.deb](https://github.com/CMU-unipr/GBX/releases/latest/download/GBX_linux_amd64.deb) — `sudo apt install ./GBX_linux_amd64.deb` |
+| Linux, Fedora | [GBX_linux_x86_64.rpm](https://github.com/CMU-unipr/GBX/releases/latest/download/GBX_linux_x86_64.rpm) |
+| Linux, any distribution | [GBX_linux_amd64.AppImage](https://github.com/CMU-unipr/GBX/releases/latest/download/GBX_linux_amd64.AppImage) (needs libfuse2) |
+
+The installers are not signed by a registered developer. On macOS, if the app
+is reported as damaged or cannot be opened, run
+`xattr -dr com.apple.quarantine /Applications/GBX.app` or use System Settings →
+Privacy & Security → Open Anyway. On Windows choose "More info" → "Run anyway".
+
 ## What it does
 
 ### Genome

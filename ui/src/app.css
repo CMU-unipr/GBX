@@ -1,10 +1,14 @@
-@import '@fontsource/atkinson-hyperlegible-next/400.css';
-@import '@fontsource/atkinson-hyperlegible-next/700.css';
-@import '@fontsource/atkinson-hyperlegible-mono/400.css';
+/* Inter and Azeret Mono: very legible, with a plain zero (no slash or dot) */
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
+@import '@fontsource/azeret-mono/400.css';
+@import '@fontsource/azeret-mono/600.css';
 
 :root {
-  --sans: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --mono: 'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+  --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'Azeret Mono', ui-monospace, 'SF Mono', Consolas, monospace;
 
   --surface: #ffffff;
   --panel: #f3f5f4;

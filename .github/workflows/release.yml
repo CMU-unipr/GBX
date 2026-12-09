@@ -44,7 +44,14 @@ jobs:
               tag_name: tag,
               target_commitish: context.sha,
               name: `GBX ${tag}`,
-              body: 'Scarica il file per il tuo sistema: .msi o -setup.exe per Windows, .dmg per macOS (aarch64 = Apple Silicon, x64 = Intel), .AppImage o .deb per Linux. Le build non sono firmate da uno sviluppatore registrato. macOS: trascina GBX in Applicazioni; se compare "GBX è danneggiato" o "non può essere aperto", apri il Terminale ed esegui: xattr -dr com.apple.quarantine /Applications/GBX.app (oppure Impostazioni di Sistema > Privacy e sicurezza > Apri comunque). Windows: "Ulteriori informazioni" e poi "Esegui comunque".',
+              body: [
+                'Installer per ogni sistema (link fissi per l\'ultima versione: https://github.com/CMU-unipr/GBX/releases/latest/download/NOME):',
+                '- Windows: GBX_windows_x64-setup.exe (oppure GBX_windows_x64.msi)',
+                '- macOS: GBX_macos_apple_silicon.dmg (chip M1-M4) o GBX_macos_intel.dmg',
+                '- Linux: GBX_linux_amd64.deb (Ubuntu 22.04+, Debian 12+), GBX_linux_x86_64.rpm (Fedora), GBX_linux_amd64.AppImage (altre distribuzioni, serve libfuse2)',
+                '',
+                'Le build non sono firmate da uno sviluppatore registrato. macOS: trascina GBX in Applicazioni; se compare "GBX è danneggiato" o "non può essere aperto", apri il Terminale ed esegui: xattr -dr com.apple.quarantine /Applications/GBX.app (oppure Impostazioni di Sistema > Privacy e sicurezza > Apri comunque). Windows: "Ulteriori informazioni" e poi "Esegui comunque".',
+              ].join('\n'),
               draft: true,
               prerelease: false,
             });
@@ -99,3 +106,39 @@ jobs:
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
+
+  # Copies of the installers with fixed names, so that
+  # https://github.com/CMU-unipr/GBX/releases/latest/download/<name>
+  # always gives the newest PUBLISHED version (used by install scripts).
+  stable-names:
+    needs: [create-release, build]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner, repo = context.repo.repo;
+            const release_id = Number('${{ needs.create-release.outputs.release_id }}');
+            const map = [
+              [/_x64-setup\.exe$/, 'GBX_windows_x64-setup.exe'],
+              [/_x64_en-US\.msi$/, 'GBX_windows_x64.msi'],
+              [/_aarch64\.dmg$/, 'GBX_macos_apple_silicon.dmg'],
+              [/_x64\.dmg$/, 'GBX_macos_intel.dmg'],
+              [/_amd64\.deb$/, 'GBX_linux_amd64.deb'],
+              [/\.x86_64\.rpm$/, 'GBX_linux_x86_64.rpm'],
+              [/_amd64\.AppImage$/, 'GBX_linux_amd64.AppImage'],
+            ];
+            const stable = new Set(map.map(([, n]) => n));
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, { owner, repo, release_id });
+            // remove copies left by an earlier build of the same version
+            for (const a of assets.filter((a) => stable.has(a.name))) {
+              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: a.id });
+            }
+            for (const [re, name] of map) {
+              const src = assets.find((a) => !stable.has(a.name) && re.test(a.name));
+              if (!src) { core.warning(`no asset for ${name}`); continue; }
+              const { data } = await github.rest.repos.getReleaseAsset({ owner, repo, asset_id: src.id, headers: { accept: 'application/octet-stream' } });
+              const buf = Buffer.from(data);
+              await github.rest.repos.uploadReleaseAsset({ owner, repo, release_id, name, data: buf, headers: { 'content-type': 'application/octet-stream', 'content-length': buf.length } });
+              core.info(`${src.name} -> ${name} (${buf.length} bytes)`);
+            }

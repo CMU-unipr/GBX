@@ -130,8 +130,8 @@
   let lastGenome = -1;
   let laneH = LANE_H;
 
-  const sans = '"Atkinson Hyperlegible Next", system-ui, sans-serif';
-  const mono = '"Atkinson Hyperlegible Mono", ui-monospace, monospace';
+  const sans = '"Inter", system-ui, sans-serif';
+  const mono = '"Azeret Mono", ui-monospace, monospace';
 
   function bpPerPx() {
     return (app.end - app.start) / Math.max(1, width);
