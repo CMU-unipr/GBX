@@ -9,6 +9,14 @@
     "core:default",
     "dialog:allow-open",
     "dialog:allow-save",
-    "core:webview:allow-set-webview-zoom"
+    "core:webview:allow-set-webview-zoom",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://github.com/CMU-unipr/GBX/*"
+        }
+      ]
+    }
   ]
 }

@@ -343,6 +343,21 @@ with sync_playwright() as p:
         assert folded
     run(pg, 'gene list: multi-select, FASTA export, fold coverage', gene_list)
 
+    def update_check():
+        # a faked GitHub answer: a newer release must show the download notice
+        pg.route('https://api.github.com/**', lambda r: r.fulfill(status=200, content_type='application/json',
+            body='{"tag_name":"v99.0.0","html_url":"https://github.com/CMU-unipr/GBX/releases/tag/v99.0.0","published_at":"2026-12-20T10:00:00Z"}'))
+        pg.locator('button[aria-label="Settings"], button[title="Settings"]').first.click(); pg.wait_for_timeout(300)
+        pg.get_by_role('button', name='Check now').click(); pg.wait_for_timeout(800)
+        assert pg.get_by_text('GBX 99.0.0 is available').count() == 1
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+        chip = pg.locator('.updchip')
+        assert 'New version 99.0.0' in chip.inner_text(), chip.inner_text()
+        chip.locator('.updx').click(); pg.wait_for_timeout(200)
+        assert chip.count() == 0
+        pg.unroute('https://api.github.com/**')
+    run(pg, 'new-version check and notice', update_check)
+
     def image():
         pg.keyboard.press('Control+k'); pg.keyboard.type('save image')
         with pg.expect_download() as d:

@@ -35,6 +35,8 @@ export interface Settings {
   labelBy: 'locus_tag' | 'gene' | 'product';
   /** Artemis-like base-level pane under the main view */
   showSeqPane: boolean;
+  /** ask GitHub at start-up (at most once a day) whether a newer GBX exists */
+  checkUpdates: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -55,6 +57,7 @@ const DEFAULT_SETTINGS: Settings = {
   hiddenKinds: ['source'],
   labelBy: 'locus_tag',
   showSeqPane: true,
+  checkUpdates: true,
 };
 
 function loadSettings(): Settings {

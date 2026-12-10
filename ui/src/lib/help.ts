@@ -41,6 +41,14 @@ export const TOPICS: HelpTopic[] = [
 - Keyboard: \`/\` search, \`←\` \`→\` move, \`+\` \`−\` zoom, \`0\` whole sequence, \`[\` \`]\` previous/next gene, \`PageUp\` \`PageDown\` previous/next contig, \`Esc\` clear the selection.`,
       },
       {
+        heading: 'New versions',
+        body: `A few seconds after starting, GBX asks GitHub whether a newer version has been published (at most once a day, and only the version number: nothing about your files is sent). If there is one, a green **New version … : download** button appears at the bottom right.
+- **Download** gets the installer (on Windows directly; on macOS and Linux the release page opens, where you pick the file for your system). Install it over the old version: settings, recent files and projects are kept.
+- **What's new** opens the list of changes.
+- **×** hides the notice until an even newer version comes out.
+- You can check by hand in **Settings → Updates → Check now**, or type "update" in the command palette (Ctrl/⌘+K), and turn the automatic check off there.`,
+      },
+      {
         heading: 'Making space on a small screen',
         body: `- **Panels ▾** (top bar) shows or hides the sidebar, the sequence, the tables and the details, and offers three quick layouts: **Genome first** (sidebar hidden, tables reduced to their tabs: the genome and all the RNA-seq tracks get the space), **Balanced** and **Tables first** (large tables and plots for the analyses). **Focus** keeps only the genome view.
 - The **▁** button at the right of the table tabs reduces the tables to their row of tabs; click any tab to open them again. **⤢** enlarges them to the whole height.

@@ -35,6 +35,7 @@
   import LegendMenu from './components/LegendMenu.svelte';
   import Tour from './components/Tour.svelte';
   import FeatureMenu from './components/FeatureMenu.svelte';
+  import { update, checkForUpdate, skipThisVersion, downloadUrl, openLink } from './lib/update.svelte';
   import { addRecent, forgetRecent, loadRecent } from './lib/recent';
   import HelpCenter from './components/HelpCenter.svelte';
   import HelpButton from './components/HelpButton.svelte';
@@ -80,8 +81,9 @@
   let tracksOpen = $state(false);
   let commandPalette = $state<{ open: () => Promise<void>; isOpen: () => boolean }>();
   let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'copy-coordinates' | 'tour'; label: string; desc: string; aliases?: string[] }[] = [
+  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'copy-coordinates' | 'tour' | 'check-update'; label: string; desc: string; aliases?: string[] }[] = [
     { id: 'case-board', label: 'Project overview', desc: 'Project status: RNA-seq scans, evidence, follow-up notes and recent bookmarks', aliases: ['riepilogo', 'dashboard', 'case board'] },
+    { id: 'check-update', label: 'Check for a new version', desc: 'Ask GitHub whether a newer GBX has been published', aliases: ['update', 'aggiornamento', 'aggiorna', 'nuova versione', 'versione'] },
     { id: 'tour', label: 'Guided tour', desc: 'A one-minute tour of the main areas of GBX', aliases: ['tour', 'introduzione', 'come si usa', 'help'] },
     { id: 'copy-coordinates', label: 'Copy locus coordinates', desc: 'Copy the selected interval or visible window, 1-based inclusive', aliases: ['coordinate', 'copia posizione'] },
     { id: 'expression', label: 'Gene expression', desc: 'Reads per gene as counts, CPM, TPM or RPKM; antisense %' },
@@ -104,6 +106,10 @@
   function runAnalysis(id: (typeof ANALYSES)[number]['id']) {
     if (id === 'copy-coordinates') {
       void copyLocusCoordinates();
+      return;
+    }
+    if (id === 'check-update') {
+      void checkForUpdate(true).then(() => notify(update.status));
       return;
     }
     if (id === 'tour') {
@@ -577,6 +583,8 @@
   }
 
   onMount(() => {
+    // a few seconds after start, so opening a file is not slowed down
+    const updateTimer = setTimeout(() => void checkForUpdate(), 4000);
     const themePreference = window.matchMedia('(prefers-color-scheme: dark)');
     const updateSystemTheme = () => {
       if (app.settings.theme === 'system') document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
@@ -622,6 +630,7 @@
     }
     return () => {
       themePreference.removeEventListener('change', updateSystemTheme);
+      clearTimeout(updateTimer);
       unlisten?.();
       unlistenOpened?.();
     };
@@ -872,6 +881,13 @@
       <span>No file open</span>
     {/if}
     <span class="spacer"></span>
+    {#if update.available}
+      <span class="updchip" role="status">
+        <button class="updbtn" onclick={() => void openLink(downloadUrl())} title="Download the installer of GBX {update.latest}; install it over this version, your settings are kept">New version {update.latest}: download</button>
+        <button class="updlink" onclick={() => void openLink(update.url)} title="What changed in GBX {update.latest}">What's new</button>
+        <button class="updx" onclick={skipThisVersion} aria-label="Not now" title="Hide until a newer version comes out (Settings → Updates can check again)">×</button>
+      </span>
+    {/if}
     {#if app.message}<span class="msg" class:error={app.messageKind === 'error'} role="status">{app.message}</span>{/if}
   </footer>
 
@@ -1272,6 +1288,29 @@
   }
   .num {
     font-variant-numeric: tabular-nums;
+  }
+  .updchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-right: 8px;
+  }
+  .updbtn,
+  .updlink,
+  .updx {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 12px;
+    border-radius: 6px;
+  }
+  .updbtn {
+    background: var(--accent);
+    color: var(--accent-ink, #fff);
+    border-color: transparent;
+    font-weight: 600;
+  }
+  .updx {
+    padding: 0 6px;
   }
   .warnbtn {
     height: 20px;

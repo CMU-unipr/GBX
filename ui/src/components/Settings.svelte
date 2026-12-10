@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { update, checkForUpdate, openLink, downloadUrl } from '../lib/update.svelte';
   import { onMount } from 'svelte';
   import { app, saveSettings, type Appearance, type Theme } from '../lib/store.svelte';
   import { CODES } from '../lib/seq';
@@ -65,6 +66,22 @@
       </select>
     </label>
     <p class="note">Automatic enlarges the interface on 4K screens used at 100% system scaling. Choose a larger size if the text looks small on your monitor.</p>
+  </fieldset>
+  <fieldset>
+    <legend>Updates <HelpButton id="getting-started" /></legend>
+    <label><input type="checkbox" bind:checked={app.settings.checkUpdates} onchange={saveSettings} /> Check for a new version when GBX starts</label>
+    <div class="updrow">
+      <button onclick={() => void checkForUpdate(true)} disabled={update.checking}>{update.checking ? 'Checking…' : 'Check now'}</button>
+      <span class="note">You have GBX {update.current}.</span>
+    </div>
+    {#if update.status}<p class="note" role="status">{update.status}</p>{/if}
+    {#if update.latest && update.available}
+      <div class="updrow">
+        <button class="primary" onclick={() => void openLink(downloadUrl())}>Download GBX {update.latest}</button>
+        <button onclick={() => void openLink(update.url)}>What's new</button>
+      </div>
+    {/if}
+    <p class="note">GBX only asks GitHub for the number of the latest release, at most once a day; nothing about your files is sent. Install the new version over the old one: settings, recent files and projects are kept.</p>
   </fieldset>
   <fieldset>
     <legend>Theme</legend>
@@ -189,5 +206,12 @@
     font-size: 12px;
     line-height: 1.45;
     color: var(--ink-muted);
+  }
+  .updrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 4px 0;
   }
 </style>
