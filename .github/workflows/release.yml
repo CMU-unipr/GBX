@@ -35,6 +35,8 @@ jobs:
             const fs = require('fs');
             const version = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
             const tag = `v${version}`;
+            const notesFile = `docs/release-notes/${tag}.md`;
+            const notes = fs.existsSync(notesFile) ? fs.readFileSync(notesFile, 'utf8').trim() + '\n\n' : '';
             const all = await github.paginate(github.rest.repos.listReleases, { owner: context.repo.owner, repo: context.repo.repo });
             const existing = all.find((r) => r.tag_name === tag && r.draft);
             if (existing) return existing.id;
@@ -44,7 +46,7 @@ jobs:
               tag_name: tag,
               target_commitish: context.sha,
               name: `GBX ${tag}`,
-              body: [
+              body: notes + [
                 'Installer per ogni sistema (link fissi per l\'ultima versione: https://github.com/CMU-unipr/GBX/releases/latest/download/NOME):',
                 '- Windows: GBX_windows_x64-setup.exe (oppure GBX_windows_x64.msi)',
                 '- macOS: GBX_macos_apple_silicon.dmg (chip M1-M4) o GBX_macos_intel.dmg',
