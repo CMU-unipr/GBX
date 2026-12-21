@@ -128,15 +128,29 @@ The **Contigs** tab on the left lists them with their length; click one to show 
       },
       {
         heading: 'Selecting several genes',
-        body: `- **Ctrl-click** (**⌘-click** on Mac) adds a gene to the selection or removes it.
-- **Shift-click** selects every row between the last clicked row and this one.
-- **Ctrl+A** (**⌘A**) selects all listed genes: filter first (for example "transporter") to select a whole group.
-- **Esc** clears the selection.
-- In the genome view, **Ctrl/⌘-click** on gene arrows adds them too; selected arrows get a dashed frame.`,
+        body: `- **Tick the box** at the start of a row to select the gene (the box in the header selects or deselects all listed genes). A plain click on a row only shows the gene: the ticks stay.
+- **Ctrl-click** (**⌘-click** on Mac) on a row adds or removes it; **Shift-click** selects every row between the last one and this one.
+- **Ctrl+A** (**⌘A**) selects all listed genes: filter first (for example "transporter") to select a whole group. **Esc** clears the selection.
+- In the genome view, **Ctrl/⌘-click** on gene arrows adds them too. Selected genes are **framed in amber** in the view, so you can see them among their neighbours.
+- The bar above the list shows how many genes are selected: **◀ ▶** visit them one by one along the genome (the view jumps to each, to study its neighbourhood), **Only selected** lists just them.`,
+      },
+      {
+        heading: 'Selecting genes from a list of locus tags',
+        body: `Click **Select from a list…** above the gene list and paste the locus tags (or gene names) you are interested in, one per line or separated by spaces or commas — for example a column copied from Excel — or open a text/CSV file (only its first column is read). GBX ticks those genes, lists only them and shows the first; it tells you which names were not found (a typo, a different annotation version or another genome), and you can copy that list.
+Tick **Add to the genes already selected** to combine several lists.`,
+      },
+      {
+        heading: 'A table of the selected genes (Excel)',
+        body: `**Table (Excel)** in the selection bar (or right-click → Save table) saves an Excel file with one row per gene: locus tag, gene name, product, contig, start, end, strand, length in nucleotides and amino acids, pseudogene, old locus tag, protein ID, EC number, database cross-references, note, location, and the **DNA and protein sequences**. The sheet has filters on every column. Right-click the button for a CSV file instead.`,
+      },
+      {
+        heading: 'Primers and similar genes for the selection',
+        body: `- **qPCR primers** designs the best primer pair inside each selected gene, checked on the whole genome, and lets you copy them as name + sequence for an oligo order or save them as Excel.
+- **Find similar** looks for similar proteins in this genome and in the other open genomes (see "Similar sequences").`,
       },
       {
         heading: 'Saving sequences (FASTA)',
-        body: `**Right-click** a gene (in the list or in the view) for a menu: save or copy the **nucleotide** FASTA (the DNA of the gene, in the gene's direction, joins included) or the **protein** FASTA (the annotated translation, or GBX's own translation when the file has none). With several genes selected you get one **multi-FASTA** file with all of them; the bar above the list has the same buttons.
+        body: `**Right-click** a gene (in the list or in the view) for a menu — it acts on the selected genes when you right-click one of them, otherwise only on the gene clicked: save or copy the **nucleotide** FASTA (the DNA of the gene, in the gene's direction, joins included) or the **protein** FASTA (the annotated translation, or GBX's own translation when the file has none). With several genes selected you get one **multi-FASTA** file with all of them; the bar above the list has the same buttons.
 - Each header reads \`>locus_tag gene product [contig:start-end(strand)]\`, so the file opens directly in BLAST, MEGA, Jalview or a text editor.
 - Protein FASTA contains only protein-coding genes (CDS); rRNA, tRNA and other features are skipped and GBX tells you how many.
 - Files with annotation but no DNA sequence (some GFF files) cannot give sequences.`,
@@ -1085,6 +1099,57 @@ A line with several alternative alleles (ALT = A,T) gives one row per allele, ea
       {
         heading: 'Using the table',
         body: `The **Variants** tab lists every variant: filter by effect ("Changes the protein" keeps only those that alter the amino acid sequence), gene, minimum frequency and explicit PASS (a dot means filters were not applied); click a row to see it in the view with the gene selected. **Export CSV** saves the filtered table with the effects for Excel or R.`,
+      },
+    ],
+  },
+  {
+    id: 'similarity',
+    group: 'Tools',
+    title: 'Similar sequences (BLAST-like search)',
+    summary: 'Find genes similar to the chosen ones — paralogs in the same genome, orthologs in other open genomes — computed by GBX on this computer, like BLAST but with nothing to install.',
+    sections: [
+      {
+        heading: 'How to start',
+        body: `- Tick genes in the **Genes** list (or **Select from a list…**), then **Find similar** in the selection bar, or right-click a gene → **Find similar proteins** / **Find similar DNA**.
+- Or open the **Similar sequences** tab and **paste** one or more sequences (FASTA or plain): GBX recognises protein and DNA by itself.
+- Choose where to search: every open genome is listed (open more with **+ Genome**). The search runs on your computer: no data leaves it, no internet needed.`,
+      },
+      {
+        heading: 'Protein or DNA',
+        body: `- **Protein** (like **blastp**): the proteins of the chosen genes against all the proteins (CDS) of the searched genomes. Best for finding homologous genes, even between distant species, because the protein changes less than the DNA.
+- **DNA** (like **blastn**): the gene sequences against the whole genomes, both strands, including regions without annotated genes. Best for close relatives, rRNA, IS elements, repeats, or to see if a stretch of DNA is present.`,
+      },
+      {
+        heading: 'Reading the results',
+        body: `Results are grouped by query; click a hit to see it in the genome (GBX switches to the right genome tab), ▸ shows the alignment.
+- **Identity**: share of identical positions in the alignment. Orthologs between related species are often above 50–70 % (protein); paralogs can be much lower.
+- **Query covered**: how much of your gene is in the alignment. A high identity on a short stretch can be just a shared domain: look at both numbers.
+- **E-value**: how many hits this good you would expect **by chance** in the searched genomes. Below 1e-5 is usually a real similarity; below 1e-50 is a very strong one. The E-value depends on the size of what you search.
+- **Bits**: the alignment score in a unit that does not depend on the database size; higher is better.
+- The gene itself is hidden by default (it is always its own best hit).`,
+      },
+      {
+        heading: 'What you can do with the hits',
+        body: `**Select hits here** ticks the hit genes of the genome shown (framed in amber in the view, ready to be saved or compared); **Save hits FASTA** saves the hit proteins (or genes) of all genomes as one multi-FASTA, for example to build a tree in MEGA; **Save table** saves every hit with its numbers as Excel.`,
+      },
+      {
+        heading: 'How reliable it is',
+        body: `GBX uses the same method and scoring as NCBI BLAST (word seeds, BLOSUM62 with gaps 11/1 for proteins, +2/−3 with gaps 5/2 for DNA, Smith–Waterman alignment, Karlin–Altschul E-values). Tested against BLAST+ 2.12 on 200 E. coli proteins searched in Salmonella: the best hit was the same for every protein, the scores within ~1.5 %, and 95 % of BLAST's hits were found (the others had E-values near the threshold). For a publication, confirm key results with BLAST at NCBI.
+- Very large searches (thousands of genes against several genomes) take minutes; BLAST+ itself is faster for whole-proteome comparisons.`,
+      },
+    ],
+  },
+  {
+    id: 'genome-tabs',
+    group: 'Start',
+    title: 'Several genomes at once',
+    summary: 'Open more genomes in tabs, like the sheets of a workbook, and switch between them without closing anything.',
+    sections: [
+      {
+        heading: 'Tabs',
+        body: `Click **+ Genome** (next to the colour legend, or after the tabs) or simply **Open file** again: the new genome opens in its own tab above the view and the others stay open, each with its own samples, tracks, selection and position. Click a tab to switch; **×** closes that genome. Opening a file that is already open just shows its tab.
+- Search similar genes across the open genomes in the **Similar sequences** tab.
+- A project file (.gbx) saves the genome shown and its samples; save one project per genome.`,
       },
     ],
   },

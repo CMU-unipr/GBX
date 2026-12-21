@@ -1479,13 +1479,15 @@
     const x0 = Math.max(leftmost.a, 0);
     const x1 = Math.min(rightmost.b, width);
     hits.push({ x0, x1: Math.max(x1, x0 + 2), y0, y1: y0 + glyphH, f });
-    if (picks.ids.length > 1 && picks.ids.includes(f.id)) {
-      // part of a multiple selection: a ring around the glyph
+    if (picks.ids.length && picks.ids.includes(f.id)) {
+      // ticked in the gene list (or Ctrl/⌘-clicked): an amber frame, easy to spot among the neighbours
       ctx.save();
-      ctx.strokeStyle = P.ink;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 2]);
-      ctx.strokeRect(x0 - 2, y0 - 2, Math.max(x1, x0 + 2) - x0 + 4, glyphH + 4);
+      const w = Math.max(x1, x0 + 2) - x0;
+      ctx.fillStyle = P.dark ? 'rgba(255, 201, 74, 0.22)' : 'rgba(242, 169, 0, 0.2)';
+      ctx.fillRect(x0 - 3, y0 - 3, w + 6, glyphH + 6);
+      ctx.strokeStyle = P.dark ? '#ffc94a' : '#d99400';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x0 - 3, y0 - 3, w + 6, glyphH + 6);
       ctx.restore();
     }
     // label: inside when it fits, otherwise after the glyph if packing left room
@@ -1580,8 +1582,7 @@
           schedule();
           return;
         }
-        if (f) setPicks([f.id]);
-        else clearPicks();
+        // a plain click only shows the gene: the ticked selection is kept
         if (f || app.selected !== null) selectFeature(f ? f.id : null);
         else app.region = null;
         // move the sequence pane: to the start codon of a clicked gene, or to the clicked base

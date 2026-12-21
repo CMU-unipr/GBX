@@ -317,12 +317,12 @@ with sync_playwright() as p:
         bar = gl.locator('.selbar')
         assert '2 selected' in bar.inner_text(), bar.inner_text()
         with pg.expect_download() as d:
-            bar.get_by_role('button', name='Save DNA FASTA').click()
+            bar.get_by_role('button', name='DNA FASTA', exact=True).click()
         fa = open(d.value.path()).read()
         assert fa.count('>') == 2 and set(fa.replace('\n', '').split(']')[-1]) <= set('ACGTN'), fa[:200]
         rows.nth(0).click(button='right'); pg.wait_for_timeout(300)
         menu = pg.locator('[role=menu][aria-label="Selected features"]')
-        assert '2 features' in menu.inner_text(), menu.inner_text()
+        assert '2 selected features' in menu.inner_text(), menu.inner_text()
         with pg.expect_download() as d:
             menu.get_by_role('menuitem', name='Save protein FASTA…').click()
         faa = open(d.value.path()).read()
@@ -342,6 +342,44 @@ with sync_playwright() as p:
         pg.keyboard.press('Escape')
         assert folded
     run(pg, 'gene list: multi-select, FASTA export, fold coverage', gene_list)
+
+    def gene_tools():
+        tab(pg, 'Genes')
+        gl = pg.locator('section[aria-label="Gene list"]')
+        gl.locator('input[type=search]').fill(''); pg.wait_for_timeout(200)
+        # select genes from a pasted list of locus tags (one unknown)
+        gl.get_by_role('button', name='Select from a list…').click(); pg.wait_for_timeout(300)
+        pg.locator('dialog textarea').fill('locus_tag\nTSY01_00035\nTSY01_00050\nNOT_A_GENE')
+        pg.locator('dialog button.primary').click(); pg.wait_for_timeout(500)
+        res = pg.locator('dialog .res').inner_text()
+        assert '2 genes selected' in res and 'NOT_A_GENE' in res, res
+        pg.get_by_role('button', name='Close', exact=True).click(); pg.wait_for_timeout(300)
+        assert gl.locator('.row').count() == 2, 'only the selected genes are listed'
+        gl.get_by_role('button', name='Next selected gene').click(); pg.wait_for_timeout(400)
+        # Excel table of the selection
+        with pg.expect_download() as d:
+            gl.get_by_role('button', name='Table (Excel)').click()
+        import openpyxl
+        ws = openpyxl.load_workbook(open(d.value.path(), 'rb')).active
+        assert ws.max_row == 3 and ws.cell(1, 1).value == 'Locus tag' and ws.cell(2, 18).value, [c.value for c in ws[2]][:5]
+        # qPCR primers for both genes
+        gl.get_by_role('button', name='qPCR primers', exact=True).click(); pg.wait_for_timeout(2500)
+        dlg = pg.locator('dialog[open]')
+        assert '2 of 2 genes have a pair' in dlg.inner_text(), dlg.inner_text()[:300]
+        dlg.get_by_role('button', name='Close', exact=True).click(); pg.wait_for_timeout(300)
+        # similar proteins (BLAST-like) in the open genome
+        gl.get_by_role('button', name='Find similar').click(); pg.wait_for_timeout(2500)
+        sp = pg.locator('section[aria-label="Similar sequences"]')
+        assert 'hits for' in sp.inner_text() or 'no hit' in sp.inner_text(), sp.inner_text()[:300]
+        sp.get_by_label('hide the query gene itself').uncheck(); pg.wait_for_timeout(200)
+        assert '100.0 %' in sp.inner_text(), 'each gene finds itself'
+        sp.locator('tr.hit').first.evaluate('el => el.click()'); pg.wait_for_timeout(400)
+        sp.locator('tr.hit button.tw').first.evaluate('el => el.click()'); pg.wait_for_timeout(300)
+        assert 'Query ' in sp.locator('pre.aln').first.inner_text()
+        sp.get_by_label('hide the query gene itself').check()
+        tab(pg, 'Genes')
+        gl.get_by_role('button', name='Clear selection').click(); pg.wait_for_timeout(200)
+    run(pg, 'gene tools: list selection, Excel table, primers, similar sequences', gene_tools)
 
     def update_check():
         # a faked GitHub answer: a newer release must show the download notice
@@ -386,6 +424,25 @@ with sync_playwright() as p:
         assert str(z) in ('1.5',), z
         pg.get_by_role('button', name='Settings').click()
     run(pg, 'settings: interface size', settings_scale)
+
+    def genome_tabs():
+        # a second genome (opened through the engine, as the desktop "Open file" does), then the app reloads
+        pg.evaluate("p => fetch('/api/open_path', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: p})})",
+                    os.path.abspath('testdata/small_multi.gbk'))
+        pg.wait_for_timeout(1500)
+        pg.reload(); pg.wait_for_timeout(5000)
+        t = pg.locator('.gtab button[role=tab]')
+        assert t.count() == 2, t.all_inner_texts()
+        first = pg.locator('footer.status .file').inner_text()
+        t.nth(0).click(); pg.wait_for_timeout(1200)
+        other = pg.locator('footer.status .file').inner_text()
+        assert other != first, (first, other)
+        st = pg.get_by_role('tab', name=re.compile('^Samples')).first.inner_text()
+        assert '6' in st, ('the 6 samples of the example come back with its tab', st)
+        t.nth(1).click(); pg.wait_for_timeout(800)
+        pg.locator('.gtab').nth(1).locator('button.x').click(); pg.wait_for_timeout(1200)
+        assert pg.locator('.gtab').count() == 0, 'one genome left: no tab strip'
+    run(pg, 'several genomes in tabs: switch and close', genome_tabs)
 
     pg.screenshot(path=os.path.join(args.out, 'final.png'))
     b.close()

@@ -27,6 +27,10 @@ pub struct LoadedGenome {
     pub count_model: CountModel,
     /// 12-mer index for primer specificity, built on first use.
     pub kmers: std::sync::OnceLock<Option<crate::primer::KmerIndex>>,
+    /// proteins of the CDS with a word index, for similarity searches (built on first use)
+    pub proteins: std::sync::OnceLock<crate::homology::ProteinDb>,
+    /// encoded DNA of each record, for nucleotide similarity searches
+    pub dna_codes: std::sync::OnceLock<Vec<Vec<u8>>>,
 }
 
 impl LoadedGenome {
@@ -71,6 +75,8 @@ impl LoadedGenome {
             by_start,
             count_model,
             kmers: std::sync::OnceLock::new(),
+            proteins: std::sync::OnceLock::new(),
+            dna_codes: std::sync::OnceLock::new(),
         }
     }
 }
@@ -217,6 +223,24 @@ struct BinsArg {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct TableArg {
+    genome_id: u32,
+    ids: Vec<u32>,
+    /// "xlsx", "csv" or "tsv"
+    format: String,
+    /// write here; empty = return the bytes (base64) for a browser download
+    #[serde(default)]
+    path: String,
+    #[serde(default = "yes")]
+    sequences: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct FastaArg {
     genome_id: u32,
     ids: Vec<u32>,
@@ -336,6 +360,47 @@ struct RescanArg {
     genome_id: u32,
     min_mapq: u8,
     count_multimapping: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HomologyArg {
+    /// queries from features of this genome …
+    #[serde(default)]
+    genome_id: Option<u32>,
+    #[serde(default)]
+    ids: Vec<u32>,
+    /// … and/or pasted FASTA
+    #[serde(default)]
+    fasta: String,
+    /// "protein", "dna" or "auto" (pasted sequences)
+    molecule: String,
+    /// genomes to search (empty = all open genomes)
+    #[serde(default)]
+    targets: Vec<u32>,
+    #[serde(default)]
+    evalue: Option<f64>,
+    #[serde(default)]
+    max_hits: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PrimerBatchArg {
+    genome_id: u32,
+    ids: Vec<u32>,
+    #[serde(default)]
+    settings: Option<crate::primer::PrimerSettings>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct XlsxArg {
+    sheet: String,
+    headers: Vec<String>,
+    rows: Vec<Vec<Value>>,
+    #[serde(default)]
+    path: String,
 }
 
 #[derive(Deserialize)]
@@ -685,6 +750,17 @@ impl State {
                 let csv = features_csv(&g, a.ids.as_deref());
                 std::fs::write(&a.path, csv).map_err(|e| format!("cannot write '{}': {}", a.path, e))?;
                 Ok(Value::Null)
+            }
+            "features_table" => {
+                let a: TableArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let (bytes, n) = features_table(&g, &a.ids, &a.format, a.sequences)?;
+                if a.path.is_empty() {
+                    Ok(json!({ "count": n, "base64": encode_base64(&bytes) }))
+                } else {
+                    std::fs::write(&a.path, &bytes).map_err(|e| format!("cannot write '{}': {}", a.path, e))?;
+                    Ok(json!({ "count": n }))
+                }
             }
             "features_csv" => {
                 let a: ExportArg = parse(args)?;
@@ -1129,6 +1205,61 @@ impl State {
                 let pairs = crate::primer::design(&g.genome, ix.as_ref(), record, start, end, &settings)?;
                 Ok(json!({"record": record, "start": start, "end": end, "pairs": pairs}))
             }
+            "homology_search" => {
+                let a: HomologyArg = parse(args)?;
+                let targets: Vec<Arc<LoadedGenome>> = {
+                    let map = self.genomes.lock().unwrap();
+                    let mut ids: Vec<u32> = if a.targets.is_empty() { map.keys().copied().collect() } else { a.targets.clone() };
+                    ids.sort();
+                    ids.iter().filter_map(|id| map.get(id).cloned()).collect()
+                };
+                if targets.is_empty() {
+                    return Err("no genome to search: open one first".into());
+                }
+                let source = match a.genome_id {
+                    Some(id) => Some(self.get(id)?),
+                    None => None,
+                };
+                homology_search(source.as_deref(), &a, &targets)
+            }
+            "design_primers_batch" => {
+                // best qPCR pair for each gene (the same design as for one gene)
+                let a: PrimerBatchArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let total: u64 = g.genome.records.iter().map(|r| r.sequence.len() as u64).sum();
+                let ix = g
+                    .kmers
+                    .get_or_init(|| if total <= 60_000_000 { Some(crate::primer::KmerIndex::build(&g.genome)) } else { None });
+                let settings = a.settings.unwrap_or_default();
+                let mut out = Vec::new();
+                for &fid in a.ids.iter().take(2000) {
+                    let Some(f) = g.genome.features.get(fid as usize) else { continue };
+                    let label = f.qualifier("locus_tag").map(str::to_string).unwrap_or_else(|| f.name.clone());
+                    let res = crate::primer::design(&g.genome, ix.as_ref(), f.record as usize, f.location.min_start(), f.location.max_end(), &settings);
+                    let (pair, error) = match res {
+                        Ok(p) if !p.is_empty() => (serde_json::to_value(&p[0]).unwrap_or(Value::Null), Value::Null),
+                        Ok(_) => (Value::Null, json!("no primer pair meets the conditions inside this gene")),
+                        Err(e) => (Value::Null, json!(e)),
+                    };
+                    out.push(json!({
+                        "id": fid, "label": label, "gene": f.qualifier("gene").unwrap_or(""),
+                        "product": f.qualifier("product").unwrap_or(""), "record": f.record,
+                        "start": f.location.min_start(), "end": f.location.max_end(), "pair": pair, "error": error,
+                    }));
+                }
+                Ok(Value::Array(out))
+            }
+            "write_xlsx" => {
+                // any table from the interface as an Excel workbook
+                let a: XlsxArg = parse(args)?;
+                let bytes = simple_xlsx(&a.sheet, &a.headers, &a.rows)?;
+                if a.path.is_empty() {
+                    Ok(json!({ "base64": encode_base64(&bytes) }))
+                } else {
+                    std::fs::write(&a.path, &bytes).map_err(|e| format!("cannot write '{}': {}", a.path, e))?;
+                    Ok(Value::Null)
+                }
+            }
             "read_text" => {
                 let a: PathArg = parse(args)?;
                 let meta = std::fs::metadata(&a.path).map_err(|e| format!("cannot read '{}': {}", a.path, e))?;
@@ -1465,6 +1596,332 @@ pub fn features_csv(g: &LoadedGenome, ids: Option<&[u32]>) -> String {
                 push(f);
             }
         }
+    }
+    out
+}
+
+const TABLE_COLUMNS: [&str; 19] = [
+    "Locus tag", "Gene", "Product", "Contig", "Type", "Start", "End", "Strand", "Length (nt)", "Protein length (aa)",
+    "Pseudo", "Old locus tag", "Protein ID", "EC number", "db_xref", "Note", "Location", "DNA sequence", "Protein sequence",
+];
+
+/// Table of features (one row each) with their annotation and sequences,
+/// as an Excel workbook or CSV/TSV text. Returns (file bytes, rows).
+pub fn features_table(g: &LoadedGenome, ids: &[u32], format: &str, sequences: bool) -> Result<(Vec<u8>, usize), String> {
+    let gen = &g.genome;
+    let cols = if sequences { TABLE_COLUMNS.len() } else { TABLE_COLUMNS.len() - 2 };
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for &id in ids.iter().take(200_000) {
+        let Some(f) = gen.features.get(id as usize) else { continue };
+        let rec = &gen.records[f.record as usize];
+        let all = |k: &str| f.qualifiers.iter().filter(|(q, _)| q == k).map(|(_, v)| v.trim()).collect::<Vec<_>>().join("; ");
+        let strand = match f.location.strand() {
+            Strand::Forward => "+",
+            Strand::Reverse => "-",
+            Strand::Unknown => ".",
+        };
+        let nt = if rec.sequence.is_empty() { Vec::new() } else { seq::extract(&rec.sequence, &f.location) };
+        let (prot, _, _) = feature_protein(f, &nt);
+        let mut row = vec![
+            all("locus_tag"),
+            all("gene"),
+            all("product"),
+            rec.name.clone(),
+            f.kind.clone(),
+            (f.location.min_start() + 1).to_string(),
+            f.location.max_end().to_string(),
+            strand.to_string(),
+            f.location.spliced_len().to_string(),
+            if prot.is_empty() { String::new() } else { prot.trim_end_matches('*').len().to_string() },
+            if f.is_pseudo() { "yes".into() } else { String::new() },
+            all("old_locus_tag"),
+            all("protein_id"),
+            all("EC_number"),
+            all("db_xref"),
+            all("note"),
+            f.location_text.clone(),
+        ];
+        if sequences {
+            row.push(String::from_utf8_lossy(&nt).into_owned());
+            row.push(prot);
+        }
+        rows.push(row);
+    }
+    let n = rows.len();
+    match format {
+        "csv" | "tsv" => {
+            let sep = if format == "tsv" { "\t" } else { "," };
+            let field = |v: &str| -> String {
+                if format == "tsv" {
+                    v.replace(['\t', '\n', '\r'], " ")
+                } else {
+                    csv_field(v)
+                }
+            };
+            let mut out = String::new();
+            out.push_str(&TABLE_COLUMNS[..cols].iter().map(|c| field(c)).collect::<Vec<_>>().join(sep));
+            out.push('\n');
+            for r in &rows {
+                out.push_str(&r.iter().map(|c| field(c)).collect::<Vec<_>>().join(sep));
+                out.push('\n');
+            }
+            Ok((out.into_bytes(), n))
+        }
+        "xlsx" => {
+            use rust_xlsxwriter::{Format, Workbook};
+            let mut wb = Workbook::new();
+            let ws = wb.add_worksheet();
+            ws.set_name("Genes").map_err(|e| e.to_string())?;
+            let bold = Format::new().set_bold();
+            let mono = Format::new().set_font_name("Consolas");
+            for (c, h) in TABLE_COLUMNS[..cols].iter().enumerate() {
+                ws.write_string_with_format(0, c as u16, *h, &bold).map_err(|e| e.to_string())?;
+            }
+            const NUMERIC: [usize; 4] = [5, 6, 8, 9];
+            for (i, r) in rows.iter().enumerate() {
+                let row = (i + 1) as u32;
+                for (c, v) in r.iter().enumerate() {
+                    if v.is_empty() {
+                        continue;
+                    }
+                    let col = c as u16;
+                    if NUMERIC.contains(&c) {
+                        if let Ok(x) = v.parse::<f64>() {
+                            ws.write_number(row, col, x).map_err(|e| e.to_string())?;
+                            continue;
+                        }
+                    }
+                    if c >= 17 {
+                        // an Excel cell holds at most 32,767 characters
+                        let text = if v.len() > 32_767 { format!("(too long for one Excel cell: {} letters; use the FASTA export)", v.len()) } else { v.clone() };
+                        ws.write_string_with_format(row, col, &text, &mono).map_err(|e| e.to_string())?;
+                    } else {
+                        ws.write_string(row, col, v).map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+            let widths = [16.0, 9.0, 40.0, 14.0, 7.0, 10.0, 10.0, 6.0, 10.0, 10.0, 7.0, 14.0, 14.0, 11.0, 24.0, 30.0, 24.0, 40.0, 40.0];
+            for (c, w) in widths.iter().take(cols).enumerate() {
+                ws.set_column_width(c as u16, *w).map_err(|e| e.to_string())?;
+            }
+            ws.set_freeze_panes(1, 1).map_err(|e| e.to_string())?;
+            if n > 0 {
+                ws.autofilter(0, 0, n as u32, (cols - 1) as u16).map_err(|e| e.to_string())?;
+            }
+            let bytes = wb.save_to_buffer().map_err(|e| e.to_string())?;
+            Ok((bytes, n))
+        }
+        other => Err(format!("unknown table format '{other}' (use xlsx, csv or tsv)")),
+    }
+}
+
+fn protein_db(g: &LoadedGenome) -> &crate::homology::ProteinDb {
+    g.proteins.get_or_init(|| {
+        let mut items = Vec::new();
+        for f in g.genome.features.iter().filter(|f| f.kind == "CDS") {
+            let rec = &g.genome.records[f.record as usize];
+            let nt = if rec.sequence.is_empty() { Vec::new() } else { seq::extract(&rec.sequence, &f.location) };
+            let (p, _, _) = feature_protein(f, &nt);
+            if !p.is_empty() {
+                items.push((f.id, p));
+            }
+        }
+        crate::homology::ProteinDb::build(items)
+    })
+}
+
+fn dna_codes(g: &LoadedGenome) -> &Vec<Vec<u8>> {
+    g.dna_codes.get_or_init(|| g.genome.records.iter().map(|r| crate::homology::encode_dna(&r.sequence)).collect())
+}
+
+/// The feature that best covers a DNA hit (protein-coding and RNA genes first).
+fn feature_at(g: &LoadedGenome, record: usize, start: u64, end: u64) -> Option<u32> {
+    let ix = g.indexes.get(record)?;
+    let mut best: Option<(u64, u8, u32)> = None;
+    for fid in ix.query(start, end) {
+        let f = &g.genome.features[fid as usize];
+        let rank = match f.kind.as_str() {
+            "CDS" | "rRNA" | "tRNA" | "ncRNA" | "tmRNA" => 2,
+            "gene" => 1,
+            "source" => continue,
+            _ => 0,
+        };
+        let ov = end.min(f.location.max_end()).saturating_sub(start.max(f.location.min_start()));
+        if ov == 0 {
+            continue;
+        }
+        if best.map_or(true, |(o, r, _)| (rank, ov) > (r, o)) {
+            best = Some((ov, rank, fid));
+        }
+    }
+    best.map(|b| b.2)
+}
+
+/// BLAST-like search of genes (or pasted sequences) against the open genomes.
+fn homology_search(source: Option<&LoadedGenome>, a: &HomologyArg, targets: &[Arc<LoadedGenome>]) -> Result<Value, String> {
+    use crate::homology as h;
+    let max_e = a.evalue.unwrap_or(1e-5).max(0.0);
+    let max_hits = a.max_hits.unwrap_or(50).clamp(1, 1000);
+    // queries: (label, description, letters, is protein, source feature)
+    let mut queries: Vec<(String, String, String, bool, Option<(u32, u32)>)> = Vec::new();
+    if let Some(g) = source {
+        for &id in a.ids.iter().take(5000) {
+            let Some(f) = g.genome.features.get(id as usize) else { continue };
+            let rec = &g.genome.records[f.record as usize];
+            let label = f.qualifier("locus_tag").map(str::to_string).unwrap_or_else(|| f.name.clone());
+            let desc = f.qualifier("product").unwrap_or("").to_string();
+            let nt = if rec.sequence.is_empty() { Vec::new() } else { seq::extract(&rec.sequence, &f.location) };
+            if a.molecule == "protein" {
+                let (p, _, _) = feature_protein(f, &nt);
+                if !p.is_empty() {
+                    queries.push((label, desc, p, true, Some((g.id, id))));
+                }
+            } else if !nt.is_empty() {
+                queries.push((label, desc, String::from_utf8_lossy(&nt).into_owned(), false, Some((g.id, id))));
+            }
+        }
+    }
+    for (name, sq) in h::parse_fasta(&a.fasta).into_iter().take(5000) {
+        let is_prot = match a.molecule.as_str() {
+            "protein" => true,
+            "dna" => false,
+            _ => !h::looks_like_dna(&sq),
+        };
+        let mut parts = name.splitn(2, char::is_whitespace);
+        let label = parts.next().unwrap_or("query").to_string();
+        let desc = parts.next().unwrap_or("").to_string();
+        queries.push((label, desc, sq, is_prot, None));
+    }
+    if queries.is_empty() {
+        return Err(if a.molecule == "protein" { "nothing to search: no protein among the chosen genes (only CDS have one), and no sequence pasted".into() } else { "nothing to search: no DNA sequence".into() });
+    }
+    let need_prot = queries.iter().any(|q| q.3);
+    let need_dna = queries.iter().any(|q| !q.3);
+    let pdbs: Vec<&h::ProteinDb> = if need_prot { targets.iter().map(|g| protein_db(g)).collect() } else { Vec::new() };
+    let ndbs: Vec<Vec<Vec<u8>>> = if need_dna { targets.iter().map(|g| dna_codes(g).clone()).collect() } else { Vec::new() };
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(8);
+    let chunk = queries.len().div_ceil(threads).max(1);
+    let results: Vec<Vec<h::Hit>> = std::thread::scope(|sc| {
+        let handles: Vec<_> = queries
+            .chunks(chunk)
+            .map(|qs| {
+                let (pdbs, ndbs) = (&pdbs, &ndbs);
+                sc.spawn(move || {
+                    qs.iter()
+                        .map(|q| {
+                            if q.3 {
+                                h::search_protein(&h::encode_protein(q.2.trim_end_matches('*').as_bytes()), pdbs, max_e, max_hits)
+                            } else {
+                                h::search_dna(&h::encode_dna(q.2.as_bytes()), ndbs, max_e, max_hits)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
+    });
+    let mut out = Vec::new();
+    for (q, hits) in queries.iter().zip(results) {
+        let qlen = q.2.trim_end_matches('*').len();
+        let mut rows = Vec::new();
+        for hit in hits {
+            let g = &targets[hit.db];
+            let (fid, record, start, end, strand, slen) = if q.3 {
+                let db = protein_db(g);
+                let fid = db.ids[hit.target];
+                let f = &g.genome.features[fid as usize];
+                let st = if f.location.strand() == crate::model::Strand::Reverse { -1 } else { 1 };
+                (Some(fid), f.record as usize, f.location.min_start(), f.location.max_end(), st, db.seqs[hit.target].len())
+            } else {
+                let (s0, s1) = (hit.aln.s_start as u64, hit.aln.s_end as u64);
+                (feature_at(g, hit.target, s0, s1), hit.target, s0, s1, hit.strand as i32, g.genome.records[hit.target].sequence.len())
+            };
+            let f = fid.map(|i| &g.genome.features[i as usize]);
+            let al = hit.aln.length.max(1);
+            let same = q.4.is_some_and(|(sg, sf)| sg == g.id && Some(sf) == fid);
+            rows.push(json!({
+                "genomeId": g.id, "genome": g.genome.name, "record": record, "recordName": g.genome.records[record].name,
+                "featureId": fid, "locusTag": f.and_then(|f| f.qualifier("locus_tag")).unwrap_or(""),
+                "gene": f.and_then(|f| f.qualifier("gene")).unwrap_or(""), "product": f.and_then(|f| f.qualifier("product")).unwrap_or(""),
+                "kind": f.map(|f| f.kind.as_str()).unwrap_or(""),
+                "start": start, "end": end, "strand": strand, "self": same,
+                "identity": 100.0 * hit.aln.identities as f64 / al as f64,
+                "positives": 100.0 * hit.aln.positives as f64 / al as f64,
+                "alnLen": hit.aln.length, "gaps": hit.aln.gaps,
+                "qStart": hit.aln.q_start + 1, "qEnd": hit.aln.q_end,
+                "sStart": hit.aln.s_start + 1, "sEnd": hit.aln.s_end, "subjectLen": slen,
+                "qCov": 100.0 * (hit.aln.q_end - hit.aln.q_start) as f64 / qlen.max(1) as f64,
+                "sCov": if q.3 { 100.0 * (hit.aln.s_end - hit.aln.s_start) as f64 / slen.max(1) as f64 } else { Value::Null.as_f64().unwrap_or(f64::NAN) },
+                "evalue": hit.evalue, "bits": hit.bits, "score": hit.aln.score,
+                "alignment": hit.aln.text(),
+            }));
+        }
+        out.push(json!({
+            "label": q.0, "description": q.1, "length": qlen, "molecule": if q.3 { "protein" } else { "dna" },
+            "sourceGenome": q.4.map(|x| x.0), "sourceFeature": q.4.map(|x| x.1), "hits": rows,
+        }));
+    }
+    Ok(json!({
+        "queries": out,
+        "searched": targets.iter().map(|g| json!({ "id": g.id, "name": g.genome.name, "proteins": if need_prot { protein_db(g).ids.len() } else { 0 } })).collect::<Vec<_>>(),
+    }))
+}
+
+/// A plain table (numbers stay numbers) as an .xlsx workbook.
+pub fn simple_xlsx(sheet: &str, headers: &[String], rows: &[Vec<Value>]) -> Result<Vec<u8>, String> {
+    use rust_xlsxwriter::{Format, Workbook};
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    let name: String = sheet.chars().filter(|c| !"[]:*?/\\".contains(*c)).take(31).collect();
+    ws.set_name(if name.is_empty() { "Sheet1" } else { &name }).map_err(|e| e.to_string())?;
+    let bold = Format::new().set_bold();
+    let mut widths: Vec<usize> = headers.iter().map(|h| h.len()).collect();
+    for (c, h) in headers.iter().enumerate() {
+        ws.write_string_with_format(0, c as u16, h, &bold).map_err(|e| e.to_string())?;
+    }
+    for (i, r) in rows.iter().enumerate() {
+        for (c, v) in r.iter().enumerate().take(16_000) {
+            let (row, col) = ((i + 1) as u32, c as u16);
+            match v {
+                Value::Number(n) => {
+                    ws.write_number(row, col, n.as_f64().unwrap_or(0.0)).map_err(|e| e.to_string())?;
+                }
+                Value::Null => {}
+                Value::String(t) => {
+                    let t: String = t.chars().take(32_767).collect();
+                    if let Some(w) = widths.get_mut(c) {
+                        *w = (*w).max(t.chars().count().min(60));
+                    }
+                    ws.write_string(row, col, &t).map_err(|e| e.to_string())?;
+                }
+                other => {
+                    ws.write_string(row, col, other.to_string()).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    for (c, w) in widths.iter().enumerate() {
+        ws.set_column_width(c as u16, (*w as f64 + 2.0).clamp(6.0, 62.0)).map_err(|e| e.to_string())?;
+    }
+    ws.set_freeze_panes(1, 0).map_err(|e| e.to_string())?;
+    if !rows.is_empty() && !headers.is_empty() {
+        ws.autofilter(0, 0, rows.len() as u32, (headers.len() - 1) as u16).map_err(|e| e.to_string())?;
+    }
+    wb.save_to_buffer().map_err(|e| e.to_string())
+}
+
+/// Standard base64 with padding.
+pub fn encode_base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
     }
     out
 }

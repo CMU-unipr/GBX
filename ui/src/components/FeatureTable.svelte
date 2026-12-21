@@ -5,7 +5,9 @@
   import { num, strandSymbol } from '../lib/format';
   import type { TableRow } from '../lib/types';
   import HelpButton from './HelpButton.svelte';
-  import { picks, setPicks, togglePick, clearPicks, openFeatureMenu, saveFasta, listHooks, addKey } from '../lib/selection.svelte';
+  import { picks, setPicks, togglePick, clearPicks, openFeatureMenu, saveFasta, saveTable, listHooks, addKey, geneTools } from '../lib/selection.svelte';
+  import SelectFromList from './SelectFromList.svelte';
+  import { searchSimilar } from '../lib/homology.svelte';
 
   const ROW_H = 27;
   let rows = $state<TableRow[]>([]);
@@ -16,6 +18,9 @@
   let scope = $state<'all' | 'record'>('record');
   /** scroll the list to the genes in view whenever the view moves */
   let follow = $state(true);
+  /** show only the ticked genes */
+  let onlyPicked = $state(false);
+  let listOpen = $state(false);
   let sortKey = $state<keyof TableRow | ''>('');
   let sortDir = $state(1);
   let scroller: HTMLDivElement;
@@ -37,12 +42,17 @@
 
   // rows that the type and contig choices allow (the denominator of "N of M"):
   // 'source' features are never listed, and a gene drawn with its CDS counts once
+  const pickSet = $derived(new Set(picks.ids));
+  $effect(() => {
+    if (!picks.ids.length) onlyPicked = false;
+  });
   const base = $derived.by(() => {
     const merge = app.settings.mergeGenes;
     return rows.filter((r) => {
       if (r.kind === 'source' && kind !== 'source') return false;
       if (kind ? r.kind !== kind : merge && r.hasChild) return false;
       if (scope === 'record' && r.record !== app.record) return false;
+      if (onlyPicked && !pickSet.has(r.id)) return false;
       return true;
     });
   });
@@ -117,22 +127,88 @@
     }
   });
 
+  // A plain click shows the gene; ticks (the selection) change only with the
+  // checkbox, Ctrl/⌘-click, Shift-click, Ctrl/⌘+A or "Select from a list".
   function rowClick(e: MouseEvent, r: TableRow) {
     if (addKey(e)) {
+      // the gene shown so far joins the selection too, so click + Ctrl-click selects two
+      if (!picks.ids.length && app.selected !== null && app.selected !== r.id && filtered.some((x) => x.id === app.selected)) setPicks([app.selected]);
       togglePick(r.id);
       return;
     }
-    if (e.shiftKey && picks.anchor !== null) {
-      const a = filtered.findIndex((x) => x.id === picks.anchor);
+    const anchor = picks.anchor ?? app.selected;
+    if (e.shiftKey && anchor !== null) {
+      const a = filtered.findIndex((x) => x.id === anchor);
       const b = filtered.findIndex((x) => x.id === r.id);
       if (a >= 0 && b >= 0) {
         const [lo, hi] = a < b ? [a, b] : [b, a];
-        setPicks(filtered.slice(lo, hi + 1).map((x) => x.id), picks.anchor);
+        setPicks([...picks.ids, ...filtered.slice(lo, hi + 1).map((x) => x.id)], anchor);
         return;
       }
     }
-    setPicks([r.id]);
     open(r);
+  }
+  function tick(e: Event, r: TableRow) {
+    e.stopPropagation();
+    togglePick(r.id);
+  }
+  const allTicked = $derived(filtered.length > 0 && filtered.every((r) => pickSet.has(r.id)));
+  const someTicked = $derived(!allTicked && filtered.some((r) => pickSet.has(r.id)));
+  function tickAll() {
+    if (allTicked) {
+      const out = new Set(filtered.map((r) => r.id));
+      setPicks(picks.ids.filter((id) => !out.has(id)));
+    } else setPicks([...picks.ids, ...filtered.map((r) => r.id)]);
+  }
+  /** go to the previous/next ticked gene along the genome */
+  function stepPick(dir: 1 | -1) {
+    const list = rows.filter((r) => pickSet.has(r.id)).sort((a, b) => a.record - b.record || a.start - b.start);
+    if (!list.length) return;
+    const cur = list.findIndex((r) => r.id === app.selected);
+    let j: number;
+    if (cur >= 0) j = (cur + dir + list.length) % list.length;
+    else {
+      const mid = (app.start + app.end) / 2;
+      const after = list.findIndex((r) => r.record > app.record || (r.record === app.record && r.start > mid));
+      j = dir === 1 ? (after < 0 ? 0 : after) : (after <= 0 ? list.length - 1 : after - 1);
+    }
+    if (scope === 'record' && list[j].record !== app.record) scope = 'all';
+    open(list[j]);
+  }
+  /** ticks the genes named in a pasted or loaded list; returns what was not found */
+  function selectNames(names: string[], add: boolean): { found: number; missing: string[]; contigs: number } {
+    const index = new Map<string, number[]>();
+    const put = (k: string, id: number) => {
+      if (!k) return;
+      const key = k.toLowerCase();
+      const v = index.get(key);
+      if (v) v.push(id);
+      else index.set(key, [id]);
+    };
+    // genes drawn together with their CDS are listed once (as the CDS): match the listed row
+    const listed = rows.filter((r) => r.kind !== 'source' && !(app.settings.mergeGenes && r.hasChild));
+    for (const r of listed) {
+      put(r.locusTag, r.id);
+      if (r.gene) put(r.gene, r.id);
+      if (r.name && r.name !== r.locusTag) put(r.name, r.id);
+    }
+    const ids: number[] = [];
+    const missing: string[] = [];
+    for (const n of names) {
+      const hit = index.get(n.toLowerCase());
+      if (hit) ids.push(...hit);
+      else missing.push(n);
+    }
+    setPicks(add ? [...picks.ids, ...ids] : ids);
+    const recs = new Set(listed.filter((r) => ids.includes(r.id)).map((r) => r.record));
+    if (recs.size > 1 || (recs.size === 1 && !recs.has(app.record))) scope = 'all';
+    if (ids.length) {
+      onlyPicked = true;
+      sortKey = '';
+      const firstRow = listed.filter((r) => ids.includes(r.id)).sort((a, b) => a.record - b.record || a.start - b.start)[0];
+      if (firstRow) open(firstRow);
+    }
+    return { found: new Set(ids).size, missing, contigs: recs.size };
   }
   function selectAll() {
     setPicks(filtered.map((r) => r.id), filtered[0]?.id ?? null);
@@ -167,7 +243,7 @@
       selectAll();
       return;
     }
-    if (e.key === 'Escape' && picks.ids.length > 1) {
+    if (e.key === 'Escape' && picks.ids.length) {
       e.preventDefault();
       clearPicks();
       return;
@@ -177,8 +253,7 @@
     const i = filtered.findIndex((r) => r.id === app.selected);
     const j = Math.max(0, Math.min(filtered.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
     if (filtered[j]) {
-      if (e.shiftKey) setPicks([...picks.ids, filtered[j].id], picks.anchor);
-      else setPicks([filtered[j].id]);
+      if (e.shiftKey) setPicks([...picks.ids, filtered[i]?.id ?? filtered[j].id, filtered[j].id], picks.anchor);
       open(filtered[j]);
     }
   }
@@ -199,6 +274,7 @@
         <option value="record">Only {app.genome?.records[app.record]?.name}</option>
       </select>
     {/if}
+    <button onclick={() => (listOpen = true)} title="Paste or open a list of locus tags (or gene names): those genes are ticked and highlighted in the genome view">Select from a list…</button>
     <label class="follow" title="Scroll the list to the genes shown in the genome view whenever the view moves"><input type="checkbox" bind:checked={follow} /> Follow the view</label>
     <span class="count" title="Features listed / features of the chosen type and contig. Genes drawn together with their CDS are listed once (as the CDS).">{filtered.length === base.length ? `${num(base.length)} features` : `${num(filtered.length)} of ${num(base.length)}`}</span>
     <button onclick={onExport} disabled={!filtered.length} title="Save the listed features as a table (CSV) for Excel">Export CSV</button>
@@ -207,14 +283,22 @@
   {#if picks.ids.length}
     <div class="selbar" role="status">
       <b>{num(picks.ids.length)} selected</b>
-      <span class="dim hint">Ctrl/⌘-click adds or removes, Shift-click selects a range, Ctrl/⌘+A all listed, right-click for more</span>
+      <button class="icon sm" onclick={() => stepPick(-1)} title="Previous selected gene along the genome" aria-label="Previous selected gene">◀</button>
+      <button class="icon sm" onclick={() => stepPick(1)} title="Next selected gene along the genome (to look at its neighbours)" aria-label="Next selected gene">▶</button>
+      <label class="follow" title="List only the selected genes"><input type="checkbox" bind:checked={onlyPicked} /> Only selected</label>
       <span class="sp"></span>
-      <button onclick={() => saveFasta(picks.ids, 'dna')} title="Save the selected features as a nucleotide multi-FASTA file">Save DNA FASTA</button>
-      <button onclick={() => saveFasta(picks.ids, 'protein')} title="Save the proteins of the selected CDS as a multi-FASTA file">Save protein FASTA</button>
-      <button class="icon sm" onclick={clearPicks} aria-label="Clear selection" title="Clear selection">×</button>
+      <button onclick={() => saveFasta(picks.ids, 'dna')} title="Save the selected genes as one nucleotide multi-FASTA file">DNA FASTA</button>
+      <button onclick={() => saveFasta(picks.ids, 'protein')} title="Save the proteins of the selected genes (CDS) as one multi-FASTA file">Protein FASTA</button>
+      <button onclick={() => saveTable(picks.ids, 'xlsx')} title="Save an Excel table of the selected genes: locus tag, gene, product, position, length, DNA and protein sequence (right-click for CSV)" oncontextmenu={(e) => { e.preventDefault(); void saveTable(picks.ids, 'csv'); }}>Table (Excel)</button>
+      <button onclick={() => searchSimilar(picks.ids, 'protein')} title="Find similar proteins (BLAST-like, on this computer) in this and the other open genomes">Find similar</button>
+      <button onclick={() => (geneTools.primers = [...picks.ids])} title="Design the best qPCR primer pair for each selected gene, checked on the whole genome">qPCR primers</button>
+      <button class="icon sm" onclick={clearPicks} aria-label="Clear selection" title="Clear the selection (Esc)">×</button>
     </div>
+  {:else}
+    <p class="tiphint">Tick the box of a gene to select it (or Ctrl/⌘-click, Shift-click for a range): selected genes can be saved together as one multi-FASTA or an Excel table, and are framed in amber in the genome view. Right-click a gene for more.</p>
   {/if}
   <div class="head" class:multi={showContig} role="row">
+    <span class="ck"><input type="checkbox" checked={allTicked} indeterminate={someTicked} onchange={tickAll} disabled={!filtered.length} aria-label="Select all listed genes" title="Select / deselect all listed genes (Ctrl/⌘+A)" /></span>
     {#if showContig}<button onclick={() => sortBy('record')}>Contig{arrow('record')}</button>{/if}
     <button onclick={() => sortBy('locusTag')}>Locus tag{arrow('locusTag')}</button>
     <button onclick={() => sortBy('name')}>Gene{arrow('name')}</button>
@@ -241,16 +325,17 @@
           class="row"
           class:multi={showContig}
           class:sel={r.id === app.selected}
-          class:pick={picks.ids.includes(r.id)}
+          class:pick={pickSet.has(r.id)}
           class:inview={follow && inView(r)}
           style:top="{(first + i) * ROW_H}px"
           onclick={(e) => rowClick(e, r)}
           oncontextmenu={(e) => openFeatureMenu(e, r.id, 'list')}
           role="row"
           tabindex="-1"
-          aria-selected={picks.ids.includes(r.id)}
+          aria-selected={pickSet.has(r.id)}
           onkeydown={() => {}}
         >
+          <span class="ck"><input type="checkbox" checked={pickSet.has(r.id)} onclick={(e) => tick(e, r)} aria-label="Select {r.locusTag || r.name}" tabindex="-1" /></span>
           {#if showContig}<span class="dim ell">{app.genome?.records[r.record]?.name}</span>{/if}
           <span class="ell mono lt"><i style:background={kindStyle(r.kind).fill}></i>{r.locusTag || r.name}</span>
           <span class="ell strong">{r.locusTag && r.name !== r.locusTag ? r.name : ''}</span>
@@ -264,10 +349,11 @@
       {/each}
     </div>
     {#if rows.length && !filtered.length}
-      <p class="none">No feature matches the filter.</p>
+      <p class="none">{onlyPicked ? 'No selected gene among the listed ones: untick "Only selected" or choose All contigs.' : 'No feature matches the filter.'}</p>
     {/if}
   </div>
 </section>
+{#if listOpen}<SelectFromList onapply={selectNames} onclose={() => (listOpen = false)} />{/if}
 
 
 <style>
@@ -282,15 +368,20 @@
   }
   .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px 8px;
     padding: 8px 10px;
     border-bottom: 1px solid var(--line);
   }
   .toolbar input[type='search'] {
     width: 260px;
     flex: 0 1 260px;
-    min-width: 130px;
+    min-width: 150px;
+  }
+  .toolbar select {
+    min-width: 110px;
+    max-width: 220px;
   }
   .toolbar select {
     flex: 0 1 auto;
@@ -306,14 +397,14 @@
   .head,
   .row {
     display: grid;
-    grid-template-columns: minmax(110px, 150px) minmax(50px, 90px) minmax(160px, 1fr) 76px 76px 22px 64px minmax(60px, 90px);
+    grid-template-columns: 26px minmax(110px, 150px) minmax(50px, 90px) minmax(160px, 1fr) 76px 76px 22px 64px minmax(60px, 90px);
     column-gap: 8px;
     align-items: center;
     padding: 0 12px;
   }
   .head.multi,
   .row.multi {
-    grid-template-columns: minmax(80px, 140px) minmax(110px, 150px) minmax(50px, 90px) minmax(160px, 1fr) 76px 76px 22px 64px minmax(60px, 90px);
+    grid-template-columns: 26px minmax(80px, 140px) minmax(110px, 150px) minmax(50px, 90px) minmax(160px, 1fr) 76px 76px 22px 64px minmax(60px, 90px);
   }
   .head {
     overflow: hidden;
@@ -429,15 +520,30 @@
   .selbar .sp {
     flex: 1;
   }
-  .selbar .hint {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
-  }
   .selbar button {
     height: 26px;
     padding: 0 10px;
     font-size: 12.5px;
+  }
+  .ck {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ck input {
+    margin: 0;
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+  }
+  .tiphint {
+    margin: 0;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

@@ -37,6 +37,9 @@ Privacy & Security → Open Anyway. On Windows choose "More info" → "Run anywa
 - Feature details with all qualifiers, protein (annotated or computed, with a warning when they differ), FASTA copy.
 - **Gene list** under the genome view, as in Artemis: one gene per row with locus tag, gene name and product, following the view; filter, sort, CSV export. Select one or many genes (Ctrl/⌘-click, Shift-click, Ctrl/⌘+A, also in the view) and right-click to save or copy a **nucleotide or protein multi-FASTA** (validated against Biopython).
 - RNA-seq coverage tracks fold into one header row to give the space back to the genes.
+- Tick boxes in the gene list; **select genes from a pasted list or a file of locus tags**; save an **Excel table** of the selected genes with their DNA and protein sequences; **qPCR primers for many genes at once**.
+- **Similar sequences**: a BLAST-like search (blastp and blastn) built into GBX, offline, against the open genomes — validated against NCBI BLAST+ (same best hit for all 161 E. coli proteins with a Salmonella hit; ~95 % of BLAST's hits).
+- **Several genomes open at once**, one tab each.
 
 ### RNA-seq
 

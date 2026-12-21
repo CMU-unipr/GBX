@@ -13,6 +13,7 @@ pub mod fasta;
 pub mod feature_table;
 pub mod genbank;
 pub mod gff;
+pub mod homology;
 pub mod index;
 pub mod io;
 pub mod location;

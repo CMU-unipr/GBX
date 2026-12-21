@@ -184,3 +184,43 @@ fn features_fasta_nucleotide_and_protein() {
     let prot: String = aa["fasta"].as_str().unwrap().lines().skip(1).collect();
     assert!(prot.starts_with('M') && !prot.trim_end_matches('*').contains('*'), "{prot}");
 }
+
+#[test]
+fn gene_table_primers_and_similarity_search() {
+    let st = State::new();
+    let info = st.dispatch("open_path", json!({ "path": path("example_genome.gbk") })).unwrap();
+    let gid = info["id"].as_u64().unwrap();
+    let rows = st.dispatch("list_features", json!({ "genomeId": gid })).unwrap();
+    let cds: Vec<u64> = rows.as_array().unwrap().iter().filter(|r| r["kind"] == "CDS").map(|r| r["id"].as_u64().unwrap()).take(4).collect();
+
+    // Excel table of the genes: a valid zip (xlsx) with one row per gene
+    let t = st.dispatch("features_table", json!({ "genomeId": gid, "ids": cds, "format": "xlsx" })).unwrap();
+    assert_eq!(t["count"], 4);
+    assert!(t["base64"].as_str().unwrap().starts_with("UEsDB"), "xlsx files are zip archives");
+    let csv = st.dispatch("features_table", json!({ "genomeId": gid, "ids": cds, "format": "tsv" })).unwrap();
+    assert_eq!(csv["count"], 4);
+
+    // the best qPCR pair of each gene
+    let p = st.dispatch("design_primers_batch", json!({ "genomeId": gid, "ids": cds })).unwrap();
+    let p = p.as_array().unwrap();
+    assert_eq!(p.len(), 4);
+    assert!(p.iter().filter(|r| !r["pair"].is_null()).count() >= 3);
+
+    // every protein finds itself first, 100 % identical, in the same genome
+    let r = st.dispatch("homology_search", json!({ "genomeId": gid, "ids": cds, "molecule": "protein", "targets": [gid] })).unwrap();
+    for q in r["queries"].as_array().unwrap() {
+        let top = &q["hits"][0];
+        assert_eq!(top["self"], true, "{}", q["label"]);
+        assert!((top["identity"].as_f64().unwrap() - 100.0).abs() < 1e-9);
+        assert!((top["qCov"].as_f64().unwrap() - 100.0).abs() < 1e-9);
+    }
+    // the same with DNA: the gene region itself (cds[0], prfB, has a programmed
+    // frameshift: its spliced DNA aligns to the genome with one gap, as it should)
+    let r = st.dispatch("homology_search", json!({ "genomeId": gid, "ids": [cds[1]], "molecule": "dna", "targets": [gid] })).unwrap();
+    let top = &r["queries"][0]["hits"][0];
+    assert_eq!(top["featureId"].as_u64(), Some(cds[1]));
+    assert!((top["identity"].as_f64().unwrap() - 100.0).abs() < 1e-9);
+    // a pasted protein is recognised as protein
+    let r = st.dispatch("homology_search", json!({ "fasta": ">x\nMKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQ", "molecule": "auto", "targets": [gid] })).unwrap();
+    assert_eq!(r["queries"][0]["molecule"], "protein");
+}

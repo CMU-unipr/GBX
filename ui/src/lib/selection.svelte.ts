@@ -1,6 +1,6 @@
 // Multiple selection of features (genes, CDS, RNAs) shared by the gene list,
 // the genome view and the right-click menu; FASTA export of the selection.
-import { call, copyText, saveText } from './api';
+import { call, copyText, saveText, isDesktop } from './api';
 import { app, notify } from './store.svelte';
 import { num } from './format';
 
@@ -59,8 +59,7 @@ export async function saveFasta(ids: number[], molecule: 'dna' | 'protein') {
       notify(molecule === 'protein' ? 'None of the selected features codes for a protein (only CDS have a protein sequence).' : 'No sequence to save: the file has no DNA sequence.', 'error', 8000);
       return;
     }
-    const base = (app.genome?.name ?? 'genes').replace(/\.(gb|gbk|gbff|genbank|embl|gff3?|fa|fasta|fna)(\.gz)?$/i, '');
-    const name = `${base}_${r.count === 1 ? r.fasta.slice(1).split(/\s/)[0] : `${r.count}_genes`}_${molecule === 'protein' ? 'protein.faa' : 'dna.fna'}`;
+    const name = `${baseName()}_${r.count === 1 ? r.fasta.slice(1).split(/\s/)[0] : `${r.count}_genes`}_${molecule === 'protein' ? 'protein.faa' : 'dna.fna'}`;
     if (await saveText(name, r.fasta, molecule === 'protein' ? 'faa' : 'fna', molecule === 'protein' ? 'Protein FASTA' : 'Nucleotide FASTA')) {
       notify(`Saved ${num(r.count)} ${molecule === 'protein' ? 'protein' : 'nucleotide'} ${r.count === 1 ? 'sequence' : 'sequences'}${skippedNote(r, molecule)}`);
     }
@@ -85,13 +84,47 @@ export async function copyFasta(ids: number[], molecule: 'dna' | 'protein') {
   }
 }
 
-/** Right-click menu for the picked features. */
-export const featureMenu = $state({ open: false, x: 0, y: 0, source: 'view' as 'view' | 'list' });
+const baseName = () => (app.genome?.name ?? 'genes').replace(/\.(gb|gbk|gbff|genbank|embl|gff3?|fa|fasta|fna)(\.gz)?$/i, '');
+
+/** Save a table of the features (annotation and sequences) as Excel or CSV. */
+export async function saveTable(ids: number[], format: 'xlsx' | 'csv' = 'xlsx') {
+  const g = app.genome;
+  if (!g || !ids.length) return;
+  const name = `${baseName()}_${ids.length}_genes.${format}`;
+  try {
+    let n = 0;
+    if (isDesktop) {
+      const { save } = await import('@tauri-apps/plugin-dialog');
+      const path = await save({ defaultPath: name, filters: [{ name: format === 'xlsx' ? 'Excel workbook' : 'CSV table', extensions: [format] }] });
+      if (!path) return;
+      n = (await call<{ count: number }>('features_table', { genomeId: g.id, ids, format, path })).count;
+    } else {
+      const r = await call<{ count: number; base64: string }>('features_table', { genomeId: g.id, ids, format });
+      n = r.count;
+      const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+      const type = format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv';
+      const url = URL.createObjectURL(new Blob([bytes], { type }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    notify(`Saved a table of ${num(n)} ${n === 1 ? 'feature' : 'features'} (${format === 'xlsx' ? 'Excel' : 'CSV'}): locus tag, gene, product, position, length, DNA and protein sequence`);
+  } catch (e) {
+    notify(`Cannot save the table: ${e instanceof Error ? e.message : e}`, 'error');
+  }
+}
+
+/** Dialogs that act on several genes: batch qPCR primers, similarity search. */
+export const geneTools = $state({ primers: [] as number[], similar: [] as number[] });
+
+/** Right-click menu: acts on the selection, or only on the clicked feature when it is not selected. */
+export const featureMenu = $state({ open: false, x: 0, y: 0, source: 'view' as 'view' | 'list', ids: [] as number[] });
 
 export function openFeatureMenu(e: MouseEvent, id: number, source: 'view' | 'list') {
   e.preventDefault();
-  // right-click on a feature outside the selection: it becomes the selection
-  if (!picks.ids.includes(id)) setPicks([id]);
+  featureMenu.ids = picks.ids.includes(id) ? [...picks.ids] : [id];
   featureMenu.x = e.clientX;
   featureMenu.y = e.clientY;
   featureMenu.source = source;

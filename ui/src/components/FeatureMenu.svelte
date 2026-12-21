@@ -2,8 +2,9 @@
   import { unzoom, viewport } from '../lib/ui-scale.svelte';
   // Right-click menu of the selected features: FASTA (nucleotides or proteins), details.
   import { app, focusFeature, recordPlace } from '../lib/store.svelte';
-  import { featureMenu, picks, saveFasta, copyFasta, clearPicks } from '../lib/selection.svelte';
+  import { featureMenu, picks, saveFasta, copyFasta, clearPicks, saveTable, togglePick, geneTools } from '../lib/selection.svelte';
   import { tick } from 'svelte';
+  import { searchSimilar } from '../lib/homology.svelte';
 
   import { listHooks } from '../lib/selection.svelte';
   const onselectall = () => listHooks.selectAll?.();
@@ -23,7 +24,7 @@
     el?.querySelector('button')?.focus();
   }
   $effect(() => {
-    const ids = picks.ids;
+    const ids = featureMenu.ids;
     if (!featureMenu.open || ids.length !== 1 || !app.genome) return;
     label = '';
     import('../lib/api').then(({ call }) => call<{ feature: { name: string; locusTag?: string | null; product?: string | null } }>('get_feature', { genomeId: app.genome!.id, featureId: ids[0] })).then((d) => {
@@ -41,28 +42,42 @@
     if (featureMenu.open && el && !el.contains(e.target as Node)) close();
   }
   async function details() {
-    const id = picks.ids[0];
+    const id = featureMenu.ids[0];
     const r = await import('../lib/api').then(({ call }) => call<{ feature: { id: number; record: number; start: number; end: number } }>('get_feature', { genomeId: app.genome!.id, featureId: id }));
     focusFeature(r.feature);
     recordPlace();
     app.detailOpen = true;
   }
-  const n = $derived(picks.ids.length);
+  const ids = $derived(featureMenu.ids);
+  const n = $derived(ids.length);
+  const picked = $derived(n === 1 && picks.ids.includes(ids[0]));
 </script>
 
 <svelte:window onpointerdown={outside} onkeydown={(e) => { if (featureMenu.open && e.key === 'Escape') { e.preventDefault(); close(); } }} onblur={close} />
 
 {#if featureMenu.open && n}
   <div bind:this={el} class="fmenu" role="menu" aria-label="Selected features" style:left="{pos.left}px" style:top="{pos.top}px">
-    <p class="title">{n === 1 ? label || '1 feature' : `${n} features selected`}</p>
-    <button role="menuitem" onclick={() => act(() => saveFasta(picks.ids, 'dna'))}>Save nucleotide FASTA…</button>
-    <button role="menuitem" onclick={() => act(() => saveFasta(picks.ids, 'protein'))}>Save protein FASTA…</button>
-    <button role="menuitem" onclick={() => act(() => copyFasta(picks.ids, 'dna'))}>Copy nucleotide FASTA</button>
-    <button role="menuitem" onclick={() => act(() => copyFasta(picks.ids, 'protein'))}>Copy protein FASTA</button>
+    <p class="title">{n === 1 ? label || '1 feature' : `${n} selected features`}</p>
+    <button role="menuitem" onclick={() => act(() => saveFasta(ids, 'dna'))}>Save nucleotide FASTA…</button>
+    <button role="menuitem" onclick={() => act(() => saveFasta(ids, 'protein'))}>Save protein FASTA…</button>
+    <button role="menuitem" onclick={() => act(() => copyFasta(ids, 'dna'))}>Copy nucleotide FASTA</button>
+    <button role="menuitem" onclick={() => act(() => copyFasta(ids, 'protein'))}>Copy protein FASTA</button>
+    <button role="menuitem" onclick={() => act(() => saveTable(ids, 'xlsx'))}>Save table (Excel)…</button>
+    <button role="menuitem" onclick={() => act(() => saveTable(ids, 'csv'))}>Save table (CSV)…</button>
+    <button role="menuitem" onclick={() => act(() => searchSimilar(ids, 'protein', n === 1 ? label.split(' · ')[0] : ''))}>Find similar proteins (BLAST-like)…</button>
+    <button role="menuitem" onclick={() => act(() => searchSimilar(ids, 'dna', n === 1 ? label.split(' · ')[0] : ''))}>Find similar DNA (BLAST-like)…</button>
+    <button role="menuitem" onclick={() => act(() => (geneTools.primers = [...ids]))}>Design qPCR primers{n > 1 ? ` for ${n} genes` : ''}…</button>
     <hr />
-    {#if n === 1}<button role="menuitem" onclick={() => act(details)}>Show details and sequence</button>{/if}
+    {#if n === 1}
+      <button role="menuitem" onclick={() => act(details)}>Show details, sequence and qPCR primers</button>
+      {#if picked}
+        <button role="menuitem" onclick={() => act(() => togglePick(ids[0]))}>Remove from the selection</button>
+      {:else}
+        <button role="menuitem" onclick={() => act(() => togglePick(ids[0]))}>Add to the selection{picks.ids.length ? ` (${picks.ids.length} selected)` : ''}</button>
+      {/if}
+    {/if}
     {#if listHooks.selectAll && featureMenu.source === 'list'}<button role="menuitem" onclick={() => act(onselectall)}>Select all listed features</button>{/if}
-    <button role="menuitem" onclick={() => act(clearPicks)}>Clear selection</button>
+    {#if picks.ids.length}<button role="menuitem" onclick={() => act(clearPicks)}>Clear the selection ({picks.ids.length})</button>{/if}
     <p class="hint">Proteins are written only for CDS; nucleotides follow the gene's strand (reverse-complemented for − strand genes, introns and joins handled).</p>
   </div>
 {/if}

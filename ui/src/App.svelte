@@ -35,6 +35,11 @@
   import LegendMenu from './components/LegendMenu.svelte';
   import Tour from './components/Tour.svelte';
   import FeatureMenu from './components/FeatureMenu.svelte';
+  import BatchPrimers from './components/BatchPrimers.svelte';
+  import SimilarPanel from './components/SimilarPanel.svelte';
+  import { sim, simHooks } from './lib/homology.svelte';
+  import { tabs, addTab, stashActive, activate, dropTab, closeInEngine, tabLabel, hasSnapshot } from './lib/genomes.svelte';
+  import { geneTools } from './lib/selection.svelte';
   import { update, checkForUpdate, skipThisVersion, downloadUrl, openLink } from './lib/update.svelte';
   import { addRecent, forgetRecent, loadRecent } from './lib/recent';
   import HelpCenter from './components/HelpCenter.svelte';
@@ -98,6 +103,7 @@
     { id: 'compare', label: 'Compare loci', desc: 'Two bookmarked or captured regions on one base-pair scale', aliases: ['confronta loci'] },
     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
     { id: 'features', label: 'Gene list', desc: 'One gene per row with locus tag and product; select several to save a multi-FASTA', aliases: ['feature table', 'elenco geni', 'fasta', 'multifasta'] },
+    { id: 'similar', label: 'Similar sequences (BLAST-like)', desc: 'Find genes similar to the chosen ones in this and the other open genomes, on this computer', aliases: ['blast', 'blastp', 'blastn', 'omologia', 'omologhi', 'ortologhi', 'paraloghi', 'similarity', 'homology'] },
     { id: 'primers', label: 'qPCR primers', desc: 'Select a gene or a region: primers appear in the right panel' },
     { id: 'session-report', label: 'Export session provenance', desc: 'JSON with assembly, sample conditions, BAM audit and current DE settings' },
     { id: 'image', label: 'Save image of the view', desc: 'PNG at 3× resolution; plots have their own SVG/PNG buttons' },
@@ -198,7 +204,7 @@
   const tableHeight = $derived(Math.max(120, Math.min(tableH || Math.round(Math.max(250, layoutHeight * 0.34)), maxTableHeight)));
   let dragResize: { pointer: number; y: number; height: number } | null = null;
   let railTab = $state<'contigs' | 'samples'>('contigs');
-  type BottomTab = 'sequence' | 'features' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook' | 'case-board';
+  type BottomTab = 'sequence' | 'features' | 'similar' | 'expression' | 'de' | 'novel' | 'regulation' | 'codons' | 'map' | 'variants' | 'qc' | 'contigs' | 'compare' | 'notebook' | 'case-board';
   let bottomTab = $state<BottomTab>('features');
   const seqInDock = $derived(Boolean(!focusLayout && app.settings.showSeqPane && currentRecord()?.hasSequence && app.tableOpen && !seqPaneFits));
   let tabStrip = $state<HTMLDivElement>();
@@ -238,6 +244,7 @@
   }
   const BOTTOM_TABS: { id: BottomTab; label: string; help: string; tip: string }[] = [
     { id: 'features', label: 'Genes', help: 'features', tip: 'One gene per row with its locus tag and product (function); follows the view; select several to save a FASTA' },
+    { id: 'similar', label: 'Similar sequences', help: 'similarity', tip: 'BLAST-like search on this computer: genes similar to the chosen ones in this and the other open genomes' },
     { id: 'expression', label: 'Gene expression', help: 'normalization', tip: 'Reads per gene in each sample, as counts, CPM, TPM or RPKM' },
     { id: 'de', label: 'Differential expression', help: 'differential-expression', tip: 'Which genes change between two conditions' },
     { id: 'novel', label: 'Unannotated transcripts', help: 'unannotated', tip: 'RNA from regions without an annotated gene: small RNAs, antisense RNAs, UTRs' },
@@ -294,7 +301,22 @@
   }
 
   let recent = $state(loadRecent());
-  function loaded(g: GenomeInfo) {
+  function loaded(g: GenomeInfo, replaceTwin = false) {
+    // the same file already open in another tab: go there instead of opening it twice
+    // (a project replaces it instead, with the samples and notes it saved)
+    const twin = g.path ? tabs.list.find((t) => t.id !== g.id && t.path === g.path) : undefined;
+    if (twin && replaceTwin) {
+      if (app.genome?.id === twin.id) app.genome = null;
+      dropTab(twin.id);
+      void closeInEngine(twin.id);
+    } else if (twin) {
+      void closeInEngine(g.id);
+      switchTab(twin.id);
+      notify(`${g.name} is already open: showing its tab`);
+      return;
+    }
+    if (app.genome && app.genome.id !== g.id) stashActive();
+    addTab(g);
     if (focusLayout) toggleFocus();
     if (g.path) { addRecent(g.path, 'genome'); recent = loadRecent(); }
     resetHistory();
@@ -318,16 +340,13 @@
   }
 
   async function run(task: () => Promise<GenomeInfo | null>) {
-    if (app.busy || !canReplaceGenome()) return;
+    if (app.busy) return;
     app.busy = true;
     exampleNotice = '';
     try {
       const g = await task();
-      if (g) {
-        const prev = app.genome;
-        loaded(g);
-        if (prev && prev.id !== g.id) call('close_genome', { genomeId: prev.id }).catch(() => {});
-      }
+      // a new genome opens in its own tab: the others stay open
+      if (g) loaded(g);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       const hint = /unrecognised|no records/i.test(msg)
@@ -338,6 +357,51 @@
       app.busy = false;
     }
   }
+
+  /** Show another open genome, as it was left. */
+  function switchTab(id: number) {
+    if (app.busy || app.genome?.id === id) return;
+    const fresh = !hasSnapshot(id);
+    if (!activate(id)) return;
+    resetHistory();
+    if (fresh) {
+      const g = tabs.list.find((t) => t.id === id);
+      if (g) setGenome(g);
+    }
+  }
+
+  /** Close a genome tab (asks first when it has unsaved changes). */
+  function closeTab(id: number) {
+    if (app.busy) return;
+    if (app.genome?.id === id) {
+      if (!canReplaceGenome()) return;
+      const i = tabs.list.findIndex((t) => t.id === id);
+      const next = tabs.list[i + 1] ?? tabs.list[i - 1];
+      if (next) switchTab(next.id);
+      else {
+        resetSamples();
+        resetPredictions();
+        resetTracks();
+        resetHistory();
+        app.genome = null;
+        app.version++;
+      }
+    }
+    dropTab(id);
+    void closeInEngine(id);
+  }
+
+  simHooks.switchGenome = (id) => switchTab(id);
+  // a similarity search started from a menu: show its panel
+  let simSeen = 0;
+  $effect(() => {
+    const r = sim.request;
+    if (r === simSeen) return;
+    simSeen = r;
+    bottomTab = 'similar';
+    app.tableOpen = true;
+    tableMin = false;
+  });
 
   const isProject = (name: string) => /\.(gbx|locus)$/i.test(name);
 
@@ -354,7 +418,7 @@
 
   /** Open the bundled example: a small genome with 3 control and 3 heat samples. */
   async function tryExample() {
-    if (app.busy || !canReplaceGenome()) return;
+    if (app.busy) return;
     app.busy = true;
     openingExample = true;
     exampleNotice = '';
@@ -365,10 +429,9 @@
       const names = ['control_1', 'control_2', 'control_3', 'heat_1', 'heat_2', 'heat_3'];
       const bams = names.map((name) => path(`${name}.bam`));
       const available = await Promise.all(bams.map((file) => call<boolean>('file_exists', { path: file })));
-      const previous = app.genome;
       const genome = await openPath(path('example_genome.gbk'));
       loaded(genome);
-      if (previous && previous.id !== genome.id) call('close_genome', { genomeId: previous.id }).catch(() => {});
+      if (app.genome?.id !== genome.id) return; // already open in another tab
 
       if (available.some((exists) => !exists)) {
         exampleNotice = 'The example genome is open. The six demo BAM files are required for the RNA-seq walkthrough.';
@@ -394,16 +457,14 @@
   }
 
   async function openProjectText(text: string, path: string) {
-    if (app.busy || !canReplaceGenome()) return;
+    if (app.busy) return;
     app.busy = true;
     exampleNotice = '';
     try {
-      const prev = app.genome;
       await loadProject(text, path, (g) => {
-        loaded(g);
+        loaded(g, true);
         addRecent(path, 'project');
         recent = loadRecent();
-        if (prev && prev.id !== g.id) call('close_genome', { genomeId: prev.id }).catch(() => {});
       });
     } catch (e) {
       notify(`Cannot open the project: ${e instanceof Error ? e.message : e}`, 'error', 9000);
@@ -593,7 +654,7 @@
     // a genome may already be open (file passed on the command line)
     call<GenomeInfo[]>('list_genomes')
       .then((list) => {
-        if (list.length && !app.genome && !app.busy) loaded(list[list.length - 1]);
+        if (list.length && !app.genome && !app.busy) for (const g of list) loaded(g);
       })
       .catch(() => {});
     let unlisten: (() => void) | undefined;
@@ -601,14 +662,12 @@
     if (isDesktop) {
       import('@tauri-apps/api/event').then(async ({ listen }) => {
         unlistenOpened = await listen<GenomeInfo>('genome-opened', (ev) => {
-          const previous = app.genome?.id;
-          if (previous === ev.payload.id) return;
-          if (app.busy || !canReplaceGenome()) {
+          if (app.genome?.id === ev.payload.id) return;
+          if (app.busy) {
             call('close_genome', { genomeId: ev.payload.id }).catch(() => {});
             return;
           }
           loaded(ev.payload);
-          if (previous !== undefined) call('close_genome', { genomeId: previous }).catch(() => {});
         });
       });
       import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
@@ -639,6 +698,7 @@
 
 {#if app.tour && app.genome}<Tour onclose={endTour} />{/if}
 {#if app.genome}<FeatureMenu />{/if}
+{#if app.genome && geneTools.primers.length}<BatchPrimers />{/if}
 {#if app.message && app.messageKind === 'error'}
   <div class="toast-error" role="alert">
     <span>{app.message}</span>
@@ -727,6 +787,17 @@
         style:grid-template-rows={app.tableOpen ? (tableMax ? 'auto 0px 0px 6px 1fr' : tableMin ? 'auto minmax(150px, 1fr) auto 0px auto' : `auto minmax(150px, 1fr) auto 6px ${tableHeight}px`) : 'auto minmax(150px, 1fr) auto'}
       >
         <div class="record-head">
+          {#if tabs.list.length > 1}
+          <div class="gtabs" role="tablist" aria-label="Open genomes">
+            {#each tabs.list as t (t.id)}
+              <span class="gtab" class:on={t.id === app.genome?.id}>
+                <button role="tab" aria-selected={t.id === app.genome?.id} onclick={() => switchTab(t.id)} title="{t.name}{t.path ? ` — ${t.path}` : ''}: {t.records.length} {t.records.length === 1 ? 'sequence' : 'sequences'}, {num(t.featureCount)} features">{tabLabel(t)}</button>
+                <button class="x" onclick={() => closeTab(t.id)} aria-label="Close {t.name}" title="Close this genome (its samples and tracks too)">×</button>
+              </span>
+            {/each}
+            <button class="gadd" onclick={openFile} disabled={app.busy} title="Open another genome in a new tab: switch between genomes without closing them, and search similar genes across them">+ Genome</button>
+          </div>
+          {/if}
           <div class="title">
             <strong>{rec?.name}</strong>
             <span class="def">{rec?.definition}</span>
@@ -744,6 +815,7 @@
                 <span><i class="pseudo"></i>pseudo</span>
               {/if}
               <LegendMenu />
+              {#if tabs.list.length <= 1}<button class="sm imgbtn" onclick={openFile} disabled={app.busy} title="Open another genome in a new tab: switch between genomes without closing them, and search similar genes across them">+ Genome</button>{/if}
               <span class="tracks-wrap" data-tour="tracks">
                 <button class="sm imgbtn" class:on={tracksOpen} onclick={() => (tracksOpen = !tracksOpen)} aria-expanded={tracksOpen} title="Choose what the view shows: GC plots, reading frames, sequence, each BAM track…">Tracks ▾</button>
                 {#if tracksOpen}<TracksMenu onclose={() => (tracksOpen = false)} />{/if}
@@ -800,6 +872,7 @@
             {:else if bottomTab === 'regulation'}<PredictPanel />
             {:else if bottomTab === 'variants'}<VariantsPanel />
             {:else if bottomTab === 'codons'}<CodonPanel />
+            {:else if bottomTab === 'similar'}<SimilarPanel />
             {:else if bottomTab === 'map'}<MapPanel />
             {:else if bottomTab === 'qc'}<SampleQC onSamples={() => { app.railOpen = true; railTab = 'samples'; }} />
             {:else if bottomTab === 'compare'}<LocusCompare />
@@ -987,6 +1060,56 @@
   .center > :global(*) {
     min-width: 0;
     min-height: 0;
+  }
+  .gtabs {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    padding: 4px 8px 0;
+    background: var(--bg, var(--surface));
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .gtab {
+    display: inline-flex;
+    align-items: center;
+    max-width: 280px;
+    border: 1px solid var(--line);
+    border-bottom: none;
+    border-radius: 7px 7px 0 0;
+    background: var(--surface);
+    margin-bottom: -1px;
+  }
+  .gtab.on {
+    background: var(--panel);
+    border-color: var(--accent);
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .gtab button {
+    border: none;
+    background: none;
+    height: 26px;
+    font-size: 12.5px;
+    padding: 0 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .gtab.on button:first-child {
+    font-weight: 600;
+  }
+  .gtab .x {
+    padding: 0 7px 0 2px;
+    color: var(--ink-muted);
+  }
+  .gadd {
+    height: 24px;
+    font-size: 12px;
+    padding: 0 9px;
+    margin: 0 0 2px 6px;
+    white-space: nowrap;
   }
   .record-head .title {
     display: flex;
