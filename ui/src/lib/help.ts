@@ -1140,6 +1140,20 @@ A line with several alternative alleles (ALT = A,T) gives one row per allele, ea
     ],
   },
   {
+    id: 'cite',
+    group: 'Start',
+    title: 'How to cite GBX',
+    summary: 'If GBX helped your work, please cite it in your article, thesis or report.',
+    sections: [
+      {
+        heading: 'Citation',
+        body: `Milani C *et al.* GBX: an offline desktop workbench for curating bacterial genomes and exploring RNA-seq data. Version 1.2. https://github.com/CMU-unipr/GBX
+- An article describing GBX is in preparation; until it is published, cite the software as above, with the version you used (Settings shows it). GitHub's "Cite this repository" button gives the citation in other formats.
+- Please also cite the methods that GBX reimplements when you report their results: featureCounts (Liao *et al.*, 2014) for read counts, DESeq2 (Love *et al.*, 2014) for differential expression, BLAST (Altschul *et al.*, 1997) for similarity searches, SantaLucia (1998) for primer melting temperatures.`,
+      },
+    ],
+  },
+  {
     id: 'genome-tabs',
     group: 'Start',
     title: 'Several genomes at once',

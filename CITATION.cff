@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use GBX in your research, please cite it as below."
+title: "GBX: an offline desktop workbench for curating bacterial genomes and exploring RNA-seq data"
+type: software
+authors:
+  - family-names: Milani
+    given-names: Christian
+    affiliation: "Laboratory of Probiogenomics, Department of Chemistry, Life Sciences, and Environmental Sustainability, University of Parma, Parma, Italy"
+    email: christian.milani@unipr.it
+version: 1.2.0
+license: MIT
+repository-code: "https://github.com/CMU-unipr/GBX"
+url: "https://github.com/CMU-unipr/GBX"
+keywords:
+  - bacterial genomics
+  - genome browser
+  - genome annotation
+  - RNA-seq
+  - differential expression
+  - sequence similarity search
+  - primer design

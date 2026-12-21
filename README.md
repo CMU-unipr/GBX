@@ -241,6 +241,14 @@ Builds are not signed: macOS and Windows show a warning the first time. On macOS
 
 MIT
 
+## How to cite
+
+If GBX helped your work, please cite it (an article is in preparation):
+
+> Milani C *et al.* GBX: an offline desktop workbench for curating bacterial genomes and exploring RNA-seq data. https://github.com/CMU-unipr/GBX
+
+GitHub's **Cite this repository** button (from `CITATION.cff`) gives other formats. Please also cite the methods GBX reimplements when you report their results: featureCounts, DESeq2, BLAST and SantaLucia (1998) for primer melting temperatures.
+
 ## Testing
 
 - Rust engine: `cargo test -p locus-core -p locus-dev`
