@@ -4,12 +4,15 @@
   // both DNA strands and the features, for a short window around app.lensCenter.
   import { onMount } from 'svelte';
   import { call } from '../lib/api';
-  import { app, currentRecord, saveSettings, selectFeature, setView, recordPlace } from '../lib/store.svelte';
+  import { app, currentRecord, saveSettings, selectFeature, setView, moveLens, recordPlace } from '../lib/store.svelte';
   import { aaAt, cdsFrames, codeById, complement, forwardFrame, reverseFrame } from '../lib/seq';
   import { kindStyle } from '../lib/colors';
   import { num, strandSymbol } from '../lib/format';
   import type { FeatureLite } from '../lib/types';
   import HelpButton from './HelpButton.svelte';
+
+  /** in the tables' tab (low window) instead of under the genome view */
+  let { docked = false }: { docked?: boolean } = $props();
 
   const CELL = 11; // px per base
   const ROW = 14;
@@ -285,7 +288,7 @@
     const move = (ev: MouseEvent) => {
       const dx = unzoom(ev.clientX - dragX);
       if (Math.abs(dx) > 3) moved = true;
-      if (moved) app.lensCenter = Math.round(dragC - dx / CELL);
+      if (moved) moveLens(dragC - dx / CELL);
     };
     window.addEventListener('mousemove', move);
     window.addEventListener(
@@ -305,7 +308,7 @@
   function onWheel(e: WheelEvent) {
     e.preventDefault();
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    app.lensCenter = Math.round(app.lensCenter + (d / CELL) * 1.2);
+    moveLens(app.lensCenter + Math.sign(d) * Math.max(1, Math.abs(d / CELL) * 1.2));
   }
   function onMove(e: MouseEvent) {
     const r = canvas.getBoundingClientRect();
@@ -320,7 +323,7 @@
     }
   }
   function step(d: number) {
-    app.lensCenter = Math.round(app.lensCenter + d * Math.floor(span * 0.8));
+    moveLens(app.lensCenter + d * Math.floor(span * 0.8));
   }
   function showInMain() {
     const half = Math.max(app.end - app.start, span * 1.5) / 2;
@@ -334,8 +337,10 @@
   <div class="bar">
     <strong>Sequence</strong>
     <span class="dim">{rec?.name}:{num(left + 1)}–{num(Math.min(rec?.length ?? 0, left + span))}</span>
-    <span class="dim hint">click a gene or a point in the view above to move here · drag or scroll to slide</span>
+    <span class="dim hint">magnifies the dashed box in the view above; the two move together · click above to choose the point, drag or scroll here to slide</span>
     <span class="sp"></span>
+    {#if docked}<button class="sm" onclick={() => { app.settings.seqStripAlways = true; saveSettings(); }} title="Show the sequence always under the genome view, with the tables below it">Keep under the genome</button>
+    {:else if app.settings.seqStripAlways && window.innerHeight < 860}<button class="sm" onclick={() => { app.settings.seqStripAlways = false; saveSettings(); }} title="Move the sequence into a tab of the tables, to give the space to the genome view">Move to a tab</button>{/if}
     <button class="sm" onclick={() => step(-1)} title="Move left">‹</button>
     <button class="sm" onclick={() => step(1)} title="Move right">›</button>
     <button class="sm" onclick={showInMain} title="Centre the main view on this window">Centre view here</button>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { standLine } from './lib/stand-copy';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { mangaArt } from './lib/manga-art';
   import { applyUiScale, currentUiScale, UI_SCALES, uiZoom } from './lib/ui-scale.svelte';
   import DetectiveBacterium from './components/DetectiveBacterium.svelte';
@@ -194,13 +194,13 @@
   // window height in layout pixels (the web fallback zooms with CSS, which innerHeight ignores)
   const layoutHeight = $derived(windowHeight / uiZoom.css);
   // below this height the sequence strip moves into the tables as their first tab
-  const seqPaneFits = $derived(layoutHeight >= 950);
+  const seqPaneFits = $derived(layoutHeight >= 860 || app.settings.seqStripAlways);
   // viewport units corrected for the CSS zoom of the web fallback (1vh / 1vw in layout pixels)
   $effect(() => {
     document.documentElement.style.setProperty('--vh', `${layoutHeight / 100}px`);
     document.documentElement.style.setProperty('--vw', `${windowWidth / uiZoom.css / 100}px`);
   });
-  const maxTableHeight = $derived(Math.max(120, layoutHeight - (seqPaneFits ? 520 : 400)));
+  const maxTableHeight = $derived(Math.max(120, layoutHeight - (seqPaneFits && app.settings.showSeqPane ? 578 : 400)));
   const tableHeight = $derived(Math.max(120, Math.min(tableH || Math.round(Math.max(250, layoutHeight * 0.34)), maxTableHeight)));
   let dragResize: { pointer: number; y: number; height: number } | null = null;
   let railTab = $state<'contigs' | 'samples'>('contigs');
@@ -225,6 +225,14 @@
   let tableMax = $state(false);
   /** tables reduced to their tab bar: clicking a tab opens them again */
   let tableMin = $state(false);
+  // low window with the sequence kept under the genome: the tables start as their row of
+  // tabs, so that both strands and the letters are visible; a click on a tab opens them
+  $effect(() => {
+    if (app.settings.seqStripAlways && app.settings.showSeqPane && layoutHeight < 860 && app.genome) untrack(() => (tableMin = true));
+  });
+  $effect(() => {
+    if (!seqInDock && bottomTab === 'sequence') bottomTab = 'features';
+  });
   function layoutPreset(p: 'genome' | 'balanced' | 'analysis') {
     tableMax = false;
     app.tableOpen = true;
@@ -864,7 +872,7 @@
               {#if !tableMin}<button class="icon sm" onclick={() => (tableMax = !tableMax)} title={tableMax ? 'Restore the view' : 'Enlarge the table to the whole height'} aria-label={tableMax ? 'Restore' : 'Enlarge'}>{tableMax ? '▾' : '⤢'}</button>{/if}
             </div>
             {#if tableMin}<span hidden></span>
-            {:else if bottomTab === 'sequence' && seqInDock}<div class="seq-dock"><SequencePane /></div>
+            {:else if bottomTab === 'sequence' && seqInDock}<div class="seq-dock"><SequencePane docked /></div>
             {:else if bottomTab === 'features' || bottomTab === 'sequence'}<FeatureTable />
             {:else if bottomTab === 'expression'}<CountsTable />
             {:else if bottomTab === 'de'}<DEPanel />

@@ -199,8 +199,17 @@ In **Settings → Gene labels** you choose whether arrows show the locus tag, th
         body: `The **Tracks** menu above the view turns each element on or off: GC content, GC skew, GC frame plot, reading frames, bases, the sequence pane, gene labels (locus tag, gene name or product), and each RNA-seq sample, one by one or by condition. Hiding what you do not need leaves more room for the rest. Genes sit next to the DNA; other features (regulatory regions, repeats, mobile elements) are drawn in rows further out.`,
       },
       {
-        heading: 'The sequence pane',
-        body: `Below the main view, the **sequence pane** always shows the bases and the six-frame translation of a short window, like the lower panel of Artemis. Click a gene or an empty point of the main view to move it there, or drag inside the pane. The window it shows is outlined in the main view.`,
+        heading: 'The strip at the top: the whole sequence',
+        body: `The thin strip above the view is a map of the **whole contig or chromosome**, from its first to its last base.
+- The **box** is the part shown in the view below. Drag it to move along the genome, or click anywhere to jump there.
+- Marks **above** the line are genes on the + strand, marks **below** genes on the − strand.
+- On a short contig **each block is one gene**, in the colour of its type. On a chromosome there are too many to draw one by one, so the strip becomes a histogram: **the taller the bar, the more genes** in that stretch. Gaps are stretches with few annotated genes; a long run of bars on one side only means that the genes there all point the same way.`,
+      },
+      {
+        heading: 'Two zoom levels together: genes above, letters below',
+        body: `Below the genome view, the **sequence pane** shows the bases and the six-frame translation of a short window, like the lower panel of Artemis. The dashed box in the genome view marks what it magnifies, and **the two move together**: moving the genome view carries the sequence along, and sliding the sequence past the edge carries the genome view along.
+- Click a gene to go to its start codon, or an empty point to go to that base; drag or scroll inside the pane to slide.
+- In a low window (small laptops) the pane becomes the **Sequence** tab of the tables; click **Keep under the genome** there to have both levels always visible.`,
       },
       {
         heading: 'Colours',

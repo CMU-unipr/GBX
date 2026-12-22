@@ -35,6 +35,8 @@ export interface Settings {
   labelBy: 'locus_tag' | 'gene' | 'product';
   /** Artemis-like base-level pane under the main view */
   showSeqPane: boolean;
+  /** keep the sequence strip under the genome view also in low windows (otherwise it becomes a tab) */
+  seqStripAlways: boolean;
   /** ask GitHub at start-up (at most once a day) whether a newer GBX exists */
   checkUpdates: boolean;
 }
@@ -57,6 +59,7 @@ const DEFAULT_SETTINGS: Settings = {
   hiddenKinds: ['source'],
   labelBy: 'locus_tag',
   showSeqPane: true,
+  seqStripAlways: false,
   checkUpdates: true,
 };
 
@@ -193,8 +196,33 @@ export function setView(start: number, end: number) {
   const span = Math.min(Math.max(end - start, minSpan), len);
   let s = end - start < minSpan ? (start + end) / 2 - span / 2 : start;
   s = Math.max(0, Math.min(s, len - span));
+  // the sequence strip follows: it slides with the view, and stays on its base while zooming
+  const old = app.end - app.start;
+  const inside = app.lensCenter >= app.start && app.lensCenter <= app.end;
+  let lens = app.lensCenter;
+  if (inside && Math.abs(span - old) < 0.5) lens += s - app.start;
+  if (!inside || lens < s || lens > s + span) lens = s + span / 2;
   app.start = s;
   app.end = s + span;
+  if (Math.abs(lens - app.lensCenter) >= 0.5) app.lensCenter = Math.round(lens);
+}
+
+/** Slide the sequence strip; the genome view above follows when the strip gets to its edge. */
+export function moveLens(center: number) {
+  const len = currentRecord()?.length ?? 1;
+  const half = Math.min(app.lensSpan, len) / 2;
+  const c = Math.round(Math.max(half, Math.min(len - half, center)));
+  const span = app.end - app.start;
+  const margin = Math.min(span / 2, half + span * 0.03);
+  let s = app.start;
+  if (c < s + margin) s = c - margin;
+  else if (c > s + span - margin) s = c + margin - span;
+  s = Math.max(0, Math.min(s, len - span));
+  app.lensCenter = c;
+  if (s !== app.start) {
+    app.start = s;
+    app.end = s + span;
+  }
 }
 
 export function zoom(factor: number, centerBp?: number) {

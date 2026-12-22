@@ -99,6 +99,7 @@
     <label><input type="checkbox" bind:checked={app.settings.showFrames} onchange={saveSettings} /> Stop codons in the six frames</label>
     <label><input type="checkbox" bind:checked={app.settings.showSequence} onchange={saveSettings} /> Bases and amino acids when zoomed in</label>
     <label><input type="checkbox" bind:checked={app.settings.showSeqPane} onchange={saveSettings} /> Sequence pane under the view</label>
+    <label><input type="checkbox" bind:checked={app.settings.seqStripAlways} disabled={!app.settings.showSeqPane} onchange={saveSettings} /> Keep it there also in a low window (otherwise it becomes a tab of the tables)</label>
   </fieldset>
 
   <fieldset>

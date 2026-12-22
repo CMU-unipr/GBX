@@ -381,6 +381,33 @@ with sync_playwright() as p:
         gl.get_by_role('button', name='Clear selection').click(); pg.wait_for_timeout(200)
     run(pg, 'gene tools: list selection, Excel table, primers, similar sequences', gene_tools)
 
+    def two_levels():
+        # overview strip, genome view and sequence strip move together
+        if pg.evaluate("innerHeight") < 860:
+            tab(pg, 'Sequence')
+            pg.get_by_role('button', name='Keep under the genome').click(); pg.wait_for_timeout(500)
+        def state():
+            t = pg.locator('.pane .bar .dim').first.inner_text().split(':')[-1].replace(',', '').split('–')
+            v = re.search(r'View ([\d,]+)–([\d,]+)', pg.locator('footer.status').inner_text())
+            return [int(x) for x in t], [int(x.replace(',', '')) for x in v.groups()]
+        assert 'Whole sequence' in pg.locator('.overview').inner_text()
+        ov = pg.locator('.overview canvas').bounding_box()
+        pg.locator('button', has_text=re.compile(r'^\s*\+\s*$')).first.click(); pg.wait_for_timeout(300)
+        for frac in (0.3, 0.7):
+            pg.mouse.click(ov['x'] + ov['width'] * frac, ov['y'] + ov['height'] * 0.7); pg.wait_for_timeout(400)
+            (a, b), (s, e) = state()
+            assert s <= a and b <= e + 1, ('strip inside the view', a, b, s, e)
+        cv = pg.locator('.pane canvas').bounding_box()
+        pg.mouse.move(cv['x'] + 300, cv['y'] + 50)
+        for _ in range(60): pg.mouse.wheel(0, 1500)
+        pg.wait_for_timeout(400)
+        (a2, b2), (s2, e2) = state()
+        assert a2 > a and s2 > s and b2 <= e2 + 1, ('the view follows the strip', a, a2, s, s2)
+        if pg.get_by_role('button', name='Move to a tab').count():
+            pg.get_by_role('button', name='Move to a tab').click(); pg.wait_for_timeout(300)
+        tab(pg, 'Genes')
+    run(pg, 'two zoom levels move together with the overview strip', two_levels)
+
     def update_check():
         # a faked GitHub answer: a newer release must show the download notice
         pg.route('https://api.github.com/**', lambda r: r.fulfill(status=200, content_type='application/json',
