@@ -373,7 +373,7 @@ export const exportGeneReport = (d: FeatureDetail) => guard(async () => {
   const dm = d.protein ? domains.by[domainKey(d.protein)] : undefined;
   if (dm?.status === 'done' && dm.domains.length) {
     p.h('Protein domains');
-    p.table([{ title: 'Accession', w: 16 }, { title: 'Name', w: 40 }, { title: 'Database', w: 15 }, { title: 'InterPro', w: 13 }, { title: 'Residues', w: 12 }, { title: 'E-value', w: 10, right: true }], dm.domains.map((x) => [{ t: x.accession, bold: true }, x.name, x.database, x.interpro ?? '—', `${x.start}–${x.end}`, x.evalue === null ? '—' : x.evalue.toExponential(1)]), 7.5);
+    p.table([{ title: 'Accession', w: 20 }, { title: 'Name', w: 37 }, { title: 'Database', w: 15 }, { title: 'InterPro', w: 13 }, { title: 'Residues', w: 12 }, { title: 'E-value', w: 10, right: true }], (dm.domains.some((x) => x.interpro || /^pfam$/i.test(x.database)) ? dm.domains.filter((x) => x.interpro || /^pfam$/i.test(x.database)) : dm.domains).map((x) => [{ t: x.accession, bold: true }, x.name, x.database, x.interpro ?? '—', `${x.start}–${x.end}`, x.evalue === null ? '—' : x.evalue.toExponential(1)]), 7.5);
     p.p(`Source: ${dm.source}, ${today()}. Cite InterPro and the member databases when you publish.`, { size: 8, color: MUTED });
   }
 

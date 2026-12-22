@@ -12,7 +12,7 @@ for (const n of [0, 1, 55, 56, 63, 64, 65, 310, 5000]) {
 const src = readFileSync('ui/src/lib/online.svelte.ts', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '');
 const { parseMatches, blastUrl } = new Function('$state', 'md5', `${stripTypeScriptTypes(src)}; return { parseMatches, blastUrl };`)((x) => x, md5);
 assert.match(blastUrl('blastx', 'b0002 thrA', 'ACGT'), /PROGRAM=blastx.*QUERY=%3Eb0002%20thrA%0AACGT/);
-assert.deepEqual(parseMatches([{ signature: null }]), []);
+assert.deepEqual(parseMatches([{ signature: null }, { source: 'InterPro-N', signature: { accession: 'PF1' }, locations: [{ start: 1, end: 2 }] }]), []);
 if (process.argv.includes('--network')) {
   // homoserine kinase of E. coli K-12
   const j = await (await fetch('https://www.ebi.ac.uk/interpro/matches/api/matches/09FC035645F9509D17D76D9DBA33C265')).json();

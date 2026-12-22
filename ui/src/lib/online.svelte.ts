@@ -54,7 +54,8 @@ export function parseMatches(matches: Match[]): Domain[] {
   const out: Domain[] = [];
   for (const m of matches ?? []) {
     const s = m.signature;
-    if (!s?.accession) continue;
+    // InterPro-N repeats the entries as predictions of a neural network: only the curated models are listed
+    if (!s?.accession || m.source === 'InterPro-N') continue;
     for (const l of m.locations ?? [])
       out.push({
         accession: s.accession,
