@@ -2,9 +2,10 @@
 
 import { call, isDesktop } from './api';
 import { app, notify } from './store.svelte';
+import { medianRatioFactors, tmmFactors } from './normalize';
 
 export type Library = 'unstranded' | 'forward' | 'reverse';
-export type Unit = 'raw' | 'cpm' | 'rpkm' | 'tpm';
+export type Unit = 'raw' | 'cpm' | 'rpkm' | 'tpm' | 'norm' | 'tmm';
 
 export interface AssignStats {
   assigned: number;
@@ -52,6 +53,8 @@ export interface SampleInfo {
 
 export interface Sample extends SampleInfo {
   condition: string;
+  /** batch, donor or pair; used only when `rna.useBatch` is on */
+  batch: string;
 }
 
 export interface CountsData {
@@ -108,7 +111,22 @@ export const rna = $state({
   deB: '',
   deA: '',
   fdr: 0.05,
+  /** test |log2FC| above this value (0 = any difference) */
+  lfcThreshold: 0,
+  /** 'pair': B against A; 'any': any difference among all the conditions */
+  deTest: 'pair' as 'pair' | 'any',
+  /** account for batches, donors or pairs */
+  useBatch: false,
+  /** results of all the pairwise comparisons */
+  all: null as AllComparisons | null,
+  allBusy: 0,
 });
+
+export interface AllComparisons {
+  key: string;
+  conditions: string[];
+  items: DeData[];
+}
 
 export interface NovelRegion {
   record: number;
@@ -179,6 +197,10 @@ export interface DeGene {
   dispersion: number | null;
   /** DESeq2 shrunken log2 fold change (apeglm or normal prior), when run through R */
   shrunkLfc?: number | null;
+  dispGene?: number | null;
+  dispTrend?: number | null;
+  /** one sample drives the result: no p-value */
+  outlier?: boolean;
 }
 
 export interface DeData {
@@ -191,6 +213,15 @@ export interface DeData {
   note: string;
   method: string;
   filterThreshold: number;
+  outliers: number;
+  residualDf: number;
+  /** 'pair' or 'any' (all the conditions) */
+  test: 'pair' | 'any';
+  fdr: number;
+  lfcThreshold: number;
+  batch: boolean;
+  /** names of the conditions that also helped to estimate the variability */
+  others: string[];
   sizeFactors: { sampleId: number; name: string; condition: string; factor: number }[];
   featureIds: number[];
   genes: DeGene[];
@@ -198,17 +229,84 @@ export interface DeData {
   row: Map<number, number>;
 }
 
-function deInputs() {
-  const { deA: a, deB: b, fdr, deMethod: method, library } = rna;
+function deInputs(a = rna.deA, b = rna.deB, test: 'pair' | 'any' = rna.deTest) {
+  const { fdr, deMethod: method, library, useBatch } = rna;
+  const lfcThreshold = test === 'any' ? 0 : rna.lfcThreshold;
   const genomeId = app.genome?.id;
   if (genomeId === undefined || !a || !b || a === b) return null;
-  const used = rna.samples.filter((s) => s.condition === a || s.condition === b);
-  if (used.some((s) => s.status !== 'done')) return null;
-  const groups = used.map((s) => (s.condition === a ? 0 : 1));
+  if (rna.samples.some((s) => (s.condition === a || s.condition === b) && s.status !== 'done')) return null;
+  // the samples of the other conditions help to estimate the variability of each gene
+  const used = rna.samples.filter((s) => s.status === 'done');
+  const others = conditions().filter((c) => c !== a && c !== b && used.some((s) => s.condition === c));
+  const order = [a, b, ...others];
+  const groups = used.map((s) => order.indexOf(s.condition));
   if (!groups.includes(0) || !groups.includes(1)) return null;
+  const names = [...new Set(used.map((s) => (s.batch ?? '').trim()))];
+  const batches = useBatch ? used.map((s) => names.indexOf((s.batch ?? '').trim())) : [];
   const sampleIds = used.map((s) => s.id);
-  const key = JSON.stringify([genomeId, app.version, rna.countRevision, library, sampleIds, groups, a, b, fdr, method]);
-  return { key, a, b, used, args: { genomeId, sampleIds, groups, library, fdr, method } };
+  const key = JSON.stringify([genomeId, app.version, rna.countRevision, library, sampleIds, groups, a, b, fdr, method, lfcThreshold, test, batches]);
+  return { key, a, b, used, others, test, fdr, lfcThreshold, batch: useBatch && names.length > 1, args: { genomeId, sampleIds, groups, batches, library, fdr, method, lfcThreshold, lrt: test === 'any' } };
+}
+
+async function requestDe(input: NonNullable<ReturnType<typeof deInputs>>): Promise<DeData> {
+  const { key, a, b, used, args } = input;
+  const r = await call<{ featureIds: number[]; result: { sizeFactors: number[]; genes: DeGene[]; tested: boolean; filterThreshold: number; note: string; method: string; outliers?: number; residualDf?: number } }>('differential_expression', args);
+  const row = new Map<number, number>();
+  r.featureIds.forEach((id, i) => row.set(id, i));
+  return {
+    key,
+    a,
+    b,
+    nA: args.groups.filter((g) => g === 0).length,
+    nB: args.groups.filter((g) => g === 1).length,
+    tested: r.result.tested,
+    note: r.result.note,
+    method: r.result.method,
+    filterThreshold: r.result.filterThreshold,
+    outliers: r.result.outliers ?? 0,
+    residualDf: r.result.residualDf ?? 0,
+    test: input.test,
+    fdr: input.fdr,
+    lfcThreshold: input.lfcThreshold,
+    batch: input.batch,
+    others: input.others,
+    sizeFactors: used.map((s, k) => ({ sampleId: s.id, name: s.name, condition: s.condition, factor: r.result.sizeFactors[k] })),
+    featureIds: r.featureIds,
+    genes: r.result.genes,
+    row,
+  };
+}
+
+/** Every pair of conditions, in the order of the samples (later condition against earlier). */
+export function comparisonPairs(): { a: string; b: string }[] {
+  const c = conditions().filter((x) => rna.samples.some((s) => s.condition === x && s.status === 'done'));
+  return c.flatMap((b, j) => c.slice(0, j).map((a) => ({ a, b })));
+}
+
+const allKey = () => JSON.stringify(comparisonPairs().map((p) => deInputs(p.a, p.b, 'pair')?.key ?? ''));
+
+export function currentAll(): AllComparisons | null {
+  return rna.all && rna.all.key === allKey() ? rna.all : null;
+}
+
+/** Run all the pairwise comparisons, one after the other. */
+export async function runAllComparisons(): Promise<void> {
+  if (rna.allBusy || currentAll()) return;
+  const key = allKey();
+  const items: DeData[] = [];
+  try {
+    for (const p of comparisonPairs()) {
+      rna.allBusy = items.length + 1;
+      const input = deInputs(p.a, p.b, 'pair');
+      if (!input || allKey() !== key) return;
+      items.push(await requestDe(input));
+    }
+    if (allKey() === key) rna.all = { key, conditions: conditions(), items };
+  } catch (e) {
+    notify(`All comparisons: ${e instanceof Error ? e.message : e}`, 'error', 8000);
+  } finally {
+    rna.allBusy = 0;
+  }
 }
 
 /** A result is usable only for the current inputs, including the sample scan. */
@@ -231,35 +329,16 @@ let deRequest = 0;
 export async function runDe(retry = false): Promise<void> {
   const input = deInputs();
   if (!input || input.key === pendingDeKey || currentDe() || (!retry && currentDeError())) return;
-  const { key, a, b, used, args } = input;
+  const { key } = input;
   const request = ++deRequest;
   pendingDeKey = key;
   rna.de = null;
   rna.deError = null;
   rna.deBusy = true;
   try {
-    const r = await call<{ featureIds: number[]; result: { sizeFactors: number[]; genes: DeGene[]; tested: boolean; filterThreshold: number; note: string; method?: string } }>(
-      'differential_expression',
-      args,
-    );
+    const result = await requestDe(input);
     if (request !== deRequest || deInputs()?.key !== key) return;
-    const row = new Map<number, number>();
-    r.featureIds.forEach((id, i) => row.set(id, i));
-    rna.de = {
-      key,
-      a,
-      b,
-      nA: args.groups.filter((group) => group === 0).length,
-      nB: args.groups.filter((group) => group === 1).length,
-      tested: r.result.tested,
-      note: r.result.note,
-      method: r.result.method ?? 'GBX built-in (DESeq2-like)',
-      filterThreshold: r.result.filterThreshold,
-      sizeFactors: used.map((s, k) => ({ sampleId: s.id, name: s.name, condition: s.condition, factor: r.result.sizeFactors[k] })),
-      featureIds: r.featureIds,
-      genes: r.result.genes,
-      row,
-    };
+    rna.de = result;
   } catch (e) {
     if (request === deRequest && deInputs()?.key === key) {
       rna.deError = { key, message: e instanceof Error ? e.message : String(e) };
@@ -304,24 +383,6 @@ export function logNormalized(): { names: string[]; conds: string[]; m: number[]
     return out;
   });
   return { names, conds, m };
-}
-
-function medianRatioFactors(counts: number[][]): number[] {
-  const n = counts[0].length;
-  const logs: number[][] = counts.map(() => []);
-  for (let i = 0; i < n; i++) {
-    if (counts.some((c) => c[i] === 0)) continue;
-    const lg = counts.map((c) => Math.log(c[i]));
-    const mean = lg.reduce((a, b) => a + b, 0) / lg.length;
-    lg.forEach((v, j) => logs[j].push(v - mean));
-  }
-  const raw = logs.map((v, j) => {
-    if (!v.length) return counts[j].reduce((a, b) => a + b, 0) || 1;
-    v.sort((a, b) => a - b);
-    return Math.exp(v[Math.floor(v.length / 2)]);
-  });
-  const g = Math.exp(raw.reduce((a, b) => a + Math.log(b), 0) / raw.length);
-  return raw.map((x) => x / g);
 }
 
 /** PCA on the most variable genes. Returns coordinates and explained variance. */
@@ -463,7 +524,7 @@ export async function refreshSamples() {
   rna.samples = list.map((s) => {
     const p = prev.get(s.id);
     if (p?.status !== 'failed' && s.status === 'failed') notify(`${s.name}: ${s.error}`, 'error', 9000);
-    return { ...s, name: p?.name ?? s.name, condition: p?.condition ?? guessCondition(s.name) };
+    return { ...s, name: p?.name ?? s.name, condition: p?.condition ?? guessCondition(s.name), batch: p?.batch ?? '' };
   });
   const doneKey = rna.samples.filter((s) => s.status === 'done').map((s) => s.id).join(',');
   if (previousDone !== doneKey) {
@@ -557,6 +618,8 @@ export function resetSamples() {
   rna.addErrors = [];
   rna.counts = null;
   rna.de = null;
+  rna.all = null;
+  rna.useBatch = false;
   rna.novel = null;
   rna.expanded = null;
   rna.version++;
@@ -586,15 +649,29 @@ export async function loadCounts() {
   defaultComparison();
 }
 
-/** Normalised values of one sample column. */
-export function normalized(col: number[], lengths: number[], unit: Unit): number[] {
-  if (unit === 'raw') return col;
-  const total = col.reduce((a, b) => a + b, 0) || 1;
-  if (unit === 'cpm') return col.map((c) => (c * 1e6) / total);
-  if (unit === 'rpkm') return col.map((c, i) => (c * 1e9) / (total * Math.max(1, lengths[i])));
-  const rates = col.map((c, i) => c / Math.max(1, lengths[i]));
-  const rs = rates.reduce((a, b) => a + b, 0) || 1;
-  return rates.map((r) => (r * 1e6) / rs);
+/** Expression values of every sample (one column each) in a unit. */
+export function normalizedAll(counts: number[][], lengths: number[], unit: Unit): number[][] {
+  if (unit === 'raw') return counts;
+  if (unit === 'norm') {
+    const f = medianRatioFactors(counts);
+    return counts.map((col, j) => col.map((c) => c / f[j]));
+  }
+  if (unit === 'tmm') {
+    const f = tmmFactors(counts);
+    return counts.map((col, j) => {
+      const total = (col.reduce((a, b) => a + b, 0) || 1) * f[j];
+      return col.map((c) => (c * 1e6) / total);
+    });
+  }
+  return counts.map((col) => {
+    const total = col.reduce((a, b) => a + b, 0) || 1;
+    if (unit === 'cpm') return col.map((c) => (c * 1e6) / total);
+    if (unit === 'rpkm') return col.map((c, i) => (c * 1e9) / (total * Math.max(1, lengths[i])));
+    const rates = col.map((c, i) => c / Math.max(1, lengths[i]));
+    const rs = rates.reduce((a, b) => a + b, 0) || 1;
+    return rates.map((r) => (r * 1e6) / rs);
+  });
 }
 
-export const UNIT_LABEL: Record<Unit, string> = { raw: 'Raw counts', cpm: 'CPM', rpkm: 'RPKM', tpm: 'TPM' };
+export const UNITS: Unit[] = ['cpm', 'tpm', 'rpkm', 'norm', 'tmm', 'raw'];
+export const UNIT_LABEL: Record<Unit, string> = { raw: 'Raw counts', cpm: 'CPM', rpkm: 'RPKM / FPKM', tpm: 'TPM', norm: 'Normalised counts (DESeq2)', tmm: 'CPM with TMM (edgeR)' };

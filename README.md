@@ -48,8 +48,8 @@ Privacy & Security → Open Anyway. On Windows choose "More info" → "Run anywa
 - **Counts per gene identical to featureCounts** (verified with 0 differences on unstranded, forward and reverse libraries, single- and paired-end). Library type detected automatically.
 - **Gene panel**: per-sample counts, CPM, TPM, RPKM/FPKM and antisense %, test statistics (base mean, log2FC ± SE, p, padj, dispersion).
 - **Analysis menu** in the top bar collecting every analysis.
-- **Gene expression** table in raw counts, CPM, TPM or RPKM, exploratory log2 fold change, adjusted p-value and **antisense %** for stranded libraries; export for DESeq2/edgeR.
-- **Differential expression** with the built-in method or **DESeq2 run through R** when installed (with shrunken fold changes), and a **heatmap** of the top genes, plus a DESeq2-like built-in method (median-of-ratios size factors, shrunken dispersions, Wald test, Benjamini–Hochberg): a summary in words, an interactive **volcano plot** and **MA plot**, a ranked gene list. With one sample per condition only fold changes are shown, and the guide explains why. Validated against DESeq2 on simulated data: log2 fold change correlation 0.9998 and observed FDR within the nominal level.
+- **Gene expression** table in raw counts, CPM, TPM, RPKM/FPKM, DESeq2-normalised counts or CPM with TMM (edgeR), exploratory log2 fold change, adjusted p-value and **antisense %** for stranded libraries; export for DESeq2/edgeR.
+- **Differential expression** with a built-in negative-binomial GLM that follows the published DESeq2 procedure, or with **DESeq2 run through R**: any number of conditions and replicates, **batches and paired samples**, two conditions, **any condition (likelihood-ratio test)** or **all pairs at once**, test against a minimum fold change, outlier samples, shrunken fold changes. Volcano, MA, heatmap and diagnostic plots, Excel tables and a **PDF report**. On nine simulated designs it matches DESeq2 1.42 (fold changes and p-values correlate 0.9999 or more). With one sample per condition only fold changes are shown, and the guide explains why.
 - **Unannotated transcripts**: regions transcribed outside the annotation (candidate small RNAs, antisense RNAs, long 5′/3′ UTRs), with an automatic threshold from the background, depth per condition, longest ORF and context; marked in the view and exported as GFF3, BED or CSV. On the bundled example it finds 5 of the 6 hidden transcripts.
 - **One coverage track per condition** (mean of replicates) for clearer views.
 - **Operons & regulation**: operons predicted from intergenic distance and, with stranded RNA-seq, from coverage across the gaps; σ70 promoters (−35/−10 boxes), Shine–Dalgarno ribosome binding sites, rho-independent terminators (hairpin + U-tract); all drawn in the view and exported as GFF3; IUPAC motif search with mismatches on both strands.
@@ -72,9 +72,10 @@ Privacy & Security → Open Anyway. On Windows choose "More info" → "Run anywa
 
 ### Tools
 
-- **qPCR primers** for a gene: nearest-neighbour Tm (SantaLucia 1998, same values as Biopython), GC, clamp, hairpins, dimers, 70–200 bp amplicons, **specificity checked on the whole genome**.
+- **Primers** for qPCR, TaqMan (with probe), PCR inside a gene or PCR of the whole gene: nearest-neighbour Tm (SantaLucia 1998) at your own salt conditions, ΔG and Tm of **hairpins and dimers** with their drawing, annealing temperature, and **every product on the whole genome** with its mismatches. **Check primers you already have** in the same way. Excel and PDF.
+- From a gene: **NCBI BLAST** (blastp, tblastn, blastn, blastx) in the browser with the sequence already written, **protein domains** from InterPro and Pfam, and a **PDF sheet** with position, neighbours, expression, primers, domains and sequences. Nothing is sent online until you press one of these buttons.
 - **Figures**: the locus view as a high-resolution PNG; volcano, MA, PCA, correlation heatmap and gene expression charts as SVG (editable) or PNG.
-- qPCR primers can also be designed inside any selected region.
+- Primers can also be designed inside any selected region.
 - **Projects** (`.gbx`, Ctrl/Cmd+S): genome, BAM files, names, conditions, settings and position.
 
 Shortcuts: `Ctrl/Cmd+O` open · `/` search · `←` `→` move · `+` `−` zoom · `0` whole contig · `[` `]` previous/next gene · `PageUp` `PageDown` previous/next contig · `Alt+←/→` history · `F1` guide · `Esc` clear.
@@ -226,9 +227,11 @@ cargo test -p locus-core         # engine tests, including expected featureCount
 
 python3 scripts/validate_counts.py genome.gbk out sample1.bam sample2.bam [--paired]   # compare with featureCounts
 python3 scripts/simulate_rnaseq.py genome.gbk out --samples control:3,heat:3 [--paired]  # simulated RNA-seq
-cargo run --release -p locus-core --example de_counts -- counts.tsv groups.txt gbx_de.tsv   # GBX test on a count matrix
-Rscript scripts/deseq2_reference.R counts.tsv deseq2_de.tsv                                # DESeq2 on the same matrix
-python3 scripts/compare_de.py                                                                # compare (paths in its header)
+cargo build --release -p locus-core --example glm_counts
+Rscript scripts/validation/glm_vs_deseq2.R          # GBX statistics against DESeq2 on nine simulated designs
+Rscript scripts/validation/shrinkage_vs_optim.R     # shrunken fold changes against an independent fit in R
+cargo build --release -p locus-core --example structures
+python3 scripts/validation/structures_vs_primer3.py  # hairpins and dimers against Primer3
 ```
 
 ## Installers

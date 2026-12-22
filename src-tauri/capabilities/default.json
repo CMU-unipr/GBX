@@ -15,6 +15,12 @@
       "allow": [
         {
           "url": "https://github.com/CMU-unipr/GBX/*"
+        },
+        {
+          "url": "https://blast.ncbi.nlm.nih.gov/*"
+        },
+        {
+          "url": "https://www.ebi.ac.uk/interpro/*"
         }
       ]
     }

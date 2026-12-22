@@ -66,10 +66,10 @@
     <button role="menuitem" onclick={() => act(() => saveTable(ids, 'csv'))}>Save table (CSV)…</button>
     <button role="menuitem" onclick={() => act(() => searchSimilar(ids, 'protein', n === 1 ? label.split(' · ')[0] : ''))}>Find similar proteins (BLAST-like)…</button>
     <button role="menuitem" onclick={() => act(() => searchSimilar(ids, 'dna', n === 1 ? label.split(' · ')[0] : ''))}>Find similar DNA (BLAST-like)…</button>
-    <button role="menuitem" onclick={() => act(() => (geneTools.primers = [...ids]))}>Design qPCR primers{n > 1 ? ` for ${n} genes` : ''}…</button>
+    <button role="menuitem" onclick={() => act(() => (geneTools.primers = [...ids]))}>Design primers{n > 1 ? ` for ${n} genes` : ''}…</button>
     <hr />
     {#if n === 1}
-      <button role="menuitem" onclick={() => act(details)}>Show details, sequence and qPCR primers</button>
+      <button role="menuitem" onclick={() => act(details)}>Show details, sequence, primers and domains</button>
       {#if picked}
         <button role="menuitem" onclick={() => act(() => togglePick(ids[0]))}>Remove from the selection</button>
       {:else}

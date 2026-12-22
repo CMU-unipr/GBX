@@ -35,6 +35,9 @@
   import LegendMenu from './components/LegendMenu.svelte';
   import Tour from './components/Tour.svelte';
   import FeatureMenu from './components/FeatureMenu.svelte';
+  import CheckPrimers from './components/CheckPrimers.svelte';
+  import { checker } from './lib/primers.svelte';
+  import { exportRnaReport } from './lib/report.svelte';
   import BatchPrimers from './components/BatchPrimers.svelte';
   import SimilarPanel from './components/SimilarPanel.svelte';
   import { sim, simHooks } from './lib/homology.svelte';
@@ -86,7 +89,7 @@
   let tracksOpen = $state(false);
   let commandPalette = $state<{ open: () => Promise<void>; isOpen: () => boolean }>();
   let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'copy-coordinates' | 'tour' | 'check-update'; label: string; desc: string; aliases?: string[] }[] = [
+  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'check-primers' | 'rna-report' | 'copy-coordinates' | 'tour' | 'check-update'; label: string; desc: string; aliases?: string[] }[] = [
     { id: 'case-board', label: 'Project overview', desc: 'Project status: RNA-seq scans, evidence, follow-up notes and recent bookmarks', aliases: ['riepilogo', 'dashboard', 'case board'] },
     { id: 'check-update', label: 'Check for a new version', desc: 'Ask GitHub whether a newer GBX has been published', aliases: ['update', 'aggiornamento', 'aggiorna', 'nuova versione', 'versione'] },
     { id: 'tour', label: 'Guided tour', desc: 'A one-minute tour of the main areas of GBX', aliases: ['tour', 'introduzione', 'come si usa', 'help'] },
@@ -104,7 +107,9 @@
     { id: 'contigs', label: 'Contig summary', desc: 'Length, GC, genes and RNA-seq depth of each contig' },
     { id: 'features', label: 'Gene list', desc: 'One gene per row with locus tag and product; select several to save a multi-FASTA', aliases: ['feature table', 'elenco geni', 'fasta', 'multifasta'] },
     { id: 'similar', label: 'Similar sequences (BLAST-like)', desc: 'Find genes similar to the chosen ones in this and the other open genomes, on this computer', aliases: ['blast', 'blastp', 'blastn', 'omologia', 'omologhi', 'ortologhi', 'paraloghi', 'similarity', 'homology'] },
-    { id: 'primers', label: 'qPCR primers', desc: 'Select a gene or a region: primers appear in the right panel' },
+    { id: 'primers', label: 'Design primers', desc: 'For qPCR, TaqMan or PCR: select a gene or a region, primers appear in the right panel', aliases: ['qpcr primers', 'pcr', 'taqman', 'oligo'] },
+    { id: 'check-primers', label: 'Check my primers', desc: 'Tm, structures, sites and products on this genome of primers you already have', aliases: ['in silico pcr', 'controlla primer', 'primer blast'] },
+    { id: 'rna-report', label: 'RNA-seq report (PDF)', desc: 'Samples, quality, plots, genes that change and methods of the current comparison', aliases: ['pdf', 'report', 'relazione'] },
     { id: 'session-report', label: 'Export session provenance', desc: 'JSON with assembly, sample conditions, BAM audit and current DE settings' },
     { id: 'image', label: 'Save image of the view', desc: 'PNG at 3× resolution; plots have their own SVG/PNG buttons' },
     { id: 'genbank', label: 'Save annotation (GenBank)', desc: 'Write all records with your added or edited features to a GenBank file' },
@@ -131,6 +136,15 @@
         openHelp('primers');
         notify('Select a feature or a region to open the primer tools.');
       }
+      return;
+    }
+    if (id === 'check-primers') {
+      if (app.genome) checker.open = true;
+      else notify('Open a genome first.');
+      return;
+    }
+    if (id === 'rna-report') {
+      void exportRnaReport();
       return;
     }
     if (id === 'session-report') {
@@ -707,6 +721,7 @@
 {#if app.tour && app.genome}<Tour onclose={endTour} />{/if}
 {#if app.genome}<FeatureMenu />{/if}
 {#if app.genome && geneTools.primers.length}<BatchPrimers />{/if}
+{#if app.genome && checker.open}<CheckPrimers />{/if}
 {#if app.message && app.messageKind === 'error'}
   <div class="toast-error" role="alert">
     <span>{app.message}</span>

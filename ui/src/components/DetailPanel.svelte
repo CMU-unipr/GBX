@@ -3,6 +3,14 @@
   import RegionPanel from './RegionPanel.svelte';
   import ExpressionChart from './ExpressionChart.svelte';
   import PrimerPanel from './PrimerPanel.svelte';
+  import OnlineSearch from './OnlineSearch.svelte';
+  import { exportGeneReport } from '../lib/report.svelte';
+  let reporting = $state(false);
+  async function geneSheet() {
+    if (!d) return;
+    reporting = true;
+    try { await exportGeneReport(d); } finally { reporting = false; }
+  }
   import { copyText } from '../lib/api';
   import { kindStyle } from '../lib/colors';
   import { num, strandSymbol, wrap } from '../lib/format';
@@ -98,6 +106,7 @@
       {#if onregulation}<button onclick={onregulation}>Regulation</button>{/if}
       {#if onnote}<button onclick={onnote}>Note at locus</button>{/if}
       <button onclick={() => (editing = !editing)} class:on={editing} title="Change type, position or qualifiers, or delete this feature">Edit</button>
+      <button onclick={geneSheet} disabled={reporting} title="One document with position, neighbours, expression, primers, domains and sequences">{reporting ? 'Writing…' : 'PDF sheet'}</button>
       {#if d.nucleotides}
         <button onclick={() => copy(`${fastaHeader()}\n${wrap(d.nucleotides)}\n`, 'DNA sequence (FASTA)')}>Copy DNA</button>
       {/if}
@@ -111,6 +120,8 @@
     {/if}
 
     <ExpressionChart featureId={f.id} />
+
+    <OnlineSearch {d} />
 
     {#if app.genome?.records[f.record]?.hasSequence}
       <PrimerPanel featureId={f.id} label={d.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? f.name} />

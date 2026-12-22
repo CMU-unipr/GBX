@@ -31,7 +31,7 @@ export function buildSessionReport() {
       displayUnit: rna.unit,
     },
     samples: rna.samples.map((sample) => ({
-      file: filename(sample.path), name: sample.name, condition: sample.condition, status: sample.status,
+      file: filename(sample.path), name: sample.name, condition: sample.condition, batch: rna.useBatch ? sample.batch : null, status: sample.status,
       referenceRecordsMatched: sample.matchedRecords,
       bamReferencesExcluded: sample.unmatchedReferences,
       settings: sample.settings,
@@ -39,11 +39,11 @@ export function buildSessionReport() {
       referenceAudit: sample.referenceAudit ?? [],
     })),
     differentialExpression: {
-      requested: { reference: rna.deA, comparison: rna.deB, method: rna.deMethod, fdr: rna.fdr },
+      requested: { reference: rna.deA, comparison: rna.deB, method: rna.deMethod, fdr: rna.fdr, test: rna.deTest, lfcThreshold: rna.lfcThreshold, batch: rna.useBatch },
       currentResult: de ? {
         reference: de.a, comparison: de.b, method: de.method, tested: de.tested,
         samplesReference: de.nA, samplesComparison: de.nB,
-        rows: de.featureIds.length, filterThreshold: de.filterThreshold, note: de.note,
+        rows: de.featureIds.length, filterThreshold: de.filterThreshold, note: de.note, outliers: de.outliers, residualDf: de.residualDf, otherConditions: de.others,
         sizeFactors: de.sizeFactors,
       } : null,
     },

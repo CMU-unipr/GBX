@@ -1,55 +1,34 @@
 <script lang="ts">
   import HelpButton from './HelpButton.svelte';
-  import { call, copyText } from '../lib/api';
-  import { app, notify, recordPlace, setView } from '../lib/store.svelte';
+  import PrimerCriteria from './PrimerCriteria.svelte';
+  import PrimerDetails from './PrimerDetails.svelte';
+  import { call } from '../lib/api';
+  import { app, recordPlace, setView } from '../lib/store.svelte';
   import { num } from '../lib/format';
+  import { checker, copyOrder, crit, designs, isSpecific, MODES, orderLines, primerSettings, type Pair } from '../lib/primers.svelte';
+  import { exportPrimerReport } from '../lib/report.svelte';
 
   let {
     featureId = null,
     region = null,
     label,
   }: { featureId?: number | null; region?: { record: number; start: number; end: number } | null; label: string } = $props();
-  const target = $derived(featureId !== null ? `f${featureId}` : region ? `r${region.record}:${region.start}-${region.end}` : '');
+  const target = $derived(`${app.genome?.id}:${app.version}:` + (featureId !== null ? `f${featureId}` : region ? `r${region.record}:${region.start}-${region.end}` : ''));
 
-  interface Primer {
-    seq: string;
-    start: number;
-    end: number;
-    strand: number;
-    tm: number;
-    gc: number;
-    selfAny: number;
-    selfEnd: number;
-    hairpin: number;
-    sites: number;
-  }
-  interface Pair {
-    left: Primer;
-    right: Primer;
-    product: number;
-    productTm: number;
-    pairAny: number;
-    pairEnd: number;
-    amplicons: number;
-    penalty: number;
-    warnings: string[];
-  }
-
-  let pairs = $state<Pair[] | null>(null);
-  let record = 0;
+  const found = $derived(designs.byTarget[target]);
+  const pairs = $derived(found?.pairs ?? null);
   let busy = $state(false);
+  let reporting = $state(false);
   let error = $state('');
   let showSettings = $state(false);
-  let productMin = $state(70);
-  let productMax = $state(200);
-  let optTm = $state(60);
+  let open = $state(-1);
   let lastTarget = '';
 
   $effect(() => {
     if (target !== lastTarget) {
       lastTarget = target;
-      pairs = null;
       error = '';
+      open = -1;
       app.primerMarks = null;
     }
   });
@@ -57,17 +36,19 @@
   async function design() {
     const g = app.genome;
     if (!g) return;
+    const t = target;
     busy = true;
     error = '';
+    open = -1;
     try {
       const r = await call<{ record: number; pairs: Pair[] }>('design_primers', {
         genomeId: g.id,
         ...(featureId !== null ? { featureId } : { record: region?.record, start: region?.start, end: region?.end }),
-        settings: { productMin, productMax, optTm, minTm: optTm - 2, maxTm: optTm + 2, results: 5 },
+        settings: primerSettings(),
       });
-      record = r.record;
-      pairs = r.pairs;
-      if (!r.pairs.length) error = 'No pair meets the criteria: try a wider amplicon size or Tm range.';
+      designs.byTarget[t] = r;
+      if (t !== target) return;
+      if (!r.pairs.length) { error = 'No pair meets the criteria: allow a wider product size, Tm or GC range.'; showSettings = true; }
       else show(r.pairs[0], false);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -78,9 +59,10 @@
 
   function show(p: Pair, zoom = true) {
     app.primerMarks = {
-      record,
+      record: designs.byTarget[target]?.record ?? 0,
       items: [
         { start: p.left.start, end: p.left.end, strand: 1, label: 'F' },
+        ...(p.probe ? [{ start: p.probe.start, end: p.probe.end, strand: p.probe.strand, label: 'P' }] : []),
         { start: p.right.start, end: p.right.end, strand: -1, label: 'R' },
       ],
     };
@@ -91,14 +73,10 @@
     }
   }
 
-  async function copy(p: Pair, i: number) {
-    const t = `${label}_qF${i + 1}\t${p.left.seq}\n${label}_qR${i + 1}\t${p.right.seq}\n`;
-    try {
-      await copyText(t);
-      notify('Primer pair copied (name and sequence, tab-separated)');
-    } catch {
-      notify('Cannot access the clipboard', 'error');
-    }
+  async function report() {
+    if (!pairs) return;
+    reporting = true;
+    try { await exportPrimerReport([{ label, gene: '', product: '', pairs, error: null }]); } finally { reporting = false; }
   }
 
   const fmt1 = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
@@ -106,49 +84,57 @@
 
 <section class="primers">
   <h3>
-    qPCR primers <HelpButton id="primers" />
+    Primers <HelpButton id="primers" />
+    <button class="link" onclick={() => { checker.open = true; }} title="Evaluate primers that you already have on this genome">Check my primers</button>
     <button class="link" onclick={() => (showSettings = !showSettings)} aria-expanded={showSettings}>{showSettings ? 'Hide criteria' : 'Criteria'}</button>
   </h3>
   {#if showSettings}
-    <div class="settings">
-      <label>Amplicon <input type="number" min="50" max="1000" bind:value={productMin} /> – <input type="number" min="60" max="3000" bind:value={productMax} /> bp</label>
-      <label>Optimal Tm <input type="number" min="50" max="70" step="0.5" bind:value={optTm} /> °C (±2)</label>
-      <p class="hint">Primers of 18–25 nt, GC 40–60%, G/C at the 3′ end, no long repeats, limited dimers and hairpins. Tm by the nearest-neighbour model (SantaLucia 1998) with 50 mM Na⁺, 1.5 mM Mg²⁺, 0.6 mM dNTP, 50 nM primer.</p>
-    </div>
+    <div class="settings"><PrimerCriteria /></div>
   {/if}
   {#if !pairs}
-    <button class="go" onclick={design} disabled={busy}>{busy ? 'Searching…' : featureId !== null ? 'Design primers for this gene' : 'Design primers in this region'}</button>
+    <button class="go" onclick={design} disabled={busy}>{busy ? 'Searching the whole genome…' : `Design ${MODES.find((m) => m.id === crit.mode)?.label} primers`}</button>
   {/if}
   {#if error}<p class="err">{error}</p>{/if}
   {#if pairs && pairs.length}
     <ol>
-      {#each pairs as p, i (i)}
+      {#each pairs as p, i (p.left.seq + p.right.seq)}
         <li>
           <div class="head">
             <strong>Pair {i + 1}</strong>
-            <span>{num(p.product)} bp · amplicon Tm {fmt1(p.productTm)} °C</span>
-            {#if p.amplicons === 1 && !p.warnings.length}
-              <span class="ok" title="A single product is expected on the whole open genome">specific</span>
+            <span>{num(p.product)} bp</span>
+            {#if isSpecific(p)}
+              <span class="ok" title="A single product is expected on the whole open genome">1 product</span>
             {:else}
-              <span class="warn" title="Read the notes below before using this pair">check</span>
+              <span class="warn" title="Read the notes below before using this pair">{p.amplicons} products</span>
             {/if}
           </div>
-          {#each [p.left, p.right] as pr, k (k)}
+          {#each [{ n: 'F', pr: p.left }, ...(p.probe ? [{ n: 'P', pr: p.probe }] : []), { n: 'R', pr: p.right }] as { n, pr } (n)}
             <div class="primer">
-              <span class="dir">{k === 0 ? 'F' : 'R'}</span>
+              <span class="dir" title={n === 'F' ? 'Forward' : n === 'R' ? 'Reverse' : 'Probe'}>{n}</span>
               <code>{pr.seq}</code>
               <span class="nums">{pr.seq.length} nt · Tm {fmt1(pr.tm)} · GC {Math.round(pr.gc)}%</span>
             </div>
           {/each}
+          <p class="anneal" title="First temperature to try with Taq (3 °C below the lower Tm). High-fidelity polymerases often need a higher one: follow the maker.">Anneal at <b>{p.annealing} °C</b>, gradient {p.annealing - 3}–{p.annealing + 5} °C</p>
           {#each p.warnings as w (w)}<p class="w">{w}</p>{/each}
           <div class="acts">
             <button onclick={() => show(p)}>Show</button>
-            <button onclick={() => copy(p, i)}>Copy</button>
+            <button onclick={() => copyOrder(orderLines(label, p, String(i + 1)))}>Copy</button>
+            <button onclick={() => (open = open === i ? -1 : i)} aria-expanded={open === i}>{open === i ? 'Less' : 'Details'}</button>
           </div>
+          {#if open === i}
+            <PrimerDetails oligos={[{ name: 'Forward', p: p.left }, { name: 'Reverse', p: p.right }, ...(p.probe ? [{ name: 'Probe', p: p.probe }] : [])]} dimer={p.dimer} products={p.products} />
+            <p class="anneal">Product: GC {Math.round(p.productGc)}%, Tm {fmt1(p.productTm)} °C. Calculated optimum for annealing (Rychlik 1990): {fmt1(p.annealingOpt)} °C.</p>
+          {/if}
         </li>
       {/each}
     </ol>
-    <button class="link again" onclick={design} disabled={busy}>Recalculate with the current criteria</button>
+    <div class="acts">
+      <button onclick={report} disabled={reporting}>{reporting ? 'Writing…' : 'PDF report'}</button>
+      <button onclick={design} disabled={busy}>{busy ? 'Searching…' : 'Design again'}</button>
+    </div>
+  {:else if pairs}
+    <button class="go" onclick={design} disabled={busy}>{busy ? 'Searching…' : 'Design again'}</button>
   {/if}
 </section>
 
@@ -182,20 +168,6 @@
     font-size: 12.5px;
     margin-bottom: 10px;
   }
-  .settings input {
-    width: 62px;
-    height: 26px;
-    padding: 0 6px;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    background: var(--surface);
-  }
-  .hint {
-    margin: 0;
-    font-size: 11.5px;
-    color: var(--ink-muted);
-    line-height: 1.45;
-  }
   .go {
     width: 100%;
   }
@@ -208,9 +180,11 @@
     padding: 0;
     margin: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
   li {
+    min-width: 0;
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 8px 9px;
@@ -281,7 +255,8 @@
     height: 26px;
     font-size: 12px;
   }
-  .again {
-    margin-top: 8px;
+  .anneal {
+    margin: 6px 0 0;
+    font-size: 12px;
   }
 </style>

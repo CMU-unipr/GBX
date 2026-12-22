@@ -68,6 +68,10 @@
         if (!replacement) continue;
         sample.name = replacement.name;
         sample.condition = replacement.condition;
+        if (replacement.batch !== undefined) {
+          sample.batch = replacement.batch;
+          rna.useBatch = true;
+        }
       }
       if (rows.length) rna.version++;
       sheet = null;
@@ -192,6 +196,9 @@
             <input class="cond" bind:value={s.condition} list="cond-list" onchange={() => rna.version++} aria-label="Condition of {s.name}" title="Condition (group) of this sample, used by Differential expression" />
             <button class="icon x" onclick={() => removeSample(s.id)} aria-label="Remove {s.name}" title="Remove">×</button>
           </div>
+          {#if rna.useBatch}
+            <label class="batchrow">Batch or pair <input class="batch" bind:value={s.batch} placeholder="for example day1" list="batch-list" aria-label="Batch or pair of {s.name}" title="Samples prepared together, or from the same donor or culture, share the same text" /></label>
+          {/if}
           {#if s.status === 'running'}
             <div class="progress" aria-label="Reading the BAM"><span style:width="{Math.max(3, s.progress * 100)}%"></span></div>
             <p class="meta">Reading the BAM… {Math.round(s.progress * 100)}%</p>
@@ -212,6 +219,11 @@
         </li>
       {/each}
     </ul>
+    <label class="check batchline" title="Samples prepared on different days, or paired (the same strain, donor or culture in both conditions)">
+      <input type="checkbox" bind:checked={rna.useBatch} />
+      Samples come in batches or pairs <HelpButton id="batches" />
+    </label>
+    <datalist id="batch-list">{#each [...new Set(rna.samples.map((s) => s.batch).filter(Boolean))] as b (b)}<option value={b}></option>{/each}</datalist>
     <datalist id="cond-list">
       {#each conditions() as c (c)}<option value={c}></option>{/each}
     </datalist>
@@ -257,6 +269,9 @@
 </section>
 
 <style>
+  .batchrow { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 5px 0 2px 16px; color: var(--ink-muted); }
+  .batch { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); }
+  .batchline { margin-top: 8px; }
   .samples {
     padding: 10px 10px 16px;
     overflow-x: hidden;

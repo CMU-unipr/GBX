@@ -15,8 +15,8 @@ export interface ProjectFile {
   locus: 1;
   savedAt: string;
   genome: string;
-  samples: { path: string; name: string; condition: string }[];
-  rna: { library: string; normalize: boolean; scale: string; unit: string; minMapq: number; countMultimapping: boolean; groupTracks?: boolean; deMethod?: 'builtin' | 'deseq2'; compare?: [string, string]; fdr?: number };
+  samples: { path: string; name: string; condition: string; batch?: string }[];
+  rna: { library: string; normalize: boolean; scale: string; unit: string; minMapq: number; countMultimapping: boolean; groupTracks?: boolean; deMethod?: 'builtin' | 'deseq2'; compare?: [string, string]; fdr?: number; lfcThreshold?: number; deTest?: string; useBatch?: boolean };
   view: { record: string; start: number; end: number } | null;
   settings: typeof app.settings;
   bookmarks?: Bookmark[];
@@ -35,7 +35,7 @@ export function buildProject(): ProjectFile | null {
     locus: 1,
     savedAt: new Date().toISOString(),
     genome: g.path,
-    samples: rna.samples.map((s) => ({ path: s.path, name: s.name, condition: s.condition })),
+    samples: rna.samples.map((s) => ({ path: s.path, name: s.name, condition: s.condition, ...(s.batch ? { batch: s.batch } : {}) })),
     rna: {
       library: rna.library,
       normalize: rna.normalize,
@@ -47,6 +47,9 @@ export function buildProject(): ProjectFile | null {
       deMethod: rna.deMethod,
       compare: [rna.deB, rna.deA],
       fdr: rna.fdr,
+      lfcThreshold: rna.lfcThreshold,
+      deTest: rna.deTest,
+      useBatch: rna.useBatch,
     },
     view: rec ? { record: rec.name, start: Math.round(app.start), end: Math.round(app.end) } : null,
     settings: { ...app.settings },
@@ -144,12 +147,15 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
     }
   }
   // the compared conditions, once the samples (and their conditions) are back
+  rna.lfcThreshold = Number(r.lfcThreshold) > 0 ? Number(r.lfcThreshold) : 0;
+  rna.deTest = r.deTest === 'any' ? 'any' : 'pair';
+  rna.useBatch = r.useBatch === true;
   if (r.compare) {
     rna.deB = r.compare[0];
     rna.deA = r.compare[1];
   }
   const missing: string[] = [];
-  const found: { path: string; name: string; condition: string }[] = [];
+  const found: { path: string; name: string; condition: string; batch?: string }[] = [];
   for (const s of p.samples ?? []) {
     const sp = await resolve(s.path, projectPath);
     if (sp) found.push({ ...s, path: sp });
@@ -163,6 +169,7 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
       if (f) {
         s.name = f.name;
         s.condition = f.condition;
+        s.batch = typeof f.batch === 'string' ? f.batch : '';
       }
     }
     await refreshSamples();

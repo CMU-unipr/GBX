@@ -291,7 +291,7 @@
       <button onclick={() => saveFasta(picks.ids, 'protein')} title="Save the proteins of the selected genes (CDS) as one multi-FASTA file">Protein FASTA</button>
       <button onclick={() => saveTable(picks.ids, 'xlsx')} title="Save an Excel table of the selected genes: locus tag, gene, product, position, length, DNA and protein sequence (right-click for CSV)" oncontextmenu={(e) => { e.preventDefault(); void saveTable(picks.ids, 'csv'); }}>Table (Excel)</button>
       <button onclick={() => searchSimilar(picks.ids, 'protein')} title="Find similar proteins (BLAST-like, on this computer) in this and the other open genomes">Find similar</button>
-      <button onclick={() => (geneTools.primers = [...picks.ids])} title="Design the best qPCR primer pair for each selected gene, checked on the whole genome">qPCR primers</button>
+      <button onclick={() => (geneTools.primers = [...picks.ids])} title="Design the best primer pair for each selected gene, checked on the whole genome">Primers</button>
       <button class="icon sm" onclick={clearPicks} aria-label="Clear selection" title="Clear the selection (Esc)">×</button>
     </div>
   {:else}

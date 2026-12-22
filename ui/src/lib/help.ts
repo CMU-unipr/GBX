@@ -434,11 +434,13 @@ Three codons (TAA, TAG, TGA in the bacterial code) are **stop codons**: translat
     summary: 'Raw counts depend on sequencing depth and gene length; normalised values correct for one or both.',
     sections: [
       {
-        heading: 'The four units',
+        heading: 'The units',
         body: `- **Raw counts**: reads assigned to the gene. Needed by statistical tools such as DESeq2 and edgeR. Not comparable between samples with different depth.
 - **CPM** (counts per million) = count ÷ total counted reads × 1,000,000. Corrects for sequencing depth. Use it to compare **the same gene between samples**.
 - **RPKM** (reads per kilobase per million; called FPKM for read pairs) = CPM ÷ gene length in kb. Corrects for depth and length.
-- **TPM** (transcripts per million) = (count ÷ length) rescaled so that every sample sums to 1,000,000. Like RPKM but the totals are equal in every sample, so the share of each gene is directly comparable. Use TPM to compare **different genes within a sample**.`,
+- **TPM** (transcripts per million) = (count ÷ length) rescaled so that every sample sums to 1,000,000. Like RPKM but the totals are equal in every sample, so the share of each gene is directly comparable. Use TPM to compare **different genes within a sample**.
+- **Normalised counts (DESeq2)** = count ÷ size factor of the sample (median of ratios). The values behind the test and its plots. Use them to compare **the same gene between samples**.
+- **CPM with TMM (edgeR)** = CPM corrected with the trimmed mean of M-values. Like the previous one, it resists a few genes that take most of the reads.`,
       },
       {
         heading: 'A worked example',
@@ -538,7 +540,8 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
 1. **Size factors** make samples comparable despite different sequencing depth (median-of-ratios method).
 2. For each gene it estimates how variable expression is between replicates (the **dispersion**), borrowing information from genes with similar expression so that estimates are stable with few replicates.
 3. A **Wald test** compares the two condition means and gives a **p-value**.
-4. P-values are corrected for testing thousands of genes at once (**Benjamini–Hochberg**), giving the **adjusted p-value (padj)**.`,
+4. P-values are corrected for testing thousands of genes at once (**Benjamini–Hochberg**), giving the **adjusted p-value (padj)**.
+All the samples of the project take part, also those of the other conditions: more samples measure the variability of each gene better.`,
       },
       {
         heading: 'How to read the results',
@@ -548,8 +551,20 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
 - An adjusted p-value can be missing when a gene has all zero counts, was independently filtered, or was flagged as an outlier by DESeq2.`,
       },
       {
+        heading: 'Which test?',
+        body: `- **two conditions**: which genes change in one condition against another. The usual choice.
+- **any condition (LRT)**: with three or more conditions, which genes change in at least one of them (likelihood-ratio test). Good for time courses.
+- **all pairs**: every comparison at once, see [[all-comparisons]].
+- **Change over 1.5- or 2-fold**: asks for a change larger than that, instead of any size. It is stricter, and more correct than cutting the list by fold change afterwards.
+- **Batches or pairs**: see [[batches]].`,
+      },
+      {
         heading: 'How reliable is it?',
-        body: `On simulated data with known changes (3 vs 3 samples), GBX's fold changes correlate 0.9998 with DESeq2, it found 290 of the 292 genes DESeq2 called at padj < 0.05, and its observed false discovery rate (4.8%) was within the nominal 5%. DESeq2 is slightly more conservative (it also handles outlier samples and shrinks fold changes). Use GBX to explore and to choose genes to validate; for a publication, confirm with DESeq2 (the **Export for DESeq2** button writes the input it needs).`,
+        body: `On simulated data with known changes, GBX was compared with DESeq2 1.42 in nine designs: 2, 3 and 4 replicates, unequal groups, four conditions, batches, pairs, outlier samples, the likelihood-ratio test and the fold-change threshold. Fold changes and p-values correlate 0.9999 or more, the lists of significant genes differ by four genes at most (800 against 804), and the same genes are flagged as outliers. The scripts are in the source code (scripts/validation). With very few genes (a plasmid, a phage, a small example) the shared trend cannot be estimated well and the two programs fall back in different ways: small differences are then normal. These are simulated data: the test on real published data is still to be done.`,
+      },
+      {
+        heading: 'Outliers and shrunken fold changes',
+        body: `When one sample alone has an extreme count, the gene is marked **outlier** and gets no p-value. **Shrunken** fold changes (in the Excel and PDF files) are pulled towards zero when a gene has few reads: use them to rank genes by size of the change.`,
       },
       {
         heading: 'Without replicates',
@@ -565,18 +580,72 @@ The fold change itself is 2^log2FC. GBX also writes it in words, for example "ab
     sections: [
       {
         heading: 'The two methods',
-        body: `- **GBX built-in**: the same steps as DESeq2 (size factors, shared dispersion trend, shrinkage, Wald test, Benjamini–Hochberg), written into GBX. Instant, nothing to install. On simulated data its fold changes match DESeq2 almost perfectly (correlation 0.9998) and its false discovery rate stays within the chosen level; it calls slightly more genes than DESeq2.
-- **DESeq2 (R)**: the reference package used in most publications, run on your computer through R. It takes a few seconds more, and adds **shrunken fold changes** (apeglm if installed), which are more reliable for genes with few reads, and outlier handling.`,
+        body: `- **GBX built-in**: the published procedure of DESeq2 (negative binomial model, shared dispersion trend, Wald or likelihood-ratio test, Cook's distance, independent filtering, shrunken fold changes) written into GBX. Fast, nothing to install, and practically the same results: see [[differential-expression]].
+- **DESeq2 (R)**: the reference package, run on your computer through R with the same design. One difference: with 7 or more replicates DESeq2 replaces outlier counts, while GBX only marks the gene.`,
       },
       {
         heading: 'Which one to use',
-        body: `Explore with either. For a thesis or a paper, report DESeq2 (choose it in the Method menu, or export the counts with **Export for DESeq2** and run it yourself) and cite it: Love, Huber & Anders (2014) *Genome Biology* 15:550.`,
+        body: `Either gives the same picture. Reviewers know DESeq2 well: for a thesis or a paper you can run it from the Method menu, or export the counts with **Export for DESeq2**. In both cases cite the method: Love, Huber & Anders (2014) *Genome Biology* 15:550.`,
       },
       {
         heading: 'Installing DESeq2',
         body: `1. Install R from cran.r-project.org (free, Windows and macOS).
 2. Open R and run \`install.packages("BiocManager")\` and then \`BiocManager::install(c("DESeq2", "apeglm"))\`.
 3. Choose **DESeq2 (R)** in the Method menu: GBX finds R by itself. It needs at least two samples per condition.`,
+      },
+    ],
+  },
+  {
+    id: 'batches',
+    group: 'Statistics',
+    title: 'Batches and paired samples',
+    summary: 'Tell GBX which samples were prepared together, or come from the same culture: the test then removes that difference.',
+    sections: [
+      {
+        heading: 'When to use it',
+        body: `- **Batches**: samples extracted or sequenced on different days, by different people or with different kits.
+- **Pairs**: the same strain, culture, donor or animal measured in each condition (before and after, tumour and normal).
+In the PCA, samples that group by day instead of by condition are a sign of a batch effect.`,
+      },
+      {
+        heading: 'How to set it',
+        body: `In the Samples panel tick **Samples come in batches or pairs**, then write the same text (for example day1) for the samples that go together. The model becomes batch + condition, as in DESeq2.`,
+      },
+      {
+        heading: 'What it cannot do',
+        body: `If all the controls were prepared on one day and all the treated samples on another, the effect of the day and that of the treatment cannot be told apart by any method. GBX says so and does not run the test.`,
+      },
+    ],
+  },
+  {
+    id: 'all-comparisons',
+    group: 'Statistics',
+    title: 'All the pairs of conditions',
+    summary: 'With three or more conditions: how many genes change in each comparison, and which ones are shared.',
+    sections: [
+      {
+        heading: 'How to read it',
+        body: `The table counts the genes higher (↑) and lower (↓) in the condition of the row against that of the column. Click a number to open the comparison. On the right, tick two or more comparisons to list the genes that are significant in all of them; **same direction only** keeps genes that always go up or always go down.`,
+      },
+      {
+        heading: 'Excel file',
+        body: `**Save all as Excel** writes a summary, one sheet with the fold changes of all the comparisons side by side, and one sheet for each comparison.`,
+      },
+    ],
+  },
+  {
+    id: 'de-checks',
+    group: 'Statistics',
+    title: 'Checking the model',
+    summary: 'Two plots that tell whether the statistical test suits your data.',
+    sections: [
+      {
+        heading: 'Distribution of the p-values',
+        body: `A flat histogram with a peak on the left (near 0) is healthy: the flat part is the genes that do not change, the peak those that do. A slope towards the right, or a hill in the middle, suggests a hidden batch or samples that are not independent.`,
+      },
+      {
+        heading: 'Variability of the genes',
+        body: `Each dot is the dispersion of a gene, that is how much it varies between replicates beyond the noise of counting. The line is the trend shared by genes with similar expression. The dots should follow the line. For a dispersion of 0.01, replicates vary by about 10%; for 0.1, by about 30%.`,
       },
     ],
   },
@@ -1179,24 +1248,72 @@ A line with several alternative alleles (ALT = A,T) gives one row per allele, ea
   {
     id: 'primers',
     group: 'Tools',
-    title: 'Designing qPCR primers',
-    summary: 'GBX proposes primer pairs for a gene and checks on the whole genome that they amplify only that gene.',
+    title: 'Designing primers',
+    summary: 'GBX proposes primer pairs for qPCR or PCR, with their structures, annealing temperature and every product they could give on the genome.',
     sections: [
       {
-        heading: 'How it works',
-        body: `Primers are short DNA pieces (18–25 bases) that start the PCR copy of a region. For qPCR GBX looks for pairs that give a product of 70–200 bp inside the gene and ranks them by quality.`,
+        heading: 'Choose the purpose',
+        body: `Open **Criteria** in the Primers box of a gene or region:
+- **qPCR (SYBR)**: a product of 70–200 bp inside the gene.
+- **qPCR with probe (TaqMan)**: the same, plus a probe between the primers with a Tm 7–11 °C higher, no G at its 5′ end and more C than G.
+- **PCR inside the gene**: a longer product, for a gel or for sequencing.
+- **PCR of the whole gene**: the primers lie outside the gene, so the product contains all of it.
+Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concentrations of your own reaction: the temperatures depend on them.`,
       },
       {
         heading: 'What the numbers mean',
-        body: `- **Tm** (melting temperature): the temperature at which half of the primer is bound. Both primers should have a similar Tm, here around 60 °C. GBX uses the nearest-neighbour model (SantaLucia 1998) with standard qPCR salt conditions; values match Biopython's calculation.
-- **GC %**: 40–60% gives stable but specific binding.
-- **G/C clamp**: one to three G or C among the last five bases helps the primer's end bind.
-- Primers must not bind to themselves (**hairpins**) or to each other (**dimers**), which would make false signal.
-- **Specific**: the pair produces a single product on the whole genome open in GBX.`,
+        body: `- **Tm** (melting temperature): the temperature at which half of the primer is bound. The two primers should differ by 2–3 °C at most. Nearest-neighbour model (SantaLucia 1998).
+- **Anneal at**: a first temperature to try with Taq, 3 °C below the lower Tm, with a gradient around it. High-fidelity polymerases often need more: follow their maker. **Details** also gives the optimum calculated with the formula of Rychlik (1990).
+- **Hairpin**, **self-dimer**, **dimer**: a primer folded on itself, two copies of it, or the two primers together. **ΔG** says how stable the structure is (more negative = more stable) and **Tm** when it melts. GBX rejects structures that melt above 47 °C and dimers stronger than −9 kcal/mol. Structures that include the 3′ end are the worst, because the polymerase can extend them. **Structures** draws them.
+- **GC %** and **G/C at the 3′ end**: 40–60%, and one to three G or C among the last five bases.`,
+      },
+      {
+        heading: 'Is it specific?',
+        body: `GBX compares each primer with every position of the open genome, on both strands. A site counts when it has up to 5 mismatches and at most one of them in the last five bases (the criteria of Primer-BLAST). Then it lists **every product** that the two primers could give, with size, position, gene and mismatches: click one to see it. **1 product** means that only your target should be amplified. Only the open genome is checked: for samples with other organisms, search the primers in NCBI Primer-BLAST too.`,
       },
       {
         heading: 'Using the results',
-        body: `**Show** highlights the primers and the amplicon in the view; **Copy** gives the names and sequences ready to order. Primers can also be designed inside any selected region (Shift+drag), for example an unannotated transcript. Primers should still be tested in the lab (melting curve with a single peak, efficiency 90–110%).`,
+        body: `**Show** draws the primers in the view, **Copy** gives names and sequences for the order, **PDF report** writes everything on paper: oligos to order, structures, products, the amplicon with the primers marked, criteria and references. For many genes at once, select them in the Genes list and press **Primers** (Excel and PDF). Always confirm primers in the lab: a single peak in the melting curve and an efficiency of 90–110%.`,
+      },
+    ],
+  },
+  {
+    id: 'check-primers',
+    group: 'Tools',
+    title: 'Checking primers you already have',
+    summary: 'Paste one or two primers from a paper or from the freezer: GBX tells whether they work on this genome.',
+    sections: [
+      {
+        heading: 'How to use it',
+        body: `Press **Check my primers** in the Primers box, or search "check primers" in Analysis. Write the sequences 5′→3′ (spaces, dashes and lower case are fine) and press **Check**. You get the Tm, the structures, the annealing temperature, all the sites and all the products up to 5 kb. With one primer alone you see where it binds.`,
+      },
+      {
+        heading: 'Reading the answer',
+        body: `**No product** can mean that the strain has a different sequence, that the primers do not face each other, or that a tail was added to the primer: remove the tail and check only the part that binds the genome. **Several products** is normal for genes in many copies, such as rRNA.`,
+      },
+    ],
+  },
+  {
+    id: 'online-search',
+    group: 'Tools',
+    title: 'BLAST and protein domains',
+    summary: 'From a gene, search the open genomes on your computer, the NCBI databases, or the protein domains of InterPro and Pfam.',
+    sections: [
+      {
+        heading: 'Which BLAST?',
+        body: `- **blastp**: protein against proteins. The usual choice to understand what a protein is.
+- **tblastn**: protein against translated DNA. Finds genes that nobody annotated.
+- **blastn**: DNA against DNA. For very similar sequences and for RNA genes.
+- **blastx**: translated DNA against proteins. For DNA that may code for a protein, also with sequencing errors.
+**Open genomes** searches only the genomes open in GBX, on your computer. The **NCBI** buttons open the BLAST page in your browser with the sequence already written: check the database and press BLAST there.`,
+      },
+      {
+        heading: 'Protein domains',
+        body: `**InterPro and Pfam** shows the known domains and their position. GBX first sends only a fingerprint of the protein (MD5), from which the sequence cannot be read: InterPro answers at once if it already knows the identical protein, as for most published genomes. Otherwise you can start a full **InterProScan**, which takes some minutes.`,
+      },
+      {
+        heading: 'What leaves your computer',
+        body: `Nothing, until you press one of these buttons. NCBI receives the sequence of the gene. A full InterProScan sends the protein and your e-mail address to EMBL-EBI, which asks for one with every job. Do not use them for sequences that must stay confidential.`,
       },
     ],
   },

@@ -836,7 +836,7 @@
 
   function drawPrimers(ctx: CanvasRenderingContext2D, P: Pal, y: number, items: { start: number; end: number; strand: number; label: string }[]) {
     const cy = y + 10;
-    const f = items.find((i) => i.strand > 0), r = items.find((i) => i.strand < 0);
+    const f = items.find((i) => i.label === 'F'), r = items.find((i) => i.label === 'R');
     if (f && r) {
       // amplicon
       ctx.fillStyle = P.accent;
@@ -847,9 +847,11 @@
       ctx.globalAlpha = 1;
       ctx.font = `600 11px ${sans}`;
       ctx.fillStyle = P.accent;
-      const mid = (X(f.start) + X(r.end)) / 2;
-      const label = `amplicone ${num(r.end - f.start)} bp`;
+      const label = `product ${num(r.end - f.start)} bp`;
       const tw = ctx.measureText(label).width;
+      // beside the arrows when it does not fit between them
+      const inside = items.length === 2 && X(r.start) - X(f.end) > tw + 24;
+      const mid = inside ? (X(f.start) + X(r.end)) / 2 : X(r.end) + tw / 2 + 12;
       ctx.fillStyle = P.bg;
       ctx.fillRect(mid - tw / 2 - 4, cy - 7, tw + 8, 14);
       ctx.fillStyle = P.accent;

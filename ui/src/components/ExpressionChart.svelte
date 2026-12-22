@@ -1,6 +1,6 @@
 <script lang="ts">
   // Expression of one gene across samples, grouped by condition.
-  import { rna, currentDe, conditionColor, conditions, normalized, UNIT_LABEL } from '../lib/samples.svelte';
+  import { rna, currentDe, conditionColor, conditions, normalizedAll, UNIT_LABEL } from '../lib/samples.svelte';
   import { num, foldWords, dec } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
   import { exportPlot } from '../lib/figure';
@@ -16,10 +16,10 @@
     if (i === undefined) return null;
     const lengths = c.features.map((f) => f.length);
     const unit = rna.unit;
+    const all = normalizedAll(c.counts, lengths, unit);
     const bars = c.samples.map((s, j) => {
       const smp = rna.samples.find((x) => x.id === s.id);
-      const col = normalized(c.counts[j], lengths, unit);
-      return { name: smp?.name ?? s.name, condition: smp?.condition ?? '', value: col[i], raw: c.counts[j][i] };
+      return { name: smp?.name ?? s.name, condition: smp?.condition ?? '', value: all[j][i], raw: c.counts[j][i] };
     });
     const conds = conditions().filter((cd) => bars.some((b) => b.condition === cd));
     const groups = conds.map((cd) => {
@@ -36,6 +36,7 @@
     const i = c.row.get(featureId);
     if (i === undefined) return null;
     const lengths = c.features.map((f) => f.length);
+    const [cpm, tpm, rpkm] = (['cpm', 'tpm', 'rpkm'] as const).map((u) => normalizedAll(c.counts, lengths, u));
     const rows = c.samples.map((s, j) => {
       const smp = rna.samples.find((x) => x.id === s.id);
       const anti = c.antisense?.[j]?.[i];
@@ -43,9 +44,9 @@
         name: smp?.name ?? s.name,
         condition: smp?.condition ?? '',
         raw: c.counts[j][i],
-        cpm: normalized(c.counts[j], lengths, 'cpm')[i],
-        tpm: normalized(c.counts[j], lengths, 'tpm')[i],
-        rpkm: normalized(c.counts[j], lengths, 'rpkm')[i],
+        cpm: cpm[j][i],
+        tpm: tpm[j][i],
+        rpkm: rpkm[j][i],
         anti: anti === undefined || anti === null ? null : anti,
       };
     });

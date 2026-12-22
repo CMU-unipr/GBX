@@ -25,8 +25,6 @@ pub struct LoadedGenome {
     pub by_start: Vec<Vec<u32>>,
     /// Features that receive RNA-seq counts.
     pub count_model: CountModel,
-    /// 12-mer index for primer specificity, built on first use.
-    pub kmers: std::sync::OnceLock<Option<crate::primer::KmerIndex>>,
     /// proteins of the CDS with a word index, for similarity searches (built on first use)
     pub proteins: std::sync::OnceLock<crate::homology::ProteinDb>,
     /// encoded DNA of each record, for nucleotide similarity searches
@@ -74,7 +72,6 @@ impl LoadedGenome {
             search,
             by_start,
             count_model,
-            kmers: std::sync::OnceLock::new(),
             proteins: std::sync::OnceLock::new(),
             dna_codes: std::sync::OnceLock::new(),
         }
@@ -401,6 +398,18 @@ struct XlsxArg {
     rows: Vec<Vec<Value>>,
     #[serde(default)]
     path: String,
+    /// further sheets: (name, headers, rows)
+    #[serde(default)]
+    more: Vec<(String, Vec<String>, Vec<Vec<Value>>)>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckPrimersArg {
+    genome_id: u32,
+    oligos: Vec<String>,
+    #[serde(default)]
+    settings: Option<crate::primer::PrimerSettings>,
 }
 
 #[derive(Deserialize)]
@@ -537,8 +546,17 @@ struct DeArg {
     #[serde(default)]
     method: Option<String>,
     sample_ids: Vec<u32>,
-    /// per sample: 0 = reference condition, 1 = compared condition, 2 = ignore
-    groups: Vec<u8>,
+    /// condition of each sample: 0 = reference, 1 = compared, 2.. = the other conditions
+    groups: Vec<usize>,
+    /// batch, donor or pair of each sample (absent = no batch)
+    #[serde(default)]
+    batches: Vec<usize>,
+    /// test |log2FC| above this value instead of "different from zero"
+    #[serde(default)]
+    lfc_threshold: f64,
+    /// likelihood-ratio test of any difference among all the conditions
+    #[serde(default)]
+    lrt: bool,
     #[serde(default)]
     library: Option<String>,
     #[serde(default)]
@@ -918,11 +936,20 @@ impl State {
                     groups.push(a.groups[k]);
                 }
                 let features: Vec<u32> = g.count_model.features.clone();
-                if a.method.as_deref() == Some("deseq2") {
-                    let res = crate::rbridge::deseq2(&cols, &groups, a.fdr.unwrap_or(0.05))?;
-                    return Ok(json!({"featureIds": features, "result": res}));
-                }
-                let res = crate::de::run(&cols, &groups, a.fdr.unwrap_or(0.05))?;
+                let batch = if a.batches.len() == groups.len() { a.batches } else { vec![0; groups.len()] };
+                let design = crate::glm::Design {
+                    counts: &cols,
+                    cond: &groups,
+                    batch: &batch,
+                    fdr: a.fdr.unwrap_or(0.05),
+                    lfc_threshold: a.lfc_threshold.max(0.0),
+                    lrt: a.lrt,
+                };
+                let res = if a.method.as_deref() == Some("deseq2") {
+                    crate::rbridge::deseq2(&design)?
+                } else {
+                    serde_json::to_value(crate::glm::run(&design)?).map_err(|e| e.to_string())?
+                };
                 Ok(json!({"featureIds": features, "result": res}))
             }
             "add_track" | "add_track_text" => {
@@ -1197,13 +1224,18 @@ impl State {
                     }
                     None => (a.record.unwrap_or(0) as usize, a.start.unwrap_or(0), a.end.unwrap_or(0)),
                 };
-                let total: u64 = g.genome.records.iter().map(|r| r.sequence.len() as u64).sum();
-                let ix = g
-                    .kmers
-                    .get_or_init(|| if total <= 60_000_000 { Some(crate::primer::KmerIndex::build(&g.genome)) } else { None });
                 let settings = a.settings.unwrap_or_default();
-                let pairs = crate::primer::design(&g.genome, ix.as_ref(), record, start, end, &settings)?;
+                let pairs = crate::primer::design(&g.genome, record, start, end, &settings)?;
                 Ok(json!({"record": record, "start": start, "end": end, "pairs": pairs}))
+            }
+            "check_primers" => {
+                // Tm, structures, sites and products of primers the user already has
+                let a: CheckPrimersArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let clean = |s: &str| -> Vec<u8> { s.chars().filter(|c| !c.is_whitespace() && *c != '-').map(|c| c.to_ascii_uppercase()).collect::<String>().replace("5'", "").replace("3'", "").replace('U', "T").into_bytes() };
+                let oligos: Vec<Vec<u8>> = a.oligos.iter().map(|s| clean(s)).filter(|v| !v.is_empty()).collect();
+                let c = crate::primer::check(&g.genome, &oligos, &a.settings.unwrap_or_default())?;
+                serde_json::to_value(c).map_err(|e| e.to_string())
             }
             "homology_search" => {
                 let a: HomologyArg = parse(args)?;
@@ -1226,33 +1258,45 @@ impl State {
                 // best qPCR pair for each gene (the same design as for one gene)
                 let a: PrimerBatchArg = parse(args)?;
                 let g = self.get(a.genome_id)?;
-                let total: u64 = g.genome.records.iter().map(|r| r.sequence.len() as u64).sum();
-                let ix = g
-                    .kmers
-                    .get_or_init(|| if total <= 60_000_000 { Some(crate::primer::KmerIndex::build(&g.genome)) } else { None });
-                let settings = a.settings.unwrap_or_default();
-                let mut out = Vec::new();
-                for &fid in a.ids.iter().take(2000) {
-                    let Some(f) = g.genome.features.get(fid as usize) else { continue };
+                let settings = crate::primer::PrimerSettings { results: 1, ..a.settings.unwrap_or_default() };
+                let ids: Vec<u32> = a.ids.into_iter().filter(|&i| (i as usize) < g.genome.features.len()).take(2000).collect();
+                let one = |fid: u32| {
+                    let f = &g.genome.features[fid as usize];
                     let label = f.qualifier("locus_tag").map(str::to_string).unwrap_or_else(|| f.name.clone());
-                    let res = crate::primer::design(&g.genome, ix.as_ref(), f.record as usize, f.location.min_start(), f.location.max_end(), &settings);
+                    let res = crate::primer::design(&g.genome, f.record as usize, f.location.min_start(), f.location.max_end(), &settings);
                     let (pair, error) = match res {
                         Ok(p) if !p.is_empty() => (serde_json::to_value(&p[0]).unwrap_or(Value::Null), Value::Null),
-                        Ok(_) => (Value::Null, json!("no primer pair meets the conditions inside this gene")),
+                        Ok(_) => (Value::Null, json!("no primer pair meets the conditions for this gene")),
                         Err(e) => (Value::Null, json!(e)),
                     };
-                    out.push(json!({
+                    json!({
                         "id": fid, "label": label, "gene": f.qualifier("gene").unwrap_or(""),
                         "product": f.qualifier("product").unwrap_or(""), "record": f.record,
                         "start": f.location.min_start(), "end": f.location.max_end(), "pair": pair, "error": error,
-                    }));
-                }
+                    })
+                };
+                // several genes at a time
+                let next = std::sync::atomic::AtomicUsize::new(0);
+                let done = Mutex::new(vec![Value::Null; ids.len()]);
+                std::thread::scope(|sc| {
+                    for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).min(8) {
+                        sc.spawn(|| loop {
+                            let k = next.fetch_add(1, Ordering::SeqCst);
+                            let Some(&id) = ids.get(k) else { break };
+                            let v = one(id);
+                            done.lock().unwrap()[k] = v;
+                        });
+                    }
+                });
+                let out = done.into_inner().unwrap();
                 Ok(Value::Array(out))
             }
             "write_xlsx" => {
                 // any table from the interface as an Excel workbook
                 let a: XlsxArg = parse(args)?;
-                let bytes = simple_xlsx(&a.sheet, &a.headers, &a.rows)?;
+                let mut sheets = vec![(a.sheet, a.headers, a.rows)];
+                sheets.extend(a.more);
+                let bytes = xlsx_workbook(&sheets)?;
                 if a.path.is_empty() {
                     Ok(json!({ "base64": encode_base64(&bytes) }))
                 } else {
@@ -1870,11 +1914,32 @@ fn homology_search(source: Option<&LoadedGenome>, a: &HomologyArg, targets: &[Ar
 
 /// A plain table (numbers stay numbers) as an .xlsx workbook.
 pub fn simple_xlsx(sheet: &str, headers: &[String], rows: &[Vec<Value>]) -> Result<Vec<u8>, String> {
-    use rust_xlsxwriter::{Format, Workbook};
-    let mut wb = Workbook::new();
+    xlsx_workbook(&[(sheet.to_string(), headers.to_vec(), rows.to_vec())])
+}
+
+/// Workbook with one worksheet per (name, headers, rows).
+pub fn xlsx_workbook(sheets: &[(String, Vec<String>, Vec<Vec<Value>>)]) -> Result<Vec<u8>, String> {
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let mut used: Vec<String> = Vec::new();
+    for (sheet, headers, rows) in sheets {
+        add_sheet(&mut wb, &mut used, sheet, headers, rows)?;
+    }
+    wb.save_to_buffer().map_err(|e| e.to_string())
+}
+
+fn add_sheet(wb: &mut rust_xlsxwriter::Workbook, used: &mut Vec<String>, sheet: &str, headers: &[String], rows: &[Vec<Value>]) -> Result<(), String> {
+    use rust_xlsxwriter::Format;
     let ws = wb.add_worksheet();
     let name: String = sheet.chars().filter(|c| !"[]:*?/\\".contains(*c)).take(31).collect();
-    ws.set_name(if name.is_empty() { "Sheet1" } else { &name }).map_err(|e| e.to_string())?;
+    // sheet names must be unique and not empty
+    let mut name = if name.trim().is_empty() { "Sheet".to_string() } else { name };
+    let mut k = 2;
+    while used.contains(&name.to_lowercase()) {
+        name = format!("{} {}", name.chars().take(27).collect::<String>(), k);
+        k += 1;
+    }
+    used.push(name.to_lowercase());
+    ws.set_name(&name).map_err(|e| e.to_string())?;
     let bold = Format::new().set_bold();
     let mut widths: Vec<usize> = headers.iter().map(|h| h.len()).collect();
     for (c, h) in headers.iter().enumerate() {
@@ -1908,7 +1973,7 @@ pub fn simple_xlsx(sheet: &str, headers: &[String], rows: &[Vec<Value>]) -> Resu
     if !rows.is_empty() && !headers.is_empty() {
         ws.autofilter(0, 0, rows.len() as u32, (headers.len() - 1) as u16).map_err(|e| e.to_string())?;
     }
-    wb.save_to_buffer().map_err(|e| e.to_string())
+    Ok(())
 }
 
 /// Standard base64 with padding.

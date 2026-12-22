@@ -94,15 +94,15 @@ export async function saveText(suggestedName: string, text: string, ext: string,
 }
 
 /** Save a table as an Excel workbook: save dialog on desktop, download in a browser. */
-export async function saveXlsx(suggestedName: string, sheet: string, headers: string[], rows: (string | number | null)[][]): Promise<boolean> {
+export async function saveXlsx(suggestedName: string, sheet: string, headers: string[], rows: (string | number | null)[][], more: [string, string[], (string | number | null)[][]][] = []): Promise<boolean> {
   if (isDesktop) {
     const { save } = await import('@tauri-apps/plugin-dialog');
     const path = await save({ defaultPath: suggestedName, filters: [{ name: 'Excel workbook', extensions: ['xlsx'] }] });
     if (!path) return false;
-    await call('write_xlsx', { sheet, headers, rows, path });
+    await call('write_xlsx', { sheet, headers, rows, path, more });
     return true;
   }
-  const r = await call<{ base64: string }>('write_xlsx', { sheet, headers, rows });
+  const r = await call<{ base64: string }>('write_xlsx', { sheet, headers, rows, more });
   const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const a = document.createElement('a');

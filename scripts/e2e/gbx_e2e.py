@@ -27,7 +27,7 @@ results, errors = [], []
 
 
 def run(pg, name, fn):
-    if args.only and results and args.only not in name:
+    if args.only and results and not any(x in name for x in args.only.split("|")):
         return
     t0 = time.time()
     try:
@@ -37,7 +37,7 @@ def run(pg, name, fn):
         msg = str(e).split('\n')[0][:200]
         results.append((name, 'FAIL', msg))
         pg.screenshot(path=os.path.join(args.out, f'FAIL_{len(results):02d}_{re.sub(r"[^a-z0-9]+", "_", name.lower())}.png'))
-        traceback.print_exc(limit=1)
+        traceback.print_exc(limit=3)
     print(f'{results[-1][1]}  {name}  ({time.time() - t0:.1f}s) {results[-1][2]}', flush=True)
 
 
@@ -147,10 +147,11 @@ with sync_playwright() as p:
         for mode in ['MA plot', 'Heatmap', 'Volcano']:
             pg.locator('section.de').get_by_role('tab', name=mode, exact=True).click(); pg.wait_for_timeout(400)
         with pg.expect_download() as d:
-            pg.locator('section.de').get_by_role('button', name='Export results').click()
-        rows = open(d.value.path()).read().strip().split('\n')
-        assert len(rows) > 40, len(rows)
-    run(pg, 'differential expression: result, plots, CSV export', de)
+            pg.locator('section.de').get_by_role('button', name='Save as Excel').click()
+        import openpyxl
+        wb = openpyxl.load_workbook(open(d.value.path(), 'rb'))
+        assert wb.sheetnames == ['Differential expression', 'Settings'] and wb.active.max_row > 40, wb.sheetnames
+    run(pg, 'differential expression: result, plots, Excel export', de)
 
     def novel():
         tab(pg, 'Unannotated transcripts'); pg.wait_for_timeout(1500)
@@ -363,7 +364,7 @@ with sync_playwright() as p:
         ws = openpyxl.load_workbook(open(d.value.path(), 'rb')).active
         assert ws.max_row == 3 and ws.cell(1, 1).value == 'Locus tag' and ws.cell(2, 18).value, [c.value for c in ws[2]][:5]
         # qPCR primers for both genes
-        gl.get_by_role('button', name='qPCR primers', exact=True).click(); pg.wait_for_timeout(2500)
+        gl.get_by_role('button', name='Primers', exact=True).click(); pg.wait_for_timeout(2500)
         dlg = pg.locator('dialog[open]')
         assert '2 of 2 genes have a pair' in dlg.inner_text(), dlg.inner_text()[:300]
         dlg.get_by_role('button', name='Close', exact=True).click(); pg.wait_for_timeout(300)
@@ -407,6 +408,116 @@ with sync_playwright() as p:
             pg.get_by_role('button', name='Move to a tab').click(); pg.wait_for_timeout(300)
         tab(pg, 'Genes')
     run(pg, 'two zoom levels move together with the overview strip', two_levels)
+
+    def save_pdf(button, name, words, timeout=60000):
+        with pg.expect_download(timeout=timeout) as d:
+            button.click()
+        path = os.path.join(args.out, name)
+        d.value.save_as(path)
+        import subprocess
+        txt = subprocess.run(['pdftotext', '-layout', path, '-'], capture_output=True, text=True).stdout
+        for w in words:
+            assert w in txt, (name, w, txt[:300])
+        return txt
+
+    def rna_reports():
+        tab(pg, 'Differential expression'); pg.wait_for_timeout(1500)
+        de = pg.locator('section.de')
+        save_pdf(de.get_by_role('button', name='PDF report'), 'rna_report.pdf', ['RNA-seq report', 'genes are higher', 'Size factor', 'Methods', 'Benjamini'])
+        # third condition: every pair, and any difference (likelihood-ratio test)
+        pg.locator('.rail').get_by_role('tab', name='Samples').click(); pg.wait_for_timeout(400)
+        boxes = pg.locator('.samples input.cond')
+        old = [boxes.nth(i).input_value() for i in range(boxes.count())]
+        for i in (2, 5):
+            boxes.nth(i).fill('third'); boxes.nth(i).press('Tab')
+        pg.wait_for_timeout(1500)
+        sel = de.locator('select').filter(has=pg.locator('option', has_text='all pairs'))
+        sel.select_option('all'); pg.wait_for_timeout(3000)
+        assert de.locator('.mx tbody button').count() == 3, de.inner_text()[:300]
+        with pg.expect_download() as d:
+            de.get_by_role('button', name='Save all as Excel').click()
+        import openpyxl
+        wb = openpyxl.load_workbook(open(d.value.path(), 'rb'))
+        assert wb.sheetnames[:2] == ['Summary', 'All genes'] and len(wb.sheetnames) == 5, wb.sheetnames
+        pg.screenshot(path=os.path.join(args.out, 'all_pairs.png'))
+        sel.select_option('any'); pg.wait_for_timeout(1500)
+        assert 'differ among the 3 conditions' in de.inner_text(), de.inner_text()[:400]
+        sel.select_option('pair'); pg.wait_for_timeout(800)
+        # paired samples: a batch on each replicate
+        for i, c in enumerate(old):
+            boxes.nth(i).fill(c); boxes.nth(i).press('Tab')
+        pg.get_by_label('Samples come in batches or pairs').check(); pg.wait_for_timeout(300)
+        b = pg.locator('.samples input.batch')
+        for i in range(b.count()):
+            b.nth(i).fill(f'day{i % 3 + 1}'); b.nth(i).press('Tab')
+        pg.wait_for_timeout(1800)
+        if de.get_by_role('button', name='details').count(): de.get_by_role('button', name='details').click()
+        assert 'adjusted for batch' in de.inner_text(), de.inner_text()[:400]
+        pg.screenshot(path=os.path.join(args.out, 'batches.png'))
+        # while the batches are typed the design is briefly impossible: GBX says so (422), then recovers
+        errors[:] = [e for e in errors if '422' not in e]
+        pg.get_by_label('Samples come in batches or pairs').uncheck(); pg.wait_for_timeout(1200)
+        de.get_by_role('tab', name='Checks').click(); pg.wait_for_timeout(400)
+        assert de.locator('polyline.trend').count() == 1
+        pg.screenshot(path=os.path.join(args.out, 'de_checks.png'))
+        de.get_by_role('tab', name='Volcano').click(); pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(args.out, 'de_volcano.png'))
+    run(pg, 'RNA-seq: PDF report, all pairs, any difference, batches, checks', rna_reports)
+
+    def primer_reports():
+        box = pg.locator('header input[type=search]').first
+        box.fill('TSY01_00140'); pg.wait_for_timeout(600); pg.keyboard.press('Enter'); pg.wait_for_timeout(1500)
+        aside = pg.locator('aside').first
+        aside.get_by_role('button', name='Criteria').click()
+        aside.get_by_label('Purpose').select_option('probe')
+        aside.get_by_role('button', name=re.compile('^Design ')).click(); pg.wait_for_timeout(4000)
+        assert 'Anneal at' in aside.inner_text() and '1 product' in aside.inner_text(), aside.inner_text()[-600:]
+        aside.get_by_role('button', name='Details', exact=True).first.click(); pg.wait_for_timeout(300)
+        aside.get_by_text('Structures (').first.click()
+        pg.locator('.primers').scroll_into_view_if_needed()
+        pg.screenshot(path=os.path.join(args.out, 'primer_details.png'))
+        save_pdf(pg.locator('section.primers').get_by_role('button', name='PDF report'), 'primers.pdf', ['Oligos to order', 'Probe', 'Sequence of the product', 'nearest-neighbour'])
+        f, r = [pg.locator('section.primers li code').nth(i).inner_text() for i in (0, 2)]
+        pg.locator('section.primers').get_by_role('button', name='Check my primers').click()
+        dlg = pg.locator('dialog[open]')
+        dlg.get_by_label('Forward').fill(f"5'-{f.lower()}-3'"); dlg.get_by_label('Reverse').fill(r)
+        dlg.get_by_role('button', name='Check', exact=True).click(); pg.wait_for_timeout(1200)
+        assert 'One product expected' in dlg.inner_text(), dlg.inner_text()[:400]
+        pg.screenshot(path=os.path.join(args.out, 'check_primers.png'))
+        save_pdf(dlg.get_by_role('button', name='PDF report'), 'check.pdf', ['Check of existing primers', 'Products on the genome: 1'])
+        dlg.get_by_role('button', name='Close').click()
+    run(pg, 'primers: probe, structures, PDF, check of existing primers', primer_reports)
+
+    def online():
+        # the servers are simulated: the test does not depend on the network
+        reply = {'matches': [{'signature': {'accession': 'PF00204', 'name': 'DNA_gyraseB', 'description': 'DNA gyrase B', 'type': 'Domain', 'signatureLibraryRelease': {'library': 'PFAM', 'version': '38'}, 'entry': {'accession': 'IPR013506', 'name': 'x', 'description': 'DNA topoisomerase, type IIA, subunit B', 'type': 'Domain'}}, 'locations': [{'start': 220, 'end': 390, 'evalue': 1e-40}]},
+                             {'signature': {'accession': 'cd16928', 'name': 'HATPase', 'description': None, 'type': 'Domain', 'signatureLibraryRelease': {'library': 'CDD', 'version': '3'}, 'entry': None}, 'locations': [{'start': 20, 'end': 200, 'evalue': 1e-90}]}]}
+        seen = []
+        def serve(route):
+            u = route.request.url; seen.append(u)
+            if '/matches/api/' in u: return route.fulfill(status=404, json={'detail': 'Sequence not found'}) if len(seen) == 1 else route.fulfill(json=reply)
+            if u.endswith('/run'): seen.append(route.request.post_data); return route.fulfill(body='iprscan5-TEST')
+            if '/status/' in u: return route.fulfill(body='FINISHED')
+            return route.fulfill(json={'results': [reply]})
+        pg.route('https://www.ebi.ac.uk/**', serve)
+        sec = pg.locator('section.online')
+        sec.get_by_role('button', name='InterPro and Pfam').click(); pg.wait_for_timeout(600)
+        assert 'no stored result' in sec.inner_text(), sec.inner_text()
+        sec.get_by_label('E-mail address for EMBL-EBI').fill('test@example.org')
+        sec.get_by_role('button', name='Run InterProScan').click(); pg.wait_for_timeout(11500)
+        assert 'PF00204' in sec.inner_text() and 'cd16928' not in sec.inner_text(), sec.inner_text()
+        assert any('sequence=' in (x or '') for x in seen)
+        sec.get_by_role('button', name='All databases').click()
+        assert 'cd16928' in sec.inner_text()
+        pg.evaluate("window.__open = []; window.open = (u) => { window.__open.push(u); return null }; 0")
+        for p_ in ('blastp', 'tblastn', 'blastn', 'blastx'): sec.get_by_role('button', name=p_, exact=True).click(); pg.wait_for_timeout(150)
+        urls = pg.evaluate('window.__open')
+        assert len(urls) == 4 and all('blast.ncbi.nlm.nih.gov/Blast.cgi?PROGRAM=' in u and 'QUERY=' in u for u in urls), [u[:120] for u in urls]
+        sec.scroll_into_view_if_needed(); pg.screenshot(path=os.path.join(args.out, 'online.png'))
+        t = save_pdf(pg.locator('aside').first.get_by_role('button', name='PDF sheet'), 'gene_sheet.pdf', ['Position in the genome', 'Expression', 'Primers', 'PF00204', 'DNA of the gene'])
+        pg.unroute('https://www.ebi.ac.uk/**')
+        errors[:] = [e for e in errors if '404' not in e]  # the simulated 'not found' of InterPro
+    run(pg, 'gene: BLAST links, protein domains, PDF sheet', online)
 
     def update_check():
         # a faked GitHub answer: a newer release must show the download notice

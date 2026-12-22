@@ -4,7 +4,7 @@
   import { kindStyle } from '../lib/colors';
   import { num, dec } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
-  import { rna, currentDe, conditionColor, conditions, normalized, UNIT_LABEL, type Unit } from '../lib/samples.svelte';
+  import { rna, currentDe, conditionColor, conditions, normalizedAll, UNITS, UNIT_LABEL, type Unit } from '../lib/samples.svelte';
 
   const ROW_H = 27;
   let text = $state('');
@@ -26,6 +26,8 @@
     cpm: 'CPM = reads per million counted reads. Corrects for sequencing depth: compare the same gene between samples.',
     tpm: 'TPM = length-corrected, each sample sums to one million. Compare different genes within a sample.',
     rpkm: 'RPKM = reads per kilobase of gene per million reads (FPKM for read pairs). Corrects for depth and gene length.',
+    norm: 'Normalised counts = raw counts divided by the size factor of each sample (median of ratios, as in DESeq2): the values used by the test. Compare the same gene between samples.',
+    tmm: 'CPM with TMM = counts per million after the trimmed-mean correction of edgeR, for libraries in which a few genes take most of the reads. Compare the same gene between samples.',
     raw: 'Raw counts = reads assigned to each gene. Depend on sequencing depth; statistical tests start from these.',
   };
 
@@ -43,7 +45,7 @@
     const c = rna.counts;
     if (!c) return [] as number[][];
     const lengths = c.features.map((f) => f.length);
-    return c.counts.map((col) => normalized(col, lengths, rna.unit));
+    return normalizedAll(c.counts, lengths, rna.unit);
   });
 
   // CPM is used for the exploratory fold change whatever unit is shown
@@ -51,7 +53,7 @@
     const c = rna.counts;
     if (!c) return [] as number[][];
     const lengths = c.features.map((f) => f.length);
-    return c.counts.map((col) => normalized(col, lengths, 'cpm'));
+    return normalizedAll(c.counts, lengths, 'cpm');
   });
 
   function mean(arr: number[]) {
@@ -148,7 +150,8 @@
     if (!c) return;
     const lines = [['gene_id', ...cols.map((x) => x.name)].join('\t')];
     c.features.forEach((f, i) => lines.push([f.label, ...cols.map((x) => c.counts[x.j][i])].join('\t')));
-    const sheet = ['sample,condition', ...cols.map((x) => `${x.name},${x.condition}`)].join('\n');
+    const batch = (id: number) => (rna.useBatch ? `,${rna.samples.find((s) => s.id === id)?.batch ?? ''}` : '');
+    const sheet = [`sample,condition${rna.useBatch ? ',batch' : ''}`, ...cols.map((x) => `${x.name},${x.condition}${batch(x.id)}`)].join('\n');
     if (await saveText(`${baseName()}_counts.tsv`, lines.join('\n') + '\n', 'tsv', 'Count matrix')) {
       await saveText(`${baseName()}_samples.csv`, sheet + '\n', 'csv', 'Sample sheet');
       notify('Exported the raw count matrix and the sample sheet, ready for DESeq2 or edgeR');
@@ -197,7 +200,7 @@
         {#each kinds as k (k)}<option value={k}>{kindStyle(k).label}</option>{/each}
       </select>
       <select bind:value={rna.unit} aria-label="Unit">
-        {#each ['cpm', 'tpm', 'rpkm', 'raw'] as u (u)}<option value={u}>{UNIT_LABEL[u as Unit]}</option>{/each}
+        {#each UNITS as u (u)}<option value={u}>{UNIT_LABEL[u]}</option>{/each}
       </select>
       {#if compare}
         <label class="cmp">

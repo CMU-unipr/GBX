@@ -1,17 +1,18 @@
-//! Primer design for qPCR (and simple PCR), with specificity checked on the
-//! whole open genome.
+//! Primer design for qPCR and PCR, and evaluation of existing primers.
 //!
 //! Melting temperature: nearest-neighbour model with SantaLucia (1998)
 //! unified parameters, monovalent-equivalent salt correction (Ahsen et al.
-//! 2001: Na+ + 120·sqrt(Mg2+ − dNTP)), 50 nM oligo. Filters and scoring follow
-//! common qPCR practice (Primer3-like defaults): 18–25 nt, Tm 58–62 °C,
-//! GC 40–60 %, a G/C clamp, no long runs, limited self- and cross-
-//! complementarity, amplicon 70–200 bp.
+//! 2001: Na+ + 120·sqrt(Mg2+ − dNTP)). Hairpins and dimers: see `thermo`.
+//! Specificity: every position of the open genome is compared with each
+//! primer on both strands, with no seed, and all the products that the two
+//! primers could give are listed (the criteria of Primer-BLAST: a site is safe
+//! with 6 or more mismatches, or with 2 or more in the last five bases).
 
 use serde::{Deserialize, Serialize};
 
 use crate::model::Genome;
 use crate::seq::reverse_complement;
+use crate::thermo::{self, Structure};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -33,6 +34,17 @@ pub struct PrimerSettings {
     /// nM
     pub oligo_nm: f64,
     pub results: usize,
+    /// highest melting temperature allowed for hairpins and dimers (°C)
+    pub max_structure_tm: f64,
+    /// one to three G or C among the last five bases
+    pub gc_clamp: bool,
+    /// longest run of one base
+    pub max_run: usize,
+    /// 0: product inside the region; > 0: the product contains the whole
+    /// region, with the primers within this many bases outside it
+    pub flank: usize,
+    /// also pick a hydrolysis (TaqMan) probe
+    pub probe: bool,
 }
 
 impl Default for PrimerSettings {
@@ -53,12 +65,17 @@ impl Default for PrimerSettings {
             dntp_mm: 0.6,
             oligo_nm: 50.0,
             results: 5,
+            max_structure_tm: 47.0,
+            gc_clamp: true,
+            max_run: 4,
+            flank: 0,
+            probe: false,
         }
     }
 }
 
 /// (dH kcal/mol, dS cal/K/mol) for the 10 Watson-Crick nearest neighbours.
-fn nn(a: u8, b: u8) -> Option<(f64, f64)> {
+pub fn nn(a: u8, b: u8) -> Option<(f64, f64)> {
     Some(match (a, b) {
         (b'A', b'A') | (b'T', b'T') => (-7.9, -22.2),
         (b'A', b'T') => (-7.2, -20.4),
@@ -112,57 +129,6 @@ pub fn gc_percent(seq: &[u8]) -> f64 {
     100.0 * gc as f64 / seq.len().max(1) as f64
 }
 
-fn complementary(a: u8, b: u8) -> bool {
-    matches!((a, b), (b'A', b'T') | (b'T', b'A') | (b'G', b'C') | (b'C', b'G'))
-}
-
-/// Longest run of complementary bases when `a` (5'→3') pairs antiparallel
-/// with `b` (5'→3'), over every offset; and the longest run that includes
-/// the 3' end of `a`.
-pub fn complementarity(a: &[u8], b: &[u8]) -> (usize, usize) {
-    let rb: Vec<u8> = b.iter().rev().copied().collect(); // b read 3'→5'
-    let (n, m) = (a.len() as isize, rb.len() as isize);
-    let mut best = 0;
-    let mut best_end = 0;
-    for off in -(m - 1)..n {
-        let mut run = 0;
-        for i in 0..n {
-            let j = i - off;
-            if j < 0 || j >= m {
-                run = 0;
-                continue;
-            }
-            if complementary(a[i as usize], rb[j as usize]) {
-                run += 1;
-                best = best.max(run);
-                if i == n - 1 {
-                    best_end = best_end.max(run);
-                }
-            } else {
-                run = 0;
-            }
-        }
-    }
-    (best, best_end)
-}
-
-/// Longest stem of a hairpin (stem ≥ 3, loop ≥ 3) inside the primer.
-pub fn hairpin(seq: &[u8]) -> usize {
-    let n = seq.len();
-    let mut best = 0;
-    for i in 0..n {
-        for j in (i + 4)..n {
-            // stem pairs (i+t, j-t); the loop between them needs ≥ 3 bases
-            let mut k = 0;
-            while j >= i + 2 * k + 4 && complementary(seq[i + k], seq[j - k]) {
-                k += 1;
-            }
-            best = best.max(k);
-        }
-    }
-    best
-}
-
 fn max_run(seq: &[u8]) -> usize {
     let mut best = 1;
     let mut run = 1;
@@ -195,6 +161,20 @@ fn max_dinucleotide_repeat(seq: &[u8]) -> usize {
     best
 }
 
+/// A place of the genome where a primer could bind.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Site {
+    pub record: usize,
+    /// 0-based leftmost base
+    pub start: u64,
+    /// 1: the primer reads like the + strand (extends to the right)
+    pub strand: i8,
+    pub mismatches: u32,
+    /// mismatches among the last five bases (3' end)
+    pub mismatches3: u32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Primer {
@@ -206,11 +186,27 @@ pub struct Primer {
     pub strand: i8,
     pub tm: f64,
     pub gc: f64,
-    pub self_any: usize,
-    pub self_end: usize,
-    pub hairpin: usize,
-    /// binding sites on the genome (3' 12 nt exact, ≤ 3 mismatches overall)
+    pub hairpin: Structure,
+    pub self_dimer: Structure,
+    /// binding sites on the genome with up to 3 mismatches
     pub sites: usize,
+    pub notes: Vec<String>,
+}
+
+/// A product that the pair could amplify.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Product {
+    pub record: usize,
+    pub start: u64,
+    pub end: u64,
+    pub size: u64,
+    /// primers on the left and on the right end ("F" or "R")
+    pub ends: (char, char),
+    pub mismatches: (u32, u32),
+    /// gene at that position
+    pub gene: String,
+    pub intended: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -218,285 +214,466 @@ pub struct Primer {
 pub struct PrimerPair {
     pub left: Primer,
     pub right: Primer,
+    pub probe: Option<Primer>,
     pub product: usize,
     pub product_tm: f64,
-    pub pair_any: usize,
-    pub pair_end: usize,
-    /// predicted amplicons on the genome (1 = specific)
+    pub product_gc: f64,
+    pub dimer: Structure,
+    /// suggested first annealing temperature (Taq): lower Tm − 3 °C
+    pub annealing: f64,
+    /// calculated optimum (Rychlik et al. 1990)
+    pub annealing_opt: f64,
+    /// predicted products on the genome (1 = specific)
     pub amplicons: usize,
+    pub products: Vec<Product>,
     pub penalty: f64,
     pub warnings: Vec<String>,
+    /// sequence of the expected product
+    pub amplicon: String,
 }
 
-struct Cand {
-    p: Primer,
-    pen: f64,
+fn round1(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
 }
 
-fn evaluate(seq: &[u8], start: u64, strand: i8, s: &PrimerSettings) -> Option<Cand> {
+/// Tm, GC and simple composition rules; the structures are computed later.
+fn passes(seq: &[u8], s: &PrimerSettings) -> Option<(f64, f64)> {
     if seq.iter().any(|b| !matches!(b, b'A' | b'C' | b'G' | b'T')) {
         return None;
+    }
+    let gc = gc_percent(seq);
+    if gc < s.min_gc || gc > s.max_gc || max_run(seq) > s.max_run || max_dinucleotide_repeat(seq) > 4 {
+        return None;
+    }
+    if s.gc_clamp {
+        let clamp = seq[seq.len() - 5..].iter().filter(|&&b| b == b'G' || b == b'C').count();
+        if clamp == 0 || clamp > 3 {
+            return None;
+        }
     }
     let t = tm(seq, s);
     if t < s.min_tm || t > s.max_tm {
         return None;
     }
-    let gc = gc_percent(seq);
+    let pen = (t - s.opt_tm).abs() + (gc - 50.0).abs() / 10.0 + (seq.len() as f64 - 20.0).abs() * 0.1;
+    Some((t, pen))
+}
+
+/// Everything that can be said about one oligo without the genome.
+pub fn describe(seq: &[u8], start: u64, strand: i8, s: &PrimerSettings) -> Primer {
+    let mut notes = Vec::new();
+    let (t, gc) = (tm(seq, s), gc_percent(seq));
+    let (hairpin, self_dimer) = (thermo::hairpin(seq, s), thermo::dimer(seq, seq, s));
+    if t < s.min_tm - 0.05 || t > s.max_tm + 0.05 {
+        notes.push(format!("Tm {:.1} °C is outside {:.0}–{:.0} °C", t, s.min_tm, s.max_tm));
+    }
     if gc < s.min_gc || gc > s.max_gc {
-        return None;
+        notes.push(format!("GC {:.0}% is outside {:.0}–{:.0}%", gc, s.min_gc, s.max_gc));
     }
-    // G/C clamp: 1–3 G or C among the last five bases, and not 4–5
-    let last5 = &seq[seq.len() - 5..];
-    let clamp = last5.iter().filter(|&&b| b == b'G' || b == b'C').count();
-    if clamp == 0 || clamp > 3 {
-        return None;
+    if seq.len() < s.min_len || seq.len() > s.max_len {
+        notes.push(format!("length {} nt is outside {}–{} nt", seq.len(), s.min_len, s.max_len));
     }
-    if max_run(seq) > 4 || max_dinucleotide_repeat(seq) > 4 {
-        return None;
+    if max_run(seq) > s.max_run {
+        notes.push(format!("a base is repeated {} times in a row", max_run(seq)));
     }
-    let (self_any, self_end) = complementarity(seq, seq);
-    if self_any > 8 || self_end > 3 {
-        return None;
+    if seq.len() >= 5 {
+        let clamp = seq[seq.len() - 5..].iter().filter(|&&b| b == b'G' || b == b'C').count();
+        if s.gc_clamp && clamp == 0 {
+            notes.push("no G or C among the last five bases: weak 3′ end".into());
+        } else if s.gc_clamp && clamp > 3 {
+            notes.push(format!("{clamp} G or C among the last five bases: the 3′ end can stick to wrong sites"));
+        }
     }
-    let hp = hairpin(seq);
-    if hp > 4 {
-        return None;
-    }
-    let pen = (t - s.opt_tm).abs() + (gc - 50.0).abs() / 10.0 + self_any as f64 * 0.2 + self_end as f64 * 0.5 + hp as f64 * 0.3
-        + (seq.len() as f64 - 20.0).abs() * 0.1;
-    Some(Cand {
-        p: Primer {
-            seq: String::from_utf8_lossy(seq).into_owned(),
-            start,
-            end: start + seq.len() as u64,
-            strand,
-            tm: (t * 10.0).round() / 10.0,
-            gc: (gc * 10.0).round() / 10.0,
-            self_any,
-            self_end,
-            hairpin: hp,
-            sites: 0,
-        },
-        pen,
-    })
+    structure_note(&mut notes, "hairpin", &hairpin, s);
+    structure_note(&mut notes, "self-dimer", &self_dimer, s);
+    Primer { seq: String::from_utf8_lossy(seq).into_owned(), start, end: start + seq.len() as u64, strand, tm: round1(t), gc: round1(gc), hairpin, self_dimer, sites: 0, notes }
 }
 
-/// Index of 12-mers of the whole genome (forward strand), for specificity.
-pub struct KmerIndex {
-    /// (kmer << 40) | global position
-    entries: Vec<u64>,
-    /// start of each record in global coordinates
-    offsets: Vec<u64>,
-}
-
-const K: usize = 12;
-
-fn encode(s: &[u8]) -> Option<u64> {
-    let mut v = 0u64;
-    for &b in s {
-        v = (v << 2)
-            | match b {
-                b'A' => 0,
-                b'C' => 1,
-                b'G' => 2,
-                b'T' => 3,
-                _ => return None,
-            };
+fn structure_note(notes: &mut Vec<String>, what: &str, x: &Structure, s: &PrimerSettings) {
+    if let Some(t) = x.tm {
+        if t > s.max_structure_tm || (what != "hairpin" && x.dg < -9.0) {
+            notes.push(format!("stable {what} (ΔG {:.1} kcal/mol, Tm {:.0} °C{})", x.dg, t, if x.end3 { ", at the 3′ end" } else { "" }));
+        }
     }
-    Some(v)
 }
 
-impl KmerIndex {
-    pub fn build(g: &Genome) -> KmerIndex {
-        let mut entries = Vec::new();
-        let mut offsets = Vec::new();
-        let mut off = 0u64;
-        for r in &g.records {
-            offsets.push(off);
-            let s = &r.sequence;
-            if s.len() >= K {
-                for i in 0..=s.len() - K {
-                    if let Some(k) = encode(&s[i..i + K]) {
-                        entries.push((k << 40) | (off + i as u64));
+/// Places where each primer could bind: at most 5 mismatches, and at most 1
+/// in the last five bases. Every position is examined (primers up to 32 nt;
+/// of longer ones, the last 32).
+pub fn find_sites(g: &Genome, primers: &[&[u8]]) -> Vec<Vec<Site>> {
+    const LOW: u64 = 0x5555_5555_5555_5555;
+    let code = |b: u8| match b {
+        b'A' => Some(0u64),
+        b'C' => Some(1),
+        b'G' => Some(2),
+        b'T' => Some(3),
+        _ => None,
+    };
+    let pack = |s: &[u8]| s.iter().fold(0u64, |v, &b| (v << 2) | code(b).unwrap_or(0));
+    struct Q {
+        n: usize,
+        extra: usize,
+        fwd: u64,
+        rev: u64,
+        mask: u64,
+        end_rev: u64,
+    }
+    let qs: Vec<Q> = primers
+        .iter()
+        .map(|p| {
+            let n = p.len().min(32);
+            let core = &p[p.len() - n..];
+            Q {
+                n,
+                extra: p.len() - n,
+                fwd: pack(core),
+                rev: pack(&reverse_complement(core)),
+                mask: if n == 32 { u64::MAX } else { (1u64 << (2 * n)) - 1 },
+                // read on the other strand, the 3' end is the first five bases
+                end_rev: 0x3FFu64 << (2 * n.saturating_sub(5)),
+            }
+        })
+        .collect();
+    let mut out: Vec<Vec<Site>> = vec![Vec::new(); primers.len()];
+    for (record, r) in g.records.iter().enumerate() {
+        let (mut w, mut good) = (0u64, 0usize);
+        let len = r.sequence.len();
+        for (i, &b) in r.sequence.iter().enumerate() {
+            match code(b) {
+                Some(c) => {
+                    w = (w << 2) | c;
+                    good += 1;
+                }
+                None => {
+                    w <<= 2;
+                    good = 0;
+                }
+            }
+            for (q, out) in qs.iter().zip(out.iter_mut()) {
+                if good < q.n {
+                    continue;
+                }
+                for (target, end, strand) in [(q.fwd, 0x3FFu64, 1i8), (q.rev, q.end_rev, -1)] {
+                    let x = (w ^ target) & q.mask;
+                    let d = (x | (x >> 1)) & LOW;
+                    let mm = d.count_ones();
+                    if mm <= 5 {
+                        let m3 = (d & end).count_ones();
+                        let start = if strand == 1 { (i + 1).checked_sub(q.n + q.extra) } else { Some(i + 1 - q.n) };
+                        if let Some(start) = start {
+                            if m3 <= 1 && start + q.n + q.extra <= len {
+                                out.push(Site { record, start: start as u64, strand, mismatches: mm, mismatches3: m3 });
+                            }
+                        }
                     }
                 }
             }
-            off += r.sequence.len() as u64 + 1;
         }
-        entries.sort_unstable();
-        KmerIndex { entries, offsets }
     }
+    out
+}
 
-    fn lookup(&self, kmer: u64) -> &[u64] {
-        let lo = self.entries.partition_point(|&e| (e >> 40) < kmer);
-        let hi = self.entries.partition_point(|&e| (e >> 40) <= kmer);
-        &self.entries[lo..hi]
-    }
-
-    fn locate(&self, global: u64) -> (usize, u64) {
-        let r = self.offsets.partition_point(|&o| o <= global) - 1;
-        (r, global - self.offsets[r])
-    }
-
-    /// Binding sites of a primer: (record, 0-based position of the site's
-    /// leftmost base, strand of the primer's sequence on the genome).
-    /// The 3' 12 nt must match exactly; at most 3 mismatches overall.
-    pub fn sites(&self, g: &Genome, primer: &[u8]) -> Vec<(usize, u64, i8)> {
-        let n = primer.len();
-        if n < K {
-            return Vec::new();
-        }
-        let mut out = Vec::new();
-        // primer read on the forward strand: its 3' end is its last K bases
-        if let Some(k) = encode(&primer[n - K..]) {
-            for &e in self.lookup(k) {
-                let (r, pos) = self.locate(e & ((1 << 40) - 1));
-                let start = pos as i64 - (n - K) as i64;
-                if start < 0 {
-                    continue;
-                }
-                let seq = &g.records[r].sequence;
-                let site = &seq[start as usize..(start as usize + n).min(seq.len())];
-                if site.len() == n && site.iter().zip(primer).filter(|(a, b)| a != b).count() <= 3 {
-                    out.push((r, start as u64, 1));
-                }
+/// Name of the gene that overlaps a region most.
+fn gene_at(g: &Genome, record: usize, start: u64, end: u64) -> String {
+    g.features
+        .iter()
+        .filter(|f| f.record as usize == record && f.kind != "source" && f.kind != "region")
+        .filter_map(|f| {
+            let (a, b) = (f.location.min_start().max(start), f.location.max_end().min(end));
+            (b > a).then(|| (b - a, f.qualifier("locus_tag").is_some(), f))
+        })
+        .max_by_key(|x| (x.0, x.1))
+        .map(|(_, _, f)| {
+            let tag = f.qualifier("locus_tag").unwrap_or("");
+            let gene = f.qualifier("gene").unwrap_or("");
+            match (tag, gene) {
+                ("", "") => f.name.clone(),
+                ("", n) | (n, "") => n.to_string(),
+                (t, n) => format!("{t} {n}"),
             }
-        }
-        // primer binding the reverse strand: its reverse complement appears on
-        // the forward strand, with the primer's 3' end at the left
-        let rc = reverse_complement(primer);
-        if let Some(k) = encode(&rc[..K]) {
-            for &e in self.lookup(k) {
-                let (r, pos) = self.locate(e & ((1 << 40) - 1));
-                let seq = &g.records[r].sequence;
-                let end = pos as usize + n;
-                if end > seq.len() {
-                    continue;
-                }
-                let site = &seq[pos as usize..end];
-                if site.iter().zip(&rc).filter(|(a, b)| a != b).count() <= 3 {
-                    out.push((r, pos, -1));
-                }
+        })
+        .unwrap_or_default()
+}
+
+/// Products between any two sites of the two primers, up to `max` bases.
+fn products(g: &Genome, left: &Primer, right: &Primer, ls: &[Site], rs: &[Site], max: u64, intended: Option<(usize, u64, u64)>) -> Vec<Product> {
+    let all = || ls.iter().map(|s| (s, 'F', left.seq.len() as u64)).chain(rs.iter().map(|s| (s, 'R', right.seq.len() as u64)));
+    let mut minus: Vec<_> = all().filter(|x| x.0.strand == -1).map(|x| (x.0.record, x.0.start + x.2, x)).collect();
+    minus.sort_by_key(|x| (x.0, x.1));
+    let mut out = Vec::new();
+    for (a, na, la) in all().filter(|x| x.0.strand == 1) {
+        let from = minus.partition_point(|x| (x.0, x.1) < (a.record, a.start + la));
+        for &(rec, end, (b, nb, lb)) in &minus[from..] {
+            if rec != a.record || end - a.start > max {
+                break;
             }
+            if b.start < a.start || end - a.start < la.max(lb) {
+                continue;
+            }
+            out.push(Product {
+                record: rec,
+                start: a.start,
+                end,
+                size: end - a.start,
+                ends: (na, nb),
+                mismatches: (a.mismatches, b.mismatches),
+                gene: String::new(),
+                intended: intended == Some((rec, a.start, end)),
+            });
         }
-        out
+    }
+    out.sort_by_key(|p| (!p.intended, p.mismatches.0 + p.mismatches.1, p.record, p.start));
+    for p in out.iter_mut().take(20) {
+        p.gene = gene_at(g, p.record, p.start, p.end);
+    }
+    out
+}
+
+/// Complete a pair: dimer, annealing temperature, sites and products.
+fn finish(g: &Genome, record: usize, mut left: Primer, mut right: Primer, dimer: Structure, s: &PrimerSettings, pen: f64) -> PrimerPair {
+    let sites = find_sites(g, &[left.seq.as_bytes(), right.seq.as_bytes()]);
+    let near = |v: &[Site]| v.iter().filter(|x| x.mismatches <= 3).count();
+    left.sites = near(&sites[0]);
+    right.sites = near(&sites[1]);
+    let seq = &g.records[record].sequence;
+    let amp = &seq[left.start as usize..right.end as usize];
+    let gc = gc_percent(amp);
+    let product_tm = 81.5 + 16.6 * (s.na_mm / 1000.0).log10() + 0.41 * gc - 600.0 / amp.len() as f64;
+    let max = (2 * s.product_max as u64).max(3000);
+    let products = products(g, &left, &right, &sites[0], &sites[1], max, Some((record, left.start, right.end)));
+    let amplicons = products.len();
+    let mut warnings = Vec::new();
+    for (n, p) in [("Forward", &left), ("Reverse", &right)] {
+        warnings.extend(p.notes.iter().map(|x| format!("{n}: {x}")));
+    }
+    structure_note(&mut warnings, "dimer between the two primers", &dimer, s);
+    if amplicons > 1 {
+        warnings.push(format!("{amplicons} products are possible on the genome"));
+    }
+    let low = left.tm.min(right.tm);
+    PrimerPair {
+        product: amp.len(),
+        product_tm: round1(product_tm),
+        product_gc: round1(gc),
+        annealing: (low - 3.0).round(),
+        annealing_opt: round1(0.3 * low + 0.7 * product_tm - 14.9),
+        amplicon: String::from_utf8_lossy(amp).into_owned(),
+        probe: None,
+        dimer,
+        amplicons,
+        products,
+        penalty: (pen * 100.0).round() / 100.0 + if amplicons > 1 { 10.0 } else { 0.0 },
+        warnings,
+        left,
+        right,
     }
 }
 
-/// Design primer pairs whose amplicon lies inside [start, end) of `record`.
-pub fn design(g: &Genome, index: Option<&KmerIndex>, record: usize, start: u64, end: u64, s: &PrimerSettings) -> Result<Vec<PrimerPair>, String> {
+/// Hydrolysis probe between the primers: Tm 7–11 °C above them, no G at the
+/// 5' end, no run of four G, more C than G.
+fn pick_probe(g: &Genome, record: usize, p: &PrimerPair, s: &PrimerSettings) -> Option<Primer> {
+    let seq = &g.records[record].sequence;
+    let (a, b) = (p.left.end as usize + 1, (p.right.start as usize).saturating_sub(1));
+    let base = (p.left.tm + p.right.tm) / 2.0;
+    let mut v = Vec::new();
+    for i in a..b {
+        for len in 20..=30 {
+            if i + len > b {
+                break;
+            }
+            for strand in [1i8, -1] {
+                let w = if strand == 1 { seq[i..i + len].to_vec() } else { reverse_complement(&seq[i..i + len]) };
+                let count = |c: u8| w.iter().filter(|&&x| x == c).count();
+                if w.iter().any(|b| !matches!(b, b'A' | b'C' | b'G' | b'T')) || w[0] == b'G' || count(b'G') > count(b'C') || max_run(&w) > 4 || w.windows(4).any(|x| x == b"GGGG") {
+                    continue;
+                }
+                let (t, gc) = (tm(&w, s), gc_percent(&w));
+                if !(base + 7.0..=base + 11.0).contains(&t) || !(30.0..=70.0).contains(&gc) {
+                    continue;
+                }
+                v.push(((t - base - 9.0).abs() + (len as f64 - 24.0).abs() * 0.1, i, strand, w));
+            }
+        }
+    }
+    v.sort_by(|x, y| x.0.total_cmp(&y.0));
+    v.into_iter().take(40).find_map(|(_, i, strand, w)| {
+        let mut wide = s.clone();
+        wide.min_tm = 0.0;
+        wide.max_tm = 200.0;
+        wide.min_gc = 0.0;
+        wide.max_gc = 100.0;
+        wide.max_len = 40;
+        wide.gc_clamp = false;
+        let d = describe(&w, i as u64, strand, &wide);
+        let free = |x: &[u8]| thermo::dimer(&w, x, s).tm.is_none_or(|t| t <= s.max_structure_tm);
+        (d.notes.is_empty() && free(p.left.seq.as_bytes()) && free(p.right.seq.as_bytes())).then_some(d)
+    })
+}
+
+/// Design primer pairs for [start, end) of `record`: the product lies inside
+/// it or, with `flank` > 0, contains all of it.
+pub fn design(g: &Genome, record: usize, start: u64, end: u64, s: &PrimerSettings) -> Result<Vec<PrimerPair>, String> {
     let seq = &g.records.get(record).ok_or("no such record")?.sequence;
     if seq.is_empty() {
         return Err("this sequence has no bases in the file".into());
     }
+    if s.min_len < 15 || s.max_len > 36 || s.min_len > s.max_len || s.product_min > s.product_max || s.min_tm > s.max_tm {
+        return Err("check the criteria: primers of 15–36 nt, and each minimum below its maximum".into());
+    }
     let end = end.min(seq.len() as u64);
-    if end <= start || (end - start) < s.product_min as u64 {
-        return Err(format!("the region is shorter than the minimum amplicon ({} bp)", s.product_min));
+    let whole = s.flank > 0;
+    if end <= start || (!whole && (end - start) < s.product_min as u64) {
+        return Err(format!("the region is shorter than the minimum product ({} bp)", s.product_min));
     }
     let (a, b) = (start as usize, end as usize);
-    let mut lefts = Vec::new();
-    let mut rights = Vec::new();
-    for i in a..b {
-        for len in s.min_len..=s.max_len {
-            if i + len > b {
-                break;
-            }
-            let w = &seq[i..i + len];
-            if let Some(c) = evaluate(w, i as u64, 1, s) {
-                lefts.push(c);
-            }
-            let rc = reverse_complement(w);
-            if let Some(c) = evaluate(&rc, i as u64, -1, s) {
-                rights.push(c);
-            }
-        }
+    // windows allowed for the two primers, and the sizes of the product
+    let (lw, rw, pmin, pmax) = if whole {
+        (a.saturating_sub(s.flank)..a, b..(b + s.flank).min(seq.len()), b - a, b - a + 2 * s.flank)
+    } else {
+        (a..b, a..b, s.product_min, s.product_max)
+    };
+    struct Cand {
+        start: usize,
+        end: usize,
+        tm: f64,
+        pen: f64,
+        seq: Vec<u8>,
     }
-    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
-    for (li, l) in lefts.iter().enumerate() {
-        for (ri, r) in rights.iter().enumerate() {
-            if r.p.start < l.p.end {
-                continue;
-            }
-            let product = (r.p.end - l.p.start) as usize;
-            if product < s.product_min || product > s.product_max {
-                continue;
-            }
-            let dt = (l.p.tm - r.p.tm).abs();
-            if dt > s.max_tm_diff {
-                continue;
-            }
-            let pen = l.pen + r.pen + dt + (product as f64 - 110.0).abs() / 60.0;
-            pairs.push((pen, li, ri));
-        }
-    }
-    pairs.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
-    let mut out: Vec<PrimerPair> = Vec::new();
-    for (pen, li, ri) in pairs.into_iter().take(400) {
-        let (l, r) = (&lefts[li].p, &rights[ri].p);
-        // keep the results diverse: no two pairs sharing a primer position
-        if out.iter().any(|p| p.left.start.abs_diff(l.start) < 4 || p.right.end.abs_diff(r.end) < 4) {
-            continue;
-        }
-        let (pair_any, pair_end) = {
-            let (a1, e1) = complementarity(l.seq.as_bytes(), r.seq.as_bytes());
-            let (_, e2) = complementarity(r.seq.as_bytes(), l.seq.as_bytes());
-            (a1, e1.max(e2))
-        };
-        if pair_any > 8 || pair_end > 3 {
-            continue;
-        }
-        let mut left = l.clone();
-        let mut right = r.clone();
-        let mut amplicons = 1;
-        let mut warnings = Vec::new();
-        if let Some(ix) = index {
-            let ls = ix.sites(g, left.seq.as_bytes());
-            let rs = ix.sites(g, right.seq.as_bytes());
-            left.sites = ls.len();
-            right.sites = rs.len();
-            // products: a primer site on + followed, within 3 kb, by a site on −
-            let all: Vec<(usize, u64, i8, u64)> = ls
-                .iter()
-                .map(|&(rec, p, st)| (rec, p, st, left.seq.len() as u64))
-                .chain(rs.iter().map(|&(rec, p, st)| (rec, p, st, right.seq.len() as u64)))
-                .collect();
-            amplicons = 0;
-            for &(r1, p1, s1, _) in all.iter().filter(|x| x.2 == 1) {
-                for &(r2, p2, s2, n2) in all.iter().filter(|x| x.2 == -1) {
-                    if r1 == r2 && s1 == 1 && s2 == -1 && p2 + n2 > p1 && p2 + n2 - p1 <= 3000 {
-                        amplicons += 1;
-                    }
+    let scan = |range: std::ops::Range<usize>, rev: bool| {
+        let mut v = Vec::new();
+        for i in range.clone() {
+            for len in s.min_len..=s.max_len {
+                if i + len > range.end {
+                    break;
+                }
+                let w = if rev { reverse_complement(&seq[i..i + len]) } else { seq[i..i + len].to_vec() };
+                if let Some((tm, pen)) = passes(&w, s) {
+                    v.push(Cand { start: i, end: i + len, tm, pen, seq: w });
                 }
             }
-            if left.sites > 1 || right.sites > 1 {
-                warnings.push("a primer also binds elsewhere in the genome".into());
-            }
-            if amplicons > 1 {
-                warnings.push(format!("{} amplicons predicted in the genome", amplicons));
-            }
-        } else {
-            warnings.push("specificity not checked (genome too large)".into());
         }
-        let amp = &seq[left.start as usize..right.end as usize];
-        let product_tm = 81.5 + 16.6 * (s.na_mm / 1000.0).log10() + 0.41 * gc_percent(amp) - 600.0 / amp.len() as f64;
-        out.push(PrimerPair {
-            product: amp.len(),
-            product_tm: (product_tm * 10.0).round() / 10.0,
-            pair_any,
-            pair_end,
-            amplicons,
-            penalty: (pen * 100.0).round() / 100.0 + if amplicons > 1 { 10.0 } else { 0.0 },
-            warnings,
-            left,
-            right,
-        });
-        if out.len() >= s.results * 3 {
+        v
+    };
+    let (lefts, rights) = (scan(lw, false), scan(rw, true));
+    let ideal = if whole { (b - a) as f64 } else { (110.0f64).clamp(pmin as f64, pmax as f64) };
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (li, l) in lefts.iter().enumerate() {
+        let from = rights.partition_point(|r| r.start < l.end);
+        for (ri, r) in rights.iter().enumerate().skip(from) {
+            let product = r.end - l.start;
+            if product > pmax + s.max_len {
+                break;
+            }
+            let dt = (l.tm - r.tm).abs();
+            if product < pmin || product > pmax || dt > s.max_tm_diff {
+                continue;
+            }
+            let size = if whole { (product as f64 - ideal) / (2.0 * s.flank as f64) } else { (product as f64 - ideal).abs() / 60.0 };
+            pairs.push((l.pen + r.pen + dt + size, li, ri));
+        }
+    }
+    pairs.sort_by(|x, y| x.0.total_cmp(&y.0));
+    // structures are computed only for the primers that are considered
+    let mut known: std::collections::HashMap<(bool, usize), Option<Primer>> = std::collections::HashMap::new();
+    let mut oligo = |rev: bool, k: usize| {
+        known
+            .entry((rev, k))
+            .or_insert_with(|| {
+                let c = if rev { &rights[k] } else { &lefts[k] };
+                let p = describe(&c.seq, c.start as u64, if rev { -1 } else { 1 }, s);
+                p.notes.is_empty().then_some(p)
+            })
+            .clone()
+    };
+    let mut out: Vec<PrimerPair> = Vec::new();
+    let (mut checked, mut specific) = (0, 0);
+    for (pen, li, ri) in pairs {
+        let (l, r) = (&lefts[li], &rights[ri]);
+        // keep the results diverse: no two pairs sharing a primer position
+        if out.iter().any(|p| p.left.start.abs_diff(l.start as u64) < 4 || p.right.end.abs_diff(r.end as u64) < 4) {
+            continue;
+        }
+        let (Some(left), Some(right)) = (oligo(false, li), oligo(true, ri)) else { continue };
+        checked += 1;
+        if checked > 400 {
+            break;
+        }
+        let dimer = thermo::dimer(&l.seq, &r.seq, s);
+        if dimer.tm.is_some_and(|t| t > s.max_structure_tm) || dimer.dg < -9.0 {
+            continue;
+        }
+        let load = |x: &Structure| x.tm.map_or(0.0, |t| (t - 20.0).max(0.0) / 20.0);
+        let pen = pen + load(&left.hairpin) + load(&left.self_dimer) + load(&right.hairpin) + load(&right.self_dimer) + load(&dimer);
+        let mut pair = finish(g, record, left, right, dimer, s, pen);
+        if s.probe {
+            pair.probe = pick_probe(g, record, &pair, s).map(|mut x| {
+                x.sites = find_sites(g, &[x.seq.as_bytes()])[0].iter().filter(|v| v.mismatches <= 3).count();
+                x
+            });
+            if pair.probe.is_none() {
+                continue;
+            }
+        }
+        specific += (pair.amplicons == 1) as usize;
+        out.push(pair);
+        if specific >= s.results || out.len() >= s.results * 3 {
             break;
         }
     }
-    out.sort_by(|a, b| a.penalty.partial_cmp(&b.penalty).unwrap());
+    out.sort_by(|a, b| a.penalty.total_cmp(&b.penalty));
     out.truncate(s.results);
     Ok(out)
+}
+
+/// The result of checking primers that the user already has.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    pub primers: Vec<Primer>,
+    pub sites: Vec<Vec<Site>>,
+    pub dimer: Option<Structure>,
+    pub products: Vec<Product>,
+    pub annealing: f64,
+    pub tm_diff: f64,
+}
+
+pub fn check(g: &Genome, oligos: &[Vec<u8>], s: &PrimerSettings) -> Result<Check, String> {
+    for o in oligos {
+        if o.len() < 10 || o.len() > 60 {
+            return Err("a primer must have 10–60 bases".into());
+        }
+        if o.iter().any(|b| !matches!(b, b'A' | b'C' | b'G' | b'T')) {
+            return Err("write the primers with the letters A, C, G and T only".into());
+        }
+    }
+    let refs: Vec<&[u8]> = oligos.iter().map(|o| o.as_slice()).collect();
+    let sites = find_sites(g, &refs);
+    let mut primers: Vec<Primer> = oligos.iter().map(|o| describe(o, 0, 0, s)).collect();
+    for (p, v) in primers.iter_mut().zip(&sites) {
+        p.sites = v.iter().filter(|x| x.mismatches <= 3).count();
+        // place the primer on its best site
+        if let Some(x) = v.iter().min_by_key(|x| (x.mismatches, x.mismatches3)) {
+            p.start = x.start;
+            p.end = x.start + p.seq.len() as u64;
+            p.strand = x.strand;
+        }
+    }
+    let max = (2 * s.product_max as u64).max(5000);
+    let low = primers.iter().map(|p| p.tm).fold(f64::INFINITY, f64::min);
+    let (dimer, products, tm_diff) = match primers.as_slice() {
+        [a, b] => (Some(thermo::dimer(&oligos[0], &oligos[1], s)), products(g, a, b, &sites[0], &sites[1], max, None), round1((a.tm - b.tm).abs())),
+        [a] => (None, products(g, a, a, &sites[0], &[], max, None), 0.0),
+        _ => return Err("enter one or two primers".into()),
+    };
+    let sites = sites
+        .into_iter()
+        .map(|mut v| {
+            v.sort_by_key(|x| (x.mismatches, x.mismatches3, x.record, x.start));
+            v.truncate(200);
+            v
+        })
+        .collect();
+    Ok(Check { primers, sites, dimer, products: products.into_iter().take(200).collect(), annealing: (low - 3.0).round(), tm_diff })
 }
 
 #[cfg(test)]
@@ -514,14 +691,66 @@ mod tests {
         assert!(tm(b"AGCGGATAACAATTTCACACAGGA", &s) > t);
     }
 
+    fn genome(seq: Vec<u8>) -> Genome {
+        let mut fa = b">chr\n".to_vec();
+        fa.extend(seq);
+        fa.push(b'\n');
+        crate::io::load_bytes("t.fa", "t.fa", fa).unwrap()
+    }
+    fn random(n: usize, mut x: u64) -> Vec<u8> {
+        (0..n)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                b"ACGT"[(x >> 20) as usize % 4]
+            })
+            .collect()
+    }
+
     #[test]
-    fn complementarity_and_hairpin() {
-        // perfectly self-complementary palindrome
-        let (any, end) = complementarity(b"GAATTC", b"GAATTC");
-        assert_eq!(any, 6);
-        assert_eq!(end, 6);
-        assert_eq!(complementarity(b"AAAAAA", b"AAAAAA").0, 0);
-        assert!(hairpin(b"GGGGCAAAAGCCCC") >= 4);
-        assert!(hairpin(b"ACACACACACACAC") < 3);
+    fn sites_match_a_plain_search() {
+        let s = random(60_000, 99);
+        let mut p = s[1000..1021].to_vec();
+        p[2] = if p[2] == b'A' { b'C' } else { b'A' };
+        let mut seq = s.clone();
+        let rc = reverse_complement(&p);
+        seq[40_000..40_021].copy_from_slice(&rc);
+        let g = genome(seq.clone());
+        let mut plain = Vec::new();
+        for i in 0..=seq.len() - 21 {
+            for st in [1i8, -1] {
+                let w = if st == 1 { seq[i..i + 21].to_vec() } else { reverse_complement(&seq[i..i + 21]) };
+                let mm = w.iter().zip(&p).filter(|(a, b)| a != b).count();
+                let m3 = w[16..].iter().zip(&p[16..]).filter(|(a, b)| a != b).count();
+                if mm <= 5 && m3 <= 1 {
+                    plain.push((i as u64, st, mm as u32, m3 as u32));
+                }
+            }
+        }
+        let got: Vec<_> = find_sites(&g, &[&p])[0].iter().map(|x| (x.start, x.strand, x.mismatches, x.mismatches3)).collect();
+        let mut got = got;
+        got.sort();
+        plain.sort();
+        assert_eq!(got, plain);
+        assert!(got.contains(&(1000, 1, 1, 0)) && got.contains(&(40_000, -1, 0, 0)));
+    }
+
+    #[test]
+    fn a_duplicated_gene_is_reported() {
+        let mut s = random(20_000, 5);
+        let copy = s[2000..3000].to_vec();
+        s[12_000..13_000].copy_from_slice(&copy);
+        let g = genome(s);
+        let set = PrimerSettings::default();
+        let dup = design(&g, 0, 2000, 3000, &set).unwrap();
+        assert!(!dup.is_empty() && dup.iter().all(|p| p.amplicons == 2 && p.products[0].intended && !p.products[1].intended));
+        let one = design(&g, 0, 5000, 6000, &PrimerSettings { probe: true, ..set.clone() }).unwrap();
+        assert!(one.iter().all(|p| p.amplicons == 1 && p.probe.as_ref().is_some_and(|x| x.start > p.left.end && x.end < p.right.start && !x.seq.starts_with('G'))));
+        // the whole region is inside the product
+        let whole = design(&g, 0, 5000, 6000, &PrimerSettings { flank: 200, ..set.clone() }).unwrap();
+        assert!(!whole.is_empty() && whole.iter().all(|p| p.left.end <= 5000 && p.right.start >= 6000));
+        let c = check(&g, &[dup[0].left.seq.clone().into_bytes(), dup[0].right.seq.clone().into_bytes()], &set).unwrap();
+        assert_eq!(c.products.len(), 2);
     }
 }

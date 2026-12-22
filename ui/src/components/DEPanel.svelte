@@ -6,14 +6,32 @@
   const compact = $derived(panelH < 460);
   // Differential expression between two conditions, with MA and volcano plots.
   import { app, focusFeature, notify, recordPlace } from '../lib/store.svelte';
-  import { saveText } from '../lib/api';
   import { num, dec, foldWords } from '../lib/format';
   import { rna, currentDe, currentDeError, conditions, conditionColor, runDe, defaultComparison, checkR, logNormalized } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
   import StandQuip from './StandQuip.svelte';
+  import { update } from '../lib/update.svelte';
+  import AllComparisons from './AllComparisons.svelte';
+  import { exportRnaReport } from '../lib/report.svelte';
+  import { saveXlsx } from '../lib/api';
   import { exportPlot, slug } from '../lib/figure';
   import { tick } from 'svelte';
   let svgEl = $state<SVGSVGElement>();
+  let view = $state<'one' | 'all'>('one');
+  let labels = $state(true);
+  let reporting = $state(false);
+  const mode3 = $derived(view === 'all' ? 'all' : rna.deTest);
+  function setMode(v: string) {
+    view = v === 'all' ? 'all' : 'one';
+    if (v !== 'all') rna.deTest = v as 'pair' | 'any';
+  }
+  $effect(() => {
+    if (conds.length < 3) { view = 'one'; rna.deTest = 'pair'; }
+  });
+  async function report() {
+    reporting = true;
+    try { await exportRnaReport(); } finally { reporting = false; }
+  }
 
   const conds = $derived(conditions());
   const done = $derived(rna.samples.filter((s) => s.status === 'done'));
@@ -35,7 +53,10 @@
     void rna.fdr;
     void rna.library;
     void rna.deMethod;
-    void rna.samples.map((s) => s.condition + s.status).join();
+    void rna.lfcThreshold;
+    void rna.deTest;
+    void rna.useBatch;
+    void rna.samples.map((s) => s.condition + s.status + s.batch).join();
     if (rna.counts && rna.deA && rna.deB && rna.deA !== rna.deB && nA && nB) runDe();
   });
 
@@ -54,6 +75,7 @@
     padj: number | null;
     pvalue: number | null;
     shrunk: number | null;
+    outlier: boolean;
   }
 
   const rows = $derived.by((): Row[] => {
@@ -64,13 +86,14 @@
       const index = c.row.get(id);
       const f = index === undefined ? undefined : c.features[index];
       const g = d.genes[i];
-      return { id, label: f?.label ?? String(id), name: f?.name ?? '', product: f?.product ?? '', baseMean: g.baseMean, meanA: g.meanA, meanB: g.meanB, lfc: g.log2fc, padj: g.padj, pvalue: g.pvalue, shrunk: g.shrunkLfc ?? null };
+      return { id, label: f?.label ?? String(id), name: f?.name ?? '', product: f?.product ?? '', baseMean: g.baseMean, meanA: g.meanA, meanB: g.meanB, lfc: g.log2fc, padj: g.padj, pvalue: g.pvalue, shrunk: g.shrunkLfc ?? null, outlier: !!g.outlier };
     });
   });
 
   const sig = (r: Row) => res?.tested && r.padj !== null && r.padj < rna.fdr;
   const up = $derived(rows.filter((r) => sig(r) && r.lfc > 0));
   const down = $derived(rows.filter((r) => sig(r) && r.lfc < 0));
+  const outliers = $derived(rows.filter((r) => r.outlier));
   const up2 = $derived(up.filter((r) => r.lfc >= 1).length);
   const down2 = $derived(down.filter((r) => r.lfc <= -1).length);
   const testedN = $derived(rows.filter((r) => r.padj !== null).length);
@@ -124,7 +147,7 @@
   const fm = (v: number) => (v >= 100 ? num(Math.round(v)) : dec(v, 1));
 
   // ---- plots ----
-  let plot = $state<'ma' | 'volcano' | 'heatmap'>('volcano');
+  let plot = $state<'ma' | 'volcano' | 'heatmap' | 'checks'>('volcano');
 
   // heatmap: the 40 most significant genes (or the largest changes without a test), z-scored per gene
   const heat = $derived.by(() => {
@@ -132,8 +155,9 @@
     const ln = logNormalized();
     const c = rna.counts;
     if (!d || !ln || !c) return null;
-    const keepCols = ln.conds.map((cd, j) => ({ cd, j })).filter((x) => x.cd === d.a || x.cd === d.b);
-    keepCols.sort((x, y) => (x.cd === d.a ? 0 : 1) - (y.cd === d.a ? 0 : 1));
+    const keepCols = ln.conds.map((cd, j) => ({ cd, j })).filter((x) => d.test === 'any' || x.cd === d.a || x.cd === d.b);
+    const order = [d.a, d.b, ...d.others];
+    keepCols.sort((x, y) => order.indexOf(x.cd) - order.indexOf(y.cd));
     const ranked = rows
       .filter((r) => r.baseMean > 0)
       .sort((x, y) => (d.tested ? (x.padj ?? 2) - (y.padj ?? 2) : Math.abs(y.lfc) - Math.abs(x.lfc)))
@@ -186,6 +210,34 @@
       }),
     };
   });
+  /** names of the most significant genes, placed where they do not cover each other */
+  const names = $derived.by(() => {
+    if (!labels || !pts || !res?.tested) return [];
+    const m = plot === 'ma' ? 'ma' : 'vo';
+    const out: { x: number; y: number; t: string; end: boolean }[] = [];
+    for (const d of pts.list.filter((d) => d.s !== 'ns').sort((a, b) => (a.r.padj ?? 1) - (b.r.padj ?? 1)).slice(0, 25)) {
+      const [x, y] = d[m];
+      const t = d.r.name || d.r.label, w = t.length * 5.6 + 6;
+      const end = x + w > PW - 4;
+      const x0 = end ? x - w : x;
+      if (out.some((o) => Math.abs(o.y - y) < 10 && x0 < (o.end ? o.x : o.x + o.t.length * 5.6 + 6) && x0 + w > (o.end ? o.x - o.t.length * 5.6 - 6 : o.x))) continue;
+      out.push({ x, y, t, end });
+      if (out.length === 12) break;
+    }
+    return out;
+  });
+  // diagnostics: distribution of the p-values, and dispersions with the fitted trend
+  const checks = $derived.by(() => {
+    const d = res;
+    if (!d?.tested) return null;
+    const hist = new Array<number>(20).fill(0);
+    for (const g of d.genes) if (g.pvalue !== null && g.baseMean > 1) hist[Math.min(19, Math.floor(g.pvalue * 20))]++;
+    const g = d.genes.filter((g) => g.baseMean > 0 && g.dispersion && g.dispTrend);
+    const lx = g.map((x) => Math.log10(x.baseMean));
+    const x0 = Math.floor(Math.min(...lx)), x1 = Math.ceil(Math.max(...lx));
+    const y0 = -4, y1 = 1;
+    return { hist, max: Math.max(1, ...hist), x0, x1, y0, y1, g, trend: g.map((x) => [Math.log10(x.baseMean), Math.log10(x.dispTrend!)]).sort((a, b) => a[0] - b[0]) };
+  });
   // draw non-significant first
   const ordered = $derived(pts ? [...pts.list].sort((a, b) => (a.s === 'ns' ? 0 : 1) - (b.s === 'ns' ? 0 : 1)) : []);
   let hover = $state<{ x: number; y: number; r: Row } | null>(null);
@@ -206,16 +258,19 @@
     hover = { x: unzoom(e.clientX - b.left), y: unzoom(e.clientY - b.top), r };
   }
 
-  async function exportCsv() {
+  async function exportTable() {
     const d = res;
     if (!d) return;
-    const head = ['gene_id', 'name', 'product', 'baseMean', `mean_${d.a}`, `mean_${d.b}`, 'log2FoldChange', 'pvalue', 'padj', 'shrunk_log2FoldChange', 'method', 'fdr_target', 'n_reference', 'n_compared', 'reference', 'compared', 'tested'];
-    const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-    const lines = [head.join(',')];
-    for (const r of [...rows].sort((a, b) => (a.padj ?? 2) - (b.padj ?? 2)))
-      lines.push([r.label, r.name, r.product, r.baseMean.toFixed(3), r.meanA.toFixed(3), r.meanB.toFixed(3), r.lfc.toFixed(4), r.pvalue ?? '', r.padj ?? '', r.shrunk === null ? '' : r.shrunk.toFixed(4), d.method, rna.fdr, d.nA, d.nB, d.a, d.b, d.tested].map((x) => esc(String(x))).join(','));
-    const base = (app.genome?.name ?? 'genome').replace(/\.(gb|gbk|gbff|genbank|embl|gff3?|fa|fasta|fna)(\.gz)?$/i, '');
-    if (await saveText(`${base}_DE_${d.b}_vs_${d.a}.csv`, lines.join('\n') + '\n', 'csv', 'CSV')) notify(`Exported ${num(rows.length)} genes`);
+    const head = ['Gene', 'Name', 'Product', 'baseMean', `Mean ${d.a}`, `Mean ${d.b}`, `log2FC ${d.b} vs ${d.a}`, 'log2FC shrunken', 'SE', 'Statistic', 'p-value', 'padj', 'Note'];
+    const list = d.featureIds.map((id, i) => ({ g: d.genes[i], r: rows[i] })).sort((x, y) => (x.r.padj ?? 2) - (y.r.padj ?? 2));
+    const data = list.map(({ g, r }) => [r.label, r.name, r.product, g.baseMean, g.meanA, g.meanB, g.log2fc, g.shrunkLfc ?? null, g.lfcSe, g.stat, g.pvalue, g.padj, g.outlier ? 'outlier sample, not tested' : g.pvalue !== null && g.padj === null ? 'too few reads (independent filtering)' : null]);
+    const info: [string, string | number][] = [
+      ['Comparison', d.test === 'any' ? `Any difference among ${[d.a, d.b, ...d.others].join(', ')}` : `${d.b} against ${d.a}`],
+      ['Samples', `${d.nB} ${d.b}, ${d.nA} ${d.a}`], ['Method', d.method], ['FDR target', d.fdr], ['Minimum |log2FC| tested', d.lfcThreshold],
+      ['Other conditions used for the variability', d.others.join(', ') || 'none'], ['Degrees of freedom', d.residualDf], ['Independent filtering: minimum baseMean', d.filterThreshold], ['Outlier genes', d.outliers],
+      ...d.sizeFactors.map((f): [string, number] => [`Size factor ${f.name}`, f.factor]), ['Genome', app.genome?.name ?? ''], ['Created by', `GBX ${update.current}`],
+    ];
+    if (await saveXlsx(`${slug(app.genome?.name ?? 'genome')}_DE_${d.b}_vs_${d.a}.xlsx`, 'Differential expression', head, data, [['Settings', ['Item', 'Value'], info]])) notify(`Exported ${num(rows.length)} genes (Excel)`);
   }
 </script>
 
@@ -235,6 +290,26 @@
     <div class="toolbar">
       <label>Compare <select bind:value={rna.deB}>{#each conds as c (c)}<option value={c}>{c}</option>{/each}</select></label>
       <label>against <select bind:value={rna.deA}>{#each conds as c (c)}<option value={c}>{c}</option>{/each}</select></label>
+      {#if conds.length > 2}
+        <label title="Compare two conditions, look for genes that change in any condition, or run every pair">
+          Test
+          <select value={mode3} onchange={(e) => setMode(e.currentTarget.value)}>
+            <option value="pair">two conditions</option>
+            <option value="any">any condition (LRT)</option>
+            <option value="all">all pairs</option>
+          </select>
+        </label>
+      {/if}
+      {#if mode3 !== 'any'}
+        <label title="Test for a change larger than this, instead of a change of any size: fewer genes, all of a size that matters">
+          Change
+          <select bind:value={rna.lfcThreshold}>
+            <option value={0}>any size</option>
+            <option value={0.585}>over 1.5-fold</option>
+            <option value={1}>over 2-fold</option>
+          </select>
+        </label>
+      {/if}
       <label title="Target false discovery rate across repeated experiments">
         FDR
         <select bind:value={rna.fdr}>
@@ -249,9 +324,11 @@
         </select>
       </label>
       <span class="n">{nB} vs {nA} samples</span>
+      {#if rna.useBatch}<span class="n" title="The model accounts for the batches or pairs set in the Samples panel">· batches on</span>{/if}
       {#if rna.deBusy}<span class="n">computing…</span>{/if}
       <span class="sp"></span>
-      <button onclick={exportCsv} disabled={!res}>Export results</button>
+      <button onclick={exportTable} disabled={!res} title="All the genes, with a second sheet that records the settings">Save as Excel</button>
+      <button onclick={report} disabled={!res || reporting} title="A report of the whole RNA-seq analysis: samples, quality, plots, genes and methods">{reporting ? 'Writing…' : 'PDF report'}</button>
       <HelpButton id="differential-expression" label="How does the test work?" />
     </div>
 
@@ -266,7 +343,9 @@
         GBX built-in is available for exploratory analysis. <HelpButton id="deseq2" />
       </div>
     {/if}
-    {#if rna.deA === rna.deB}
+    {#if view === 'all'}
+      <AllComparisons onpick={() => (view = 'one')} />
+    {:else if rna.deA === rna.deB}
       <p class="none">Choose two different conditions.</p>
     {:else if failedSamples.length}
       <p class="none" role="status">Review these failed samples in the Samples panel before comparing: {failedSamples.map((s) => s.name).join(', ')}.</p>
@@ -276,14 +355,22 @@
       <div class="summary" class:untested={!res.tested}>
         {#if res.tested}
           <p class="big">
+            {#if res.test === 'any'}
+              <strong>{num(up.length + down.length)}</strong> genes differ among the {res.others.length + 2} conditions
+            {:else}
             <strong class="up">{num(up.length)}</strong> genes higher and <strong class="down">{num(down.length)}</strong> genes lower in
             <b>{res.b}</b> than in <b>{res.a}</b>
+            {/if}
             {#if compact}<button class="link more" onclick={() => (showMore = !showMore)} aria-expanded={showMore}>{showMore ? 'less' : 'details'}</button>{/if}
           </p>
           {#if !compact || showMore}
           <p class="method">Method: {res.method}{rna.deMethod === 'deseq2' && rna.deBusy ? ' · running DESeq2 in R…' : ''}</p>
           <p>
             Adjusted p-value below {rna.fdr} ({rna.fdr * 100}% FDR target) among {num(testedN)} genes with adjusted p-values. Of these, {num(up2)} up and {num(down2)} down change at least two-fold.
+            {#if res.lfcThreshold > 0}The test asks for a change larger than {res.lfcThreshold === 1 ? '2' : '1.5'}-fold.{/if}
+            {#if res.others.length && res.test === 'pair'}The samples of {res.others.join(', ')} also helped to measure the variability of each gene.{/if}
+            {#if res.test === 'any'}The fold changes shown are {res.b} against {res.a}.{/if}
+            {#if outliers.length}<span title={outliers.map((r) => r.label).join(', ')}>{num(outliers.length)} {outliers.length === 1 ? 'gene was' : 'genes were'} not tested because one sample has an extreme count.</span>{/if}
             {#if res.nA === 1 || res.nB === 1}<span class="warn">One condition has a single sample: its variability is not measured and is assumed to be like that of the other condition. Treat the results as exploratory and confirm them with biological replicates. <HelpButton id="replicates" /></span>
             {:else if res.nA < 3 || res.nB < 3}<span class="warn">With fewer than three samples per condition the test has little power: many real changes may be missed. <HelpButton id="replicates" /></span>{/if}
           </p>
@@ -305,14 +392,16 @@
             <button role="tab" aria-selected={plot === 'volcano'} class:on={plot === 'volcano'} onclick={() => (plot = 'volcano')} disabled={!res.tested}>Volcano</button>
             <button role="tab" aria-selected={plot === 'ma'} class:on={plot === 'ma' || (!res.tested && plot !== 'heatmap')} onclick={() => (plot = 'ma')}>MA plot</button>
             <button role="tab" aria-selected={plot === 'heatmap'} class:on={plot === 'heatmap'} onclick={() => (plot = 'heatmap')}>Heatmap</button>
-            <HelpButton id={plot === 'heatmap' ? 'heatmap' : plot === 'volcano' && res.tested ? 'volcano-plot' : 'ma-plot'} label="How to read it" />
+            <button role="tab" aria-selected={plot === 'checks'} class:on={plot === 'checks'} onclick={() => (plot = 'checks')} disabled={!res.tested} title="Is the statistical model right for these data?">Checks</button>
+            <HelpButton id={plot === 'checks' ? 'de-checks' : plot === 'heatmap' ? 'heatmap' : plot === 'volcano' && res.tested ? 'volcano-plot' : 'ma-plot'} label="How to read it" />
             <span class="tsp"></span>
+            {#if res.tested && (plot === 'volcano' || plot === 'ma')}<label class="nm" title="Write the names of the most significant genes"><input type="checkbox" bind:checked={labels} /> names</label>{/if}
             <button class="exp" onclick={() => exportFig('svg')} title="Save the plot as an SVG vector image (editable in Inkscape or Illustrator)">SVG</button>
             <button class="exp" onclick={() => exportFig('png')} title="Save the plot as a PNG image">PNG</button>
           </div>
           {#if pts}
             {@const p = pts}
-            {@const mode = plot === 'heatmap' ? 'heatmap' : res.tested ? plot : 'ma'}
+            {@const mode = plot === 'heatmap' ? 'heatmap' : plot === 'checks' && checks ? 'checks' : res.tested ? plot : 'ma'}
             {@const w = PW - M.l - M.r}
             {@const h = PH - M.t - M.b}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -339,6 +428,28 @@
                   {:else}
                     <text class="axl" x={PW / 2} y={PH / 2} text-anchor="middle">No gene to show</text>
                   {/if}
+                {:else if mode === 'checks' && checks}
+                  {@const q = checks}
+                  {@const hw = PW / 2 - 46}
+                  {@const hh = PH - 62}
+                  {@const X0 = PW / 2 + 36}
+                  {@const dx = (v: number) => X0 + ((v - q.x0) / (q.x1 - q.x0 || 1)) * hw}
+                  {@const dy = (v: number) => 24 + (1 - (Math.max(q.y0, Math.min(q.y1, v)) - q.y0) / (q.y1 - q.y0)) * hh}
+                  <text class="axl" x="34" y="13">Distribution of the p-values</text>
+                  {#each q.hist as n, i (i)}
+                    <rect class="bar" x={34 + (i * hw) / 20} y={24 + hh * (1 - n / q.max)} width={hw / 20 - 1} height={(hh * n) / q.max}><title>{n} genes with p between {(i / 20).toFixed(2)} and {((i + 1) / 20).toFixed(2)}</title></rect>
+                  {/each}
+                  <line class="zero" x1="34" x2={34 + hw} y1={24 + hh} y2={24 + hh} />
+                  {#each [0, 0.5, 1] as t (t)}<text class="tick" x={34 + t * hw} y={PH - 22} text-anchor="middle">{t}</text>{/each}
+                  <text class="tick" x="30" y="30" text-anchor="end">{q.max}</text>
+                  <text class="axl" x={34 + hw / 2} y={PH - 5} text-anchor="middle">p-value</text>
+                  <text class="axl" x={X0} y="13">Variability of the genes</text>
+                  {#each q.g as g, i (i)}<circle class="ns still" cx={dx(Math.log10(g.baseMean))} cy={dy(Math.log10(Math.max(1e-4, g.dispersion ?? 1e-4)))} r="1.4" />{/each}
+                  <polyline class="trend" points={q.trend.map(([a, b]) => `${dx(a)},${dy(b)}`).join(' ')} />
+                  <line class="zero" x1={X0} x2={X0 + hw} y1={24 + hh} y2={24 + hh} />
+                  {#each [-4, -2, 0] as t (t)}<text class="tick" x={X0 - 4} y={dy(t) + 3} text-anchor="end">{10 ** t}</text>{/each}
+                  {#each Array.from({ length: q.x1 - q.x0 + 1 }, (_, i) => q.x0 + i) as e (e)}<text class="tick" x={dx(e)} y={PH - 22} text-anchor="middle">{num(10 ** e)}</text>{/each}
+                  <text class="axl" x={X0 + hw / 2} y={PH - 5} text-anchor="middle">mean normalised count (dispersion on the left axis)</text>
                 {:else if mode === 'ma'}
                   <line class="zero" x1={M.l} x2={M.l + w} y1={M.t + h / 2} y2={M.t + h / 2} />
                   {#each [1, -1] as s (s)}
@@ -367,7 +478,7 @@
                   <text class="axl" x={M.l + w / 2} y={PH - 3} text-anchor="middle">log2 fold change ({res.b} vs {res.a})</text>
                   <text class="axl" transform="translate(11 {M.t + h / 2}) rotate(-90)" text-anchor="middle">−log10 adjusted p-value</text>
                 {/if}
-                {#each mode === 'heatmap' ? [] : ordered as d (d.r.id)}
+                {#each mode === 'heatmap' || mode === 'checks' ? [] : ordered as d (d.r.id)}
                   {@const xy = mode === 'ma' ? d.ma : d.vo}
                   <!-- svelte-ignore a11y_click_events_have_key_events -->
                   <circle
@@ -382,6 +493,9 @@
                     tabindex="-1"
                   />
                 {/each}
+                {#if mode === 'ma' || mode === 'volcano'}
+                  {#each names as t, i (i)}<text class="gname" x={t.x + (t.end ? -5 : 5)} y={t.y + 3} text-anchor={t.end ? 'end' : 'start'}>{t.t}</text>{/each}
+                {/if}
               </svg>
               {#if hover}
                 <div class="tip" class:flip={hover.x > (wrap?.clientWidth ?? 400) * 0.55} style:left="{hover.x}px" style:top="{hover.y}px">
@@ -392,12 +506,16 @@
                 </div>
               {/if}
             </div>
+            {#if mode === 'checks'}
+            <p class="legend"><span>Left: a flat line with a peak near 0 is what a healthy test looks like. Right: each dot is a gene, the line is the trend that stabilises the estimates.</span></p>
+            {:else}
             <p class="legend">
               <span><i class="up"></i>higher in {res.b}</span>
               <span><i class="down"></i>lower in {res.b}</span>
               <span><i class="ns"></i>not significant</span>
               <span>dashed lines: {mode === 'ma' ? 'two-fold change' : `padj ${rna.fdr} and two-fold change`} · click a dot to open the gene</span>
             </p>
+            {/if}
           {/if}
         </div>
 
@@ -420,7 +538,7 @@
                   <span class="ell"><b>{r.label}</b>{r.name !== r.label ? ` ${r.name}` : ''} <span class="dim">{r.product}</span></span>
                   <span class="r num">{fm(r.baseMean)}</span>
                   <span class="r num" class:up={r.lfc >= 1} class:down={r.lfc <= -1}>{dec(r.lfc)}</span>
-                  <span class="r num">{fp(r.padj)}</span>
+                  <span class="r num" title={r.outlier ? 'Not tested: one sample has an extreme count' : ''}>{r.outlier ? 'outlier' : fp(r.padj)}</span>
                 </div>
               {/each}
             </div>
@@ -536,8 +654,14 @@
     flex-direction: column;
     min-height: 0;
   }
+  .bar { fill: var(--accent); opacity: 0.75; }
+  .trend { fill: none; stroke: #d64b3a; stroke-width: 2; }
+  circle.still { cursor: default; }
+  .gname { font-size: 10px; fill: var(--ink); pointer-events: none; }
+  .nm { font-size: 12px; display: flex; gap: 3px; align-items: center; }
   .tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     align-items: center;
     margin-bottom: 4px;
