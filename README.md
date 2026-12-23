@@ -229,6 +229,7 @@ python3 scripts/validate_counts.py genome.gbk out sample1.bam sample2.bam [--pai
 python3 scripts/simulate_rnaseq.py genome.gbk out --samples control:3,heat:3 [--paired]  # simulated RNA-seq
 cargo build --release -p locus-core --example glm_counts
 Rscript scripts/validation/glm_vs_deseq2.R          # GBX statistics against DESeq2 on nine simulated designs
+scripts/validation/real_data.sh WORKDIR NC_000913.gb    # real published E. coli data: counts against featureCounts, statistics against DESeq2
 Rscript scripts/validation/shrinkage_vs_optim.R     # shrunken fold changes against an independent fit in R
 cargo build --release -p locus-core --example structures
 python3 scripts/validation/structures_vs_primer3.py  # hairpins and dimers against Primer3

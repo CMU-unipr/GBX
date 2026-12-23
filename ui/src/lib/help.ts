@@ -415,11 +415,12 @@ Three codons (TAA, TAG, TGA in the bacterial code) are **stop codons**: translat
 - A read overlapping **two genes** is **ambiguous** and not counted (common in operons where genes overlap).
 - Reads that map to several places (**multi-mapping**, NH > 1), secondary and supplementary alignments are skipped.
 - In paired-end data each **fragment** (read pair) counts once. If the two reads touch different genes, the gene touched by both wins.
-- Counted features: CDS, rRNA, tRNA and other RNA genes, plus genes without a CDS/RNA child.`,
+- Counted features: CDS, rRNA, tRNA and other RNA genes, plus genes without a CDS/RNA child.
+- Two features with the same **locus_tag** (two proteins from one gene, as for infB or dnaX of *E. coli*) are counted together as one gene.`,
       },
       {
         heading: 'Verified',
-        body: `GBX was checked against featureCounts 2.0.6 on single-end and paired-end data, for all three library types: the counts are identical.`,
+        body: `GBX was checked against featureCounts 2.0.6 for all three library types, on simulated data and on real published data of *E. coli* K-12 (12 single-end samples, GEO GSE255764, and paired-end samples, GSE192799; first 3 million reads or 1 million pairs of each): every count of every gene is identical. On the same 12 samples the statistics agree with DESeq2 1.42 in all six comparisons and in the likelihood-ratio test (fold changes within 0.002, 97% or more of the significant genes in common). The commands are in scripts/validation/real_data.sh.`,
       },
       {
         heading: 'Filters',
@@ -560,7 +561,7 @@ All the samples of the project take part, also those of the other conditions: mo
       },
       {
         heading: 'How reliable is it?',
-        body: `On simulated data with known changes, GBX was compared with DESeq2 1.42 in nine designs: 2, 3 and 4 replicates, unequal groups, four conditions, batches, pairs, outlier samples, the likelihood-ratio test and the fold-change threshold. Fold changes and p-values correlate 0.9999 or more, the lists of significant genes differ by four genes at most (800 against 804), and the same genes are flagged as outliers. The scripts are in the source code (scripts/validation). With very few genes (a plasmid, a phage, a small example) the shared trend cannot be estimated well and the two programs fall back in different ways: small differences are then normal. These are simulated data: the test on real published data is still to be done.`,
+        body: `On simulated data with known changes, GBX was compared with DESeq2 1.42 in nine designs: 2, 3 and 4 replicates, unequal groups, four conditions, batches, pairs, outlier samples, the likelihood-ratio test and the fold-change threshold. Fold changes and p-values correlate 0.9999 or more, the lists of significant genes differ by four genes at most (800 against 804), and the same genes are flagged as outliers. The scripts are in the source code (scripts/validation). With very few genes (a plasmid, a phage, a small example) the shared trend cannot be estimated well and the two programs fall back in different ways: small differences are then normal. On real data see [[counting]].`,
       },
       {
         heading: 'Outliers and shrunken fold changes',

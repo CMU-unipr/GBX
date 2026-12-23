@@ -554,7 +554,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
     let mut sense = 0u64;
     let mut antisense = 0u64;
     let mut pending: HashMap<Vec<u8>, Pending> = HashMap::new();
-    let mut cand: Vec<(u32, u8)> = Vec::new(); // (feature, votes)
+    let mut cand: Vec<(u32, [u8; 3])> = Vec::new(); // (feature, votes per library type)
     let mut mate_hits: Vec<u32> = Vec::new();
 
     let feature_strand: Vec<Strand> = model
@@ -563,13 +563,16 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
         .map(|&fid| g.features[fid as usize].location.strand())
         .collect();
 
-    // `mates`: aligned blocks of each read of the fragment (one for single-end).
-    let mut assign = |record: usize, mates: &[&[(u64, u64)]], strand: Strand, res: &mut ScanResult| {
+    // `mates`: aligned blocks of each read of the fragment (one for single-end), each with the
+    // strand it gives to the fragment. In a proper pair the two agree; when both reads lie on the
+    // same strand they do not, and featureCounts judges each read by its own strand: so does GBX.
+    let mut assign = |record: usize, mates: &[(&[(u64, u64)], Strand)], res: &mut ScanResult| {
+        let strand = mates[0].1;
         res.fragments += 1;
         // coverage
         let (fw, rv) = &mut res.coverage[record];
         let bins = if strand == Strand::Reverse { rv } else { fw };
-        for &(s, e) in mates.iter().flat_map(|m| m.iter()) {
+        for &(s, e) in mates.iter().flat_map(|m| m.0.iter()) {
             let mut p = s;
             while p < e {
                 let b = (p / BIN) as usize;
@@ -583,7 +586,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
         // candidate features with one vote per read that overlaps them
         // (featureCounts: the most-voted feature wins, ties are ambiguous)
         cand.clear();
-        for blocks in mates {
+        for &(blocks, mate_strand) in mates {
             let lo = blocks.iter().map(|b| b.0).min().unwrap_or(0);
             let hi = blocks.iter().map(|b| b.1).max().unwrap_or(0);
             mate_hits.clear();
@@ -594,25 +597,27 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
                 }
             }
             for &i in &mate_hits {
-                match cand.iter_mut().find(|c| c.0 == i) {
-                    Some(c) => c.1 += 1,
-                    None => cand.push((i, 1)),
+                let fs = feature_strand[i as usize];
+                // unstranded, forward, reverse: is the gene on the strand this read asks for?
+                let ok = [true, fs == mate_strand || fs == Strand::Unknown, fs != mate_strand || fs == Strand::Unknown];
+                let k = match cand.iter().position(|c| c.0 == i) {
+                    Some(k) => k,
+                    None => {
+                        cand.push((i, [0; 3]));
+                        cand.len() - 1
+                    }
+                };
+                for l in 0..3 {
+                    cand[k].1[l] += ok[l] as u8;
                 }
             }
         }
         for lib in [Library::Unstranded, Library::Forward, Library::Reverse] {
-            let ok = |c: &&(u32, u8)| {
-                let fs = feature_strand[c.0 as usize];
-                match lib {
-                    Library::Unstranded => true,
-                    Library::Forward => fs == strand || fs == Strand::Unknown,
-                    Library::Reverse => fs != strand || fs == Strand::Unknown,
-                }
-            };
-            let top = cand.iter().filter(ok).map(|c| c.1).max().unwrap_or(0);
+            let l = lib.index();
+            let top = cand.iter().map(|c| c.1[l]).max().unwrap_or(0);
             let mut n = 0;
             let mut only = 0u32;
-            for c in cand.iter().filter(ok).filter(|c| c.1 == top) {
+            for c in cand.iter().filter(|c| top > 0 && c.1[l] == top) {
                 n += 1;
                 only = c.0;
             }
@@ -681,7 +686,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
             res.paired = true;
             let key = rec.name().map(|n| n.to_vec()).unwrap_or_default();
             if let Some(p) = pending.remove(&key) {
-                assign(record, &[&p.blocks, &blocks], p.strand, &mut res);
+                assign(record, &[(&p.blocks, p.strand), (&blocks, strand)], &mut res);
             } else {
                 pending.insert(key, Pending { record, blocks, strand });
             }
@@ -689,7 +694,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
             if flags.is_segmented() {
                 res.paired = true;
             }
-            assign(record, &[&blocks], strand, &mut res);
+            assign(record, &[(&blocks, strand)], &mut res);
         }
         if n % 65_536 == 0 {
             if sample.cancel.load(Ordering::Relaxed) || sample.generation.load(Ordering::SeqCst) != generation {
@@ -703,7 +708,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
     }
     // mates whose partner never appeared (filtered out or missing): count alone
     for p in pending.into_values() {
-        assign(p.record, &[&p.blocks], p.strand, &mut res);
+        assign(p.record, &[(&p.blocks, p.strand)], &mut res);
     }
     let tot = sense + antisense;
     res.sense_fraction = if tot > 0 { sense as f64 / tot as f64 } else { 0.5 };
