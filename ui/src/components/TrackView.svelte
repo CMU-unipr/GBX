@@ -162,7 +162,7 @@
       stop: v('--stop'),
       start: v('--start-codon'),
       gc: v('--gc'),
-      dark: isDark(),
+      dark: exportScale === 0 && isDark(),
     };
   }
   type Pal = ReturnType<typeof palette>;
@@ -407,17 +407,25 @@
 
   /** PNG of the whole view (all tracks) at `scale` times the screen size. */
   export async function exportPng(scale = 3): Promise<Uint8Array> {
+    // Saved images always use the light colours, which print well, whatever the
+    // look on screen. The canvas is copied when the PNG is requested, so the
+    // screen is redrawn at once and the light drawing is never shown.
+    const root = document.documentElement, look = root.dataset.theme;
     exportScale = scale;
+    let png: Promise<Uint8Array>;
     try {
+      root.dataset.theme = 'light';
       app.hoverPos = null;
       tooltip = null;
       covTip = null;
       draw();
-      return await canvasPng(canvas);
+      png = canvasPng(canvas);
     } finally {
+      root.dataset.theme = look;
       exportScale = 0;
       draw();
     }
+    return await png;
   }
   function schedule() {
     if (!raf) raf = requestAnimationFrame(draw);

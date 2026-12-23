@@ -122,7 +122,8 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
   const g = await call<GenomeInfo>('open_path', { path: gpath });
   // settings first, so the view draws with them
   if (p.settings) {
-    app.settings = { ...app.settings, ...p.settings, appearance: app.settings.appearance, uiScale: app.settings.uiScale, showArtwork: app.settings.showArtwork, standBanter: app.settings.standBanter, standLanguage: app.settings.standLanguage };
+    // what a project brings: how the data are shown. Light or dark, size and look stay those of this computer.
+    app.settings = { ...app.settings, ...p.settings, theme: app.settings.theme, checkUpdates: app.settings.checkUpdates, seqStripAlways: app.settings.seqStripAlways, appearance: app.settings.appearance, uiScale: app.settings.uiScale, showArtwork: app.settings.showArtwork, standBanter: app.settings.standBanter, standLanguage: app.settings.standLanguage };
     saveSettings();
   }
   const r = p.rna ?? ({} as ProjectFile['rna']);

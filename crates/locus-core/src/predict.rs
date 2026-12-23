@@ -185,10 +185,9 @@ pub(crate) fn rbs_for(seq: &[u8], gene: &Gene, gi: usize) -> Rbs {
     let whi = wlo + w.len() as u64;
     let sc = if strand == Strand::Forward {
         seq.get(gene.start as usize..gene.start as usize + 3).map(|x| x.to_vec()).unwrap_or_default()
-    } else if gene.end >= 3 {
-        reverse_complement(&seq[gene.end as usize - 3..gene.end as usize])
     } else {
-        Vec::new()
+        // `get`: an annotation may run past the end of the sequence in a damaged file
+        (gene.end as usize).checked_sub(3).and_then(|a| seq.get(a..gene.end as usize)).map(reverse_complement).unwrap_or_default()
     };
     let mut best = (0usize, 0usize);
     for i in 0..w.len().saturating_sub(SD.len() - 1) {

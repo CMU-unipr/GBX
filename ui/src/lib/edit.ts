@@ -3,6 +3,7 @@
 import { call, isDesktop, saveText } from './api';
 import { app, notify, selectFeature } from './store.svelte';
 import { refreshSamples } from './samples.svelte';
+import { clearPicks } from './selection.svelte';
 import type { GenomeInfo } from './types';
 
 export interface FeatureEdit {
@@ -22,6 +23,8 @@ function applied(g: GenomeInfo, fid: number | null, what: string) {
   app.genome = g;
   app.edits++;
   app.version++;
+  // features are renumbered after a change: a list of ticked genes would point to other genes
+  clearPicks();
   if (fid !== null) selectFeature(fid);
   else selectFeature(null);
   notify(`${what}. Counts are being recomputed; use Save annotation (GenBank) to keep the changes.`, 'info', 7000);

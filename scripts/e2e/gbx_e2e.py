@@ -519,6 +519,29 @@ with sync_playwright() as p:
         errors[:] = [e for e in errors if '404' not in e]  # the simulated 'not found' of InterPro
     run(pg, 'gene: BLAST links, protein domains, PDF sheet', online)
 
+    def theme_switch():
+        look = lambda: pg.evaluate("document.documentElement.dataset.theme")
+        first = look()
+        btn = pg.get_by_role('button', name='Dark look')
+        btn.click(); pg.wait_for_timeout(250)
+        assert look() != first, look()
+        pg.screenshot(path=os.path.join(args.out, 'theme_other.png'))
+        # an image saved in the dark look is still drawn with the light colours
+        if look() == 'dark':
+            with pg.expect_download() as d:
+                pg.get_by_role('button', name='Save image').first.click()
+            from PIL import Image
+            im = Image.open(d.value.path()).convert('RGB')
+            w, h = im.size
+            px = [im.getpixel((x, 3)) for x in range(5, w - 5, max(1, w // 40))]
+            assert sum(sum(p) for p in px) / (3 * len(px)) > 200, px[:5]
+            assert look() == 'dark'
+        pg.locator('body').click(position={'x': 5, 'y': 5})
+        pg.keyboard.press('Shift+D'); pg.wait_for_timeout(250)
+        assert look() == first, look()
+        assert pg.evaluate("JSON.parse(localStorage.getItem('gbx.settings')).theme") == first
+    run(pg, 'light / dark switch: button, Shift+D, saved images stay light', theme_switch)
+
     def update_check():
         # a faked GitHub answer: a newer release must show the download notice
         pg.route('https://api.github.com/**', lambda r: r.fulfill(status=200, content_type='application/json',

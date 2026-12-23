@@ -882,7 +882,7 @@ Reads on excluded sequences are not counted. **Export TSV** saves the table for 
       },
       {
         heading: 'Keyboard',
-        body: `+ and − zoom, ← → move, 0 shows the whole contig, [ and ] go to the previous/next gene, PageUp/PageDown change contig, / or Ctrl+F search, Ctrl+O open, Ctrl+S save project, F1 or ? open this guide, Esc clears the selection. **Ctrl + and Ctrl −** (⌘ on Mac) make the whole interface larger or smaller, **Ctrl 0** returns to the automatic size (see [[appearance]]).`,
+        body: `+ and − zoom, ← → move, 0 shows the whole contig, [ and ] go to the previous/next gene, PageUp/PageDown change contig, / or Ctrl+F search, Ctrl+O open, Ctrl+S save project, F1 or ? open this guide, **Shift+D** switches between the light and the dark look, Esc clears the selection. **Ctrl + and Ctrl −** (⌘ on Mac) make the whole interface larger or smaller, **Ctrl 0** returns to the automatic size (see [[appearance]]).`,
       },
     ],
   },
@@ -899,6 +899,10 @@ Reads on excluded sequences are not counted. **Export TSV** saves the table for 
       {
         heading: 'What changes and what does not',
         body: `Only colours, pictures and jokes change. Buttons keep the same names and do the same things, results, files and exports are identical, and saved projects open the same way in both modes (the appearance is a preference of your computer, not of the project). The illustrations and the jokes can be switched off separately, and the jokes can be in Italian or English. Images saved with **Save image** never contain illustrations or jokes.`,
+      },
+      {
+        heading: 'Light and dark',
+        body: `The **sun / moon button** at the top right switches between the light and the dark look with one click; **Shift+D** does the same from the keyboard. At first GBX follows your computer (and changes with it in the evening, if the system does); after you press the button it keeps your choice. **Settings → Theme → System** follows the computer again. Images saved from GBX keep a white background in both looks.`,
       },
       {
         heading: 'Interface size (4K and large screens)',

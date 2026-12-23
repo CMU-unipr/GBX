@@ -84,7 +84,8 @@ await sandbox.loadProject(JSON.stringify({...saved, settings: { appearance: 'cla
   '/test/sample.gbx', sandbox.installGenome);
 assert.equal(sandbox.app.genome.id, 2);
 assert.equal(sandbox.app.settings.appearance, 'manga');
-assert.equal(sandbox.app.settings.theme, 'dark');
+assert.equal(sandbox.app.settings.theme, 'light'); // light or dark is a choice of this computer, not of the project
+assert.equal(sandbox.app.settings.showFrames, false);
 assert.equal(sandbox.app.bookmarks[0].label, bookmark.label);
 assert.deepEqual(sandbox.pred.evidence, importedEvidence);
 assert.equal(sandbox.app.notes[0].id, 'n1');

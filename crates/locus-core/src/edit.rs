@@ -6,7 +6,7 @@ use crate::model::{derive_name, Feature, Genome, Location, Span, Strand};
 fn rebuild(mut g: Genome) -> Genome {
     // keep features grouped by record, sorted by start inside each record
     let mut feats = std::mem::take(&mut g.features);
-    feats.sort_by_key(|f| (f.record, f.location.min_start(), std::cmp::Reverse(f.location.max_end()), f.kind != "source", f.kind == "gene"));
+    feats.sort_by_key(|f| (f.record, f.location.min_start(), std::cmp::Reverse(f.location.max_end()), f.kind != "source", f.kind != "gene"));
     for r in &mut g.records {
         r.features.clear();
     }
@@ -96,12 +96,11 @@ pub fn update_feature(g: &Genome, id: u32, kind: Option<&str>, range: Option<(u6
         }
     }
     if let Some(q) = qualifiers {
-        // the stored translation no longer matches a changed CDS
-        let mut q = clean_qualifiers(q);
-        if f.location != old.location {
-            q.retain(|(k, _)| k != "translation");
-        }
-        f.qualifiers = q;
+        f.qualifiers = clean_qualifiers(q);
+    }
+    // the stored translation no longer matches a changed CDS
+    if f.location != old.location {
+        f.qualifiers.retain(|(k, _)| k != "translation");
     }
     let mut ng = g.clone();
     ng.features[id as usize] = f.clone();
@@ -157,7 +156,8 @@ fn wrap_qualifier(out: &mut String, key: &str, value: &str) {
     } else if UNQUOTED.contains(&key) {
         format!("/{}={}", key, value)
     } else {
-        format!("/{}=\"{}\"", key, value)
+        // a quotation mark inside a value is written twice, as the format requires
+        format!("/{}=\"{}\"", key, value.replace('"', "\"\""))
     };
     let room = 79 - 21;
     let chars: Vec<char> = text.chars().collect();

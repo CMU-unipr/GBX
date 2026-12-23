@@ -166,9 +166,13 @@ pub fn codon_usage(g: &Genome, model: &CountModel, table: u8) -> CodonUsage {
             }
         }
         // drop the final stop codon from the counts
-        if let Some(i) = s.len().checked_sub(3).and_then(|p| codon_index(&s[p..p + 3])) {
-            if aas[i] == b'*' {
-                c[i] -= 1;
+        // (only when the last three bases are a codon in frame: partial genes may end anywhere)
+        if s.len() % 3 == 0 {
+            if let Some(i) = codon_index(&s[s.len() - 3..]) {
+                if aas[i] == b'*' && c[i] > 0 {
+                    c[i] -= 1;
+                    n3 -= 1;
+                }
             }
         }
         let product = f.qualifier("product").unwrap_or("").to_string();

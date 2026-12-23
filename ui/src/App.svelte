@@ -55,7 +55,7 @@
   import { loadProject, saveProject } from './lib/project';
   import { saveBinary, slug } from './lib/figure';
   import { exportGenbank } from './lib/edit';
-  import {
+  import { toggleTheme,
     app,
     currentRecord,
     historyBack,
@@ -89,7 +89,7 @@
   let tracksOpen = $state(false);
   let commandPalette = $state<{ open: () => Promise<void>; isOpen: () => boolean }>();
   let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'check-primers' | 'rna-report' | 'copy-coordinates' | 'tour' | 'check-update'; label: string; desc: string; aliases?: string[] }[] = [
+  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'theme' | 'check-primers' | 'rna-report' | 'copy-coordinates' | 'tour' | 'check-update'; label: string; desc: string; aliases?: string[] }[] = [
     { id: 'case-board', label: 'Project overview', desc: 'Project status: RNA-seq scans, evidence, follow-up notes and recent bookmarks', aliases: ['riepilogo', 'dashboard', 'case board'] },
     { id: 'check-update', label: 'Check for a new version', desc: 'Ask GitHub whether a newer GBX has been published', aliases: ['update', 'aggiornamento', 'aggiorna', 'nuova versione', 'versione'] },
     { id: 'tour', label: 'Guided tour', desc: 'A one-minute tour of the main areas of GBX', aliases: ['tour', 'introduzione', 'come si usa', 'help'] },
@@ -110,6 +110,7 @@
     { id: 'primers', label: 'Design primers', desc: 'For qPCR, TaqMan or PCR: select a gene or a region, primers appear in the right panel', aliases: ['qpcr primers', 'pcr', 'taqman', 'oligo'] },
     { id: 'check-primers', label: 'Check my primers', desc: 'Tm, structures, sites and products on this genome of primers you already have', aliases: ['in silico pcr', 'controlla primer', 'primer blast'] },
     { id: 'rna-report', label: 'RNA-seq report (PDF)', desc: 'Samples, quality, plots, genes that change and methods of the current comparison', aliases: ['pdf', 'report', 'relazione'] },
+    { id: 'theme', label: 'Switch light / dark look', desc: 'Also with the sun or moon button at the top right, or Shift+D', aliases: ['dark mode', 'light mode', 'tema scuro', 'tema chiaro', 'notte', 'night'] },
     { id: 'session-report', label: 'Export session provenance', desc: 'JSON with assembly, sample conditions, BAM audit and current DE settings' },
     { id: 'image', label: 'Save image of the view', desc: 'PNG at 3× resolution; plots have their own SVG/PNG buttons' },
     { id: 'genbank', label: 'Save annotation (GenBank)', desc: 'Write all records with your added or edited features to a GenBank file' },
@@ -147,6 +148,7 @@
       void exportRnaReport();
       return;
     }
+    if (id === 'theme') return toggleTheme();
     if (id === 'session-report') {
       void exportSessionReport();
       return;
@@ -308,6 +310,8 @@
   }
 
   // theme
+  let systemDark = $state(typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const dark = $derived(app.settings.theme === 'dark' || (app.settings.theme === 'system' && systemDark));
   $effect(() => {
     void app.settings.theme;
     document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
@@ -567,6 +571,7 @@
       search?.focus();
       return;
     }
+    if (!typing && !mod && !e.altKey && e.key === 'D') return toggleTheme();
     if (typing || !app.genome || mod) return;
     const span = app.end - app.start;
     if (e.altKey && e.key === 'ArrowLeft') return historyBack();
@@ -670,6 +675,7 @@
     const updateTimer = setTimeout(() => void checkForUpdate(), 4000);
     const themePreference = window.matchMedia('(prefers-color-scheme: dark)');
     const updateSystemTheme = () => {
+      systemDark = themePreference.matches;
       if (app.settings.theme === 'system') document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
     };
     themePreference.addEventListener('change', updateSystemTheme);
@@ -773,6 +779,13 @@
     {:else}<div class="spacer"></div>{/if}
     <button class="guide-btn" data-tour="guide" class:on={app.help.open} onclick={() => (app.help.open ? (app.help.open = false) : openHelp(app.help.topic ?? 'getting-started'))} title="Guide: what every panel does and how to read the results (F1)">
       <span aria-hidden="true">?</span> Guide
+    </button>
+    <button class="icon theme-btn" onclick={toggleTheme} aria-pressed={dark} title={dark ? 'Switch to the light look (Shift+D)' : 'Switch to the dark look (Shift+D)'} aria-label="Dark look">
+      {#if dark}
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.7" /><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+      {:else}
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.4 12.3A7 7 0 0 1 7.7 3.6a7 7 0 1 0 8.7 8.7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /></svg>
+      {/if}
     </button>
     <div class="settings-wrap">
       <button class="icon" onclick={() => (settingsOpen = !settingsOpen)} aria-expanded={settingsOpen} title="Settings" aria-label="Settings">

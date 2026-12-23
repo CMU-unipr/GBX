@@ -910,10 +910,10 @@ impl State {
                     anti.push(match lib { Library::Forward => Some(r.counts[2].clone()), Library::Reverse => Some(r.counts[1].clone()), Library::Unstranded => None });
                     infos.push(json!({"id": s.id, "name": s.name, "library": lib, "fragments": r.fragments, "stats": r.stats[li]}));
                 }
-                let features: Vec<Value> = g.count_model.features.iter().map(|&fid| {
+                let features: Vec<Value> = g.count_model.features.iter().enumerate().map(|(i, &fid)| {
                     let f = &g.genome.features[fid as usize];
                     json!({"id": fid, "record": f.record, "label": bam::feature_label(f), "name": f.name, "kind": f.kind,
-                           "product": f.qualifier("product").unwrap_or(""), "length": f.location.spliced_len(),
+                           "product": f.qualifier("product").unwrap_or(""), "length": g.count_model.length[i], "also": g.count_model.also[i],
                            "start": f.location.min_start(), "end": f.location.max_end(), "strand": f.location.strand().as_i8()})
                 }).collect();
                 Ok(json!({"features": features, "samples": infos, "counts": cols, "antisense": anti}))
@@ -1400,7 +1400,8 @@ fn feature_protein(f: &Feature, nt: &[u8]) -> (String, &'static str, bool) {
         };
         return match (annotated, computed) {
             (Some(a), Some(c)) => {
-                let differs = a != c && !f.is_pseudo();
+                // (a /transl_except, such as selenocysteine, is a legitimate difference)
+                let differs = a != c && !f.is_pseudo() && !f.has_qualifier("transl_except");
                 (a, "annotation", differs)
             }
             (Some(a), None) => (a, "annotation", false),

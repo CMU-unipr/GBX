@@ -171,7 +171,7 @@ pub fn load(id: u32, path: &str, bytes: Vec<u8>, g: &Genome, model: &CountModel)
                 let ad: Vec<f64> = sample_field("AD").map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default();
                 let depth = info_list("DP").first().copied().flatten().or_else(|| sample_field("DP").and_then(|x| x.parse().ok()));
                 for (ai, alt) in c[4].split(',').enumerate() {
-                    if alt == "." || alt == "*" || alt.starts_with('<') {
+                    if alt.is_empty() || c[3].is_empty() || alt == "." || alt == "*" || alt.starts_with('<') || !alt.is_ascii() || !c[3].is_ascii() {
                         continue;
                     }
                     // frequency of THIS allele: INFO AF[ai], else AD[ai + 1] / sum(AD)
@@ -244,7 +244,7 @@ pub fn load(id: u32, path: &str, bytes: Vec<u8>, g: &Genome, model: &CountModel)
                 } else if let Some(ri) = cur {
                     if variable {
                         if let (Some(Ok(p)), Some(Ok(v))) = (c.first().map(|x| x.parse::<u64>()), c.get(1).map(|x| x.parse::<f64>())) {
-                            items[ri].push((p - 1, p - 1 + span, v));
+                            items[ri].push((p.saturating_sub(1), p.saturating_sub(1) + span, v));
                         }
                     } else if let Some(Ok(v)) = c.first().map(|x| x.parse::<f64>()) {
                         items[ri].push((next, next + span, v));
@@ -368,7 +368,9 @@ pub fn annotate(vars: &mut [Variant], g: &Genome, model: &CountModel) {
                 continue;
             }
         }
-        let inside: Vec<&(u64, u64, i8, u32)> = genes[v.record].iter().filter(|x| x.0 <= v.pos && v.pos < x.1).collect();
+        // In a VCF an insertion or deletion starts with one unchanged base: the change is at the next one.
+        let at = if matches!(v.kind, "insertion" | "deletion") { v.pos + 1 } else { v.pos };
+        let inside: Vec<&(u64, u64, i8, u32)> = genes[v.record].iter().filter(|x| x.0 <= at && at < x.1).collect();
         // prefer a CDS
         let cds = inside.iter().find(|x| g.features[x.3 as usize].kind == "CDS");
         if let Some(&&(_, _, _, fid)) = cds.or(inside.first()) {
@@ -380,17 +382,25 @@ pub fn annotate(vars: &mut [Variant], g: &Genome, model: &CountModel) {
                 continue;
             }
             let table: u8 = f.qualifier("transl_table").and_then(|t| t.parse().ok()).unwrap_or(11);
-            let cds_seq = extract(seq, &f.location);
+            // /codon_start: a gene whose beginning is missing may start in the middle of a codon
+            let skip = f.qualifier("codon_start").and_then(|x| x.parse::<usize>().ok()).map_or(0, |x| x.clamp(1, 3) - 1);
+            let whole = extract(seq, &f.location);
+            let cds_seq = whole.get(skip..).unwrap_or_default().to_vec();
+            let has_start = skip == 0 && !f.location.partial5;
             // index of the variant's first base in the CDS (transcript order)
             let mut acc = 0u64;
             let mut idx = None;
             for s in &f.location.spans {
-                if s.start <= v.pos && v.pos < s.end {
-                    idx = Some(if s.strand == Strand::Reverse { acc + (s.end - 1 - v.pos) } else { acc + (v.pos - s.start) });
+                if s.start <= at && at < s.end {
+                    idx = Some(if s.strand == Strand::Reverse { acc + (s.end - 1 - at) } else { acc + (at - s.start) });
                 }
                 acc += s.end - s.start;
             }
-            let Some(idx) = idx else { continue };
+            // (in an intron-like gap of a joined location, or in the incomplete first codon)
+            let Some(idx) = idx.and_then(|i| i.checked_sub(skip as u64)) else {
+                v.effect = "non-coding part of the gene".into();
+                continue;
+            };
             let rev = f.location.strand() == Strand::Reverse;
             match v.kind {
                 "snv" | "mnv" => {
@@ -423,13 +433,14 @@ pub fn annotate(vars: &mut [Variant], g: &Genome, model: &CountModel) {
                     let first_aa = before.first().copied().unwrap_or(b'X');
                     let first_new = after.first().copied().unwrap_or(b'X');
                     let starts: &[&str] = crate::seq::GENETIC_CODES.iter().find(|c| c.0 == table).map(|c| c.3).unwrap_or(&["ATG", "GTG", "TTG"]);
-                    let new_first = if codon_i == 0 && mutated.len() >= 3 { String::from_utf8_lossy(&mutated[0..3]).to_string() } else { String::new() };
-                    v.effect = if codon_i == 0 && !starts.contains(&new_first.as_str()) {
+                    let at_start = has_start && codon_i == 0 && cds_seq.len() >= 3;
+                    let new_first = if at_start { String::from_utf8_lossy(&mutated[0..3]).to_string() } else { String::new() };
+                    v.effect = if at_start && !starts.contains(&new_first.as_str()) {
                         "start lost"
-                    } else if codon_i == 0 && new_first.as_bytes() != &cds_seq[0..3] {
+                    } else if at_start && new_first.as_bytes() != &cds_seq[0..3] {
                         // still an initiation codon of this genetic code, but a different one
                         "start changed"
-                    } else if before == after || codon_i == 0 {
+                    } else if before == after {
                         "synonymous"
                     } else if after.contains(&b'*') && !before.contains(&b'*') {
                         "nonsense"

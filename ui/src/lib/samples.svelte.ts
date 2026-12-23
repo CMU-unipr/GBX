@@ -59,7 +59,9 @@ export interface Sample extends SampleInfo {
 
 export interface CountsData {
   key: string;
-  features: { id: number; record: number; label: string; name: string; kind: string; product: string; length: number; start: number; end: number; strand: number }[];
+  features: { id: number; record: number; label: string; name: string; kind: string; product: string; length: number; start: number; end: number; strand: number;
+    /** other features of the same gene (a second protein from another start codon), counted together with it */
+    also?: number[] }[];
   samples: { id: number; name: string; library: Library; fragments: number; stats: AssignStats }[];
   counts: number[][];
   /** reads on the opposite strand of each gene (stranded libraries), per sample */
@@ -253,6 +255,7 @@ async function requestDe(input: NonNullable<ReturnType<typeof deInputs>>): Promi
   const r = await call<{ featureIds: number[]; result: { sizeFactors: number[]; genes: DeGene[]; tested: boolean; filterThreshold: number; note: string; method: string; outliers?: number; residualDf?: number } }>('differential_expression', args);
   const row = new Map<number, number>();
   r.featureIds.forEach((id, i) => row.set(id, i));
+  for (const f of rna.counts?.features ?? []) for (const id of f.also ?? []) if (row.has(f.id)) row.set(id, row.get(f.id)!);
   return {
     key,
     a,
@@ -644,7 +647,10 @@ export async function loadCounts() {
   });
   if (request !== countRequest || app.genome?.id !== g.id || rna.library !== lib) return;
   const row = new Map<number, number>();
-  c.features.forEach((f, i) => row.set(f.id, i));
+  c.features.forEach((f, i) => {
+    row.set(f.id, i);
+    for (const id of f.also ?? []) row.set(id, i);
+  });
   rna.counts = { ...c, key, row };
   defaultComparison();
 }

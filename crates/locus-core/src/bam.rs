@@ -38,31 +38,78 @@ pub const BIN: u64 = 32;
 pub const COUNTED_KINDS: &[&str] = &["CDS", "rRNA", "tRNA", "ncRNA", "tmRNA", "misc_RNA", "RNase_P_RNA", "SRP_RNA", "antisense_RNA"];
 
 /// Countable features of a genome and their index, built once per genome.
+///
+/// Some annotations describe two products of one gene as two features with
+/// the same locus_tag (in E. coli K-12: infB, clpB, dnaX, cheA, mrcB, mcrB,
+/// each with a long and a short protein from two start codons). They are one
+/// gene for counting, as in featureCounts, where rows with the same gene
+/// identifier are merged: otherwise every read of such a gene would overlap
+/// "two genes", be ambiguous, and the gene would get no counts at all.
 pub struct CountModel {
-    /// feature ids (into Genome::features), in genome order
+    /// feature ids (into Genome::features), in genome order: one per gene
     pub features: Vec<u32>,
     /// per record: index over countable features; values are positions in `features`
     pub index: Vec<IntervalIndex>,
+    /// per gene: the parts that receive reads (0-based half-open), all its features together
+    pub spans: Vec<Vec<(u64, u64)>>,
+    /// per gene: the other features merged into it (feature ids)
+    pub also: Vec<Vec<u32>>,
+    /// per gene: bases covered by its parts, for RPKM and TPM
+    pub length: Vec<u64>,
 }
 
 impl CountModel {
     pub fn build(g: &Genome) -> Self {
-        let mut features = Vec::new();
+        let mut features: Vec<u32> = Vec::new();
+        let mut spans: Vec<Vec<(u64, u64)>> = Vec::new();
+        let mut also: Vec<Vec<u32>> = Vec::new();
+        // (record, strand, locus_tag) -> position in `features`
+        let mut by_tag: HashMap<(u32, i8, &str), usize> = HashMap::new();
         for f in &g.features {
             let k = f.kind.as_str();
-            if COUNTED_KINDS.contains(&k) || (k == "gene" && !f.has_child) {
-                features.push(f.id);
+            if !(COUNTED_KINDS.contains(&k) || (k == "gene" && !f.has_child)) {
+                continue;
             }
+            let parts = f.location.spans.iter().map(|s| (s.start, s.end));
+            let tag = f.qualifier("locus_tag").filter(|t| !t.is_empty());
+            if let Some(&i) = tag.and_then(|t| by_tag.get(&(f.record, f.location.strand().as_i8(), t))) {
+                spans[i].extend(parts);
+                // the longest feature represents the gene
+                let longer = f.location.max_end() - f.location.min_start() > {
+                    let r = &g.features[features[i] as usize].location;
+                    r.max_end() - r.min_start()
+                };
+                if longer {
+                    also[i].push(features[i]);
+                    features[i] = f.id;
+                } else {
+                    also[i].push(f.id);
+                }
+                continue;
+            }
+            if let Some(t) = tag {
+                by_tag.insert((f.record, f.location.strand().as_i8(), t), features.len());
+            }
+            features.push(f.id);
+            spans.push(parts.collect());
+            also.push(Vec::new());
         }
         let mut items: Vec<Vec<(u64, u64, u32)>> = vec![Vec::new(); g.records.len()];
+        let mut length = Vec::with_capacity(features.len());
         for (i, &fid) in features.iter().enumerate() {
-            let f = &g.features[fid as usize];
-            for s in &f.location.spans {
-                items[f.record as usize].push((s.start, s.end, i as u32));
+            let rec = g.features[fid as usize].record as usize;
+            let mut v = spans[i].clone();
+            v.sort_unstable();
+            let (mut total, mut end) = (0u64, 0u64);
+            for &(a, b) in &v {
+                items[rec].push((a, b, i as u32));
+                total += b.saturating_sub(a.max(end));
+                end = end.max(b);
             }
+            length.push(total);
         }
         let index = items.into_iter().map(IntervalIndex::build).collect();
-        CountModel { features, index }
+        CountModel { features, index, spans, also, length }
     }
 }
 
@@ -174,6 +221,8 @@ pub struct Sample {
     pub settings: Mutex<ScanSettings>,
     progress: AtomicU32, // per mille
     cancel: AtomicBool,
+    /// number of the latest scan started: an older scan still running is stopped and its result discarded
+    generation: AtomicU32,
     pub state: Mutex<ScanState>,
 }
 
@@ -320,6 +369,7 @@ impl Sample {
             settings: Mutex::new(ScanSettings::default()),
             progress: AtomicU32::new(0),
             cancel: AtomicBool::new(false),
+            generation: AtomicU32::new(0),
             state: Mutex::new(ScanState::Running),
         })
     }
@@ -468,6 +518,7 @@ struct Pending {
 /// Scan a BAM: coverage summary, counts, quality figures.
 pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResult, String> {
     let settings = *sample.settings.lock().unwrap();
+    let generation = sample.generation.load(Ordering::SeqCst);
     let bytes_read = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let file = File::open(&sample.path).map_err(|e| e.to_string())?;
     let mut reader = bam::io::Reader::new(io::BufReader::with_capacity(
@@ -537,8 +588,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
             let hi = blocks.iter().map(|b| b.1).max().unwrap_or(0);
             mate_hits.clear();
             for i in model.index[record].query(lo, hi) {
-                let f = &g.features[model.features[i as usize] as usize];
-                let hit = f.location.spans.iter().any(|sp| blocks.iter().any(|&(s, e)| s < sp.end && e > sp.start));
+                let hit = model.spans[i as usize].iter().any(|sp| blocks.iter().any(|&(s, e)| s < sp.1 && e > sp.0));
                 if hit {
                     mate_hits.push(i);
                 }
@@ -642,7 +692,7 @@ pub fn scan(sample: &Sample, g: &Genome, model: &CountModel) -> Result<ScanResul
             assign(record, &[&blocks], strand, &mut res);
         }
         if n % 65_536 == 0 {
-            if sample.cancel.load(Ordering::Relaxed) {
+            if sample.cancel.load(Ordering::Relaxed) || sample.generation.load(Ordering::SeqCst) != generation {
                 return Err("cancelled".into());
             }
             let pos = bytes_read.load(Ordering::Relaxed);
@@ -844,17 +894,17 @@ pub fn reads(sample: &Sample, g: &Genome, record: usize, start: u64, end: u64, l
 /// SAF annotation (featureCounts format) of the counted features.
 pub fn saf(g: &Genome, model: &CountModel) -> String {
     let mut out = String::from("GeneID\tChr\tStart\tEnd\tStrand\n");
-    for &fid in &model.features {
+    for (i, &fid) in model.features.iter().enumerate() {
         let f = &g.features[fid as usize];
         let id = feature_label(f);
         let chr = &g.records[f.record as usize].name;
-        for s in &f.location.spans {
-            let st = match s.strand {
-                Strand::Forward => "+",
-                Strand::Reverse => "-",
-                Strand::Unknown => ".",
-            };
-            out.push_str(&format!("{}\t{}\t{}\t{}\t{}\n", id, chr, s.start + 1, s.end, st));
+        let st = match f.location.strand() {
+            Strand::Forward => "+",
+            Strand::Reverse => "-",
+            Strand::Unknown => ".",
+        };
+        for &(a, b) in &model.spans[i] {
+            out.push_str(&format!("{}\t{}\t{}\t{}\t{}\n", id, chr, a + 1, b, st));
         }
     }
     out
@@ -870,16 +920,22 @@ pub fn feature_label(f: &crate::model::Feature) -> String {
 
 /// Run the scan of `sample` on a background thread.
 pub fn spawn_scan(sample: Arc<Sample>, genome: Arc<crate::api::LoadedGenome>) {
+    // A scan may be asked again (new settings, edited genes) while the previous
+    // one is still reading the file: only the latest may publish its result,
+    // otherwise old counts could replace the new ones.
+    let mine = sample.generation.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
         let r = scan(&sample, &genome.genome, &genome.count_model);
         let mut st = sample.state.lock().unwrap();
+        if sample.generation.load(Ordering::SeqCst) != mine {
+            return;
+        }
         *st = match r {
             Ok(r) => ScanState::Done(Arc::new(r)),
             Err(e) => ScanState::Failed(e),
         };
     });
 }
-
 #[cfg(test)]
 mod reference_audit_tests {
     use super::*;

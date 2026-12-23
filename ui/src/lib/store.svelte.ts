@@ -303,6 +303,12 @@ export async function goto(query: string): Promise<boolean> {
   }
 }
 
+/** Switch between the light and the dark look, starting from what is on screen now. */
+export function toggleTheme() {
+  app.settings.theme = isDark() ? 'light' : 'dark';
+  saveSettings();
+}
+
 /** Resolved theme for drawing. */
 export function isDark(): boolean {
   const t = app.settings.theme;

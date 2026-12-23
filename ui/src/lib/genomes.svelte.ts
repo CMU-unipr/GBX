@@ -28,7 +28,8 @@ function snapshot(): Snap {
   for (const k of APP_KEYS) a[k] = $state.snapshot(app[k]);
   return {
     app: a,
-    rna: $state.snapshot(rna) as Record<string, unknown>,
+    // work in progress is not part of what is remembered: it would look busy for ever when the tab comes back
+    rna: { ...($state.snapshot(rna) as Record<string, unknown>), deBusy: false, allBusy: 0, novelBusy: false },
     tracks: $state.snapshot(tracks) as Record<string, unknown>,
     pred: { ...($state.snapshot(pred) as Record<string, unknown>), busy: false, motifBusy: false },
     picks: [...picks.ids],
