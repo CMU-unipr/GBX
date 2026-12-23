@@ -1,7 +1,7 @@
 <script lang="ts">
   // Transcribed regions outside the annotation: candidate small RNAs,
   // antisense RNAs and UTRs.
-  import { app, notify, recordPlace, selectRegion, setView, showRecord } from '../lib/store.svelte';
+  import { app, notify, openHelp, recordPlace, selectRegion, setView, showRecord } from '../lib/store.svelte';
   import { saveText } from '../lib/api';
   import { num, dec, foldWords } from '../lib/format';
   import { rna, conditions, conditionColor, runNovel, type NovelRegion } from '../lib/samples.svelte';
@@ -94,6 +94,7 @@
 </script>
 
 <section class="nv" aria-label="Unannotated transcripts">
+  <p class="caveat" role="note"><b>Predictions, not measurements.</b> These regions are found from RNA-seq coverage alone: they can be read-through from a neighbouring gene, a processed RNA or noise, and their ends are approximate. Confirm a candidate (Northern blot, RT-PCR, dRNA-seq) before calling it a new transcript. <button class="linkish" onclick={() => openHelp('references')}>Methods and references</button></p>
   {#if !done.length}
     <p class="none">
       Add BAM files in the Samples tab: GBX will look for RNA made from regions that have no annotated gene, such as small regulatory RNAs, antisense RNAs and long UTRs.
@@ -326,4 +327,6 @@
     gap: 5px;
     align-items: center;
   }
+  .caveat { margin: 0; padding: 5px 10px; font-size: 12px; line-height: 1.35; background: color-mix(in srgb, #d98a00 12%, transparent); border-bottom: 1px solid color-mix(in srgb, #d98a00 35%, transparent); }
+  .linkish { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 </style>

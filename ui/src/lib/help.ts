@@ -12,6 +12,11 @@ export interface HelpTopic {
   group: 'Start' | 'Genome' | 'RNA-seq' | 'Statistics' | 'Tools';
 }
 
+import { refList, allReferences } from './references';
+
+/** shown wherever GBX predicts something from the sequence */
+const PREDICTION = `These are **computational predictions, not measurements**. They can be wrong in both directions: real elements are missed and chance matches are reported, and the rules were derived mostly from *Escherichia coli* and may fit other bacteria less well. Use them as hypotheses to test (reporter fusions, 5′ RACE, dRNA-seq, EMSA, mutants), and say that they are predictions when you report them.`;
+
 export const TOPICS: HelpTopic[] = [
   {
     id: 'getting-started',
@@ -426,6 +431,10 @@ Three codons (TAA, TAG, TGA in the bacterial code) are **stop codons**: translat
         heading: 'Filters',
         body: `In the Samples tab you can require a minimum mapping quality (MAPQ) or include multi-mapping reads. Changing them re-reads the BAM files.`,
       },
+      {
+        heading: 'References',
+        body: refList('liao2014'),
+      },
     ],
   },
   {
@@ -454,6 +463,10 @@ A gene of 1,000 bp with 250 reads has the same RPKM (25): per base of gene it is
         heading: 'Pitfalls',
         body: `- None of these units is used for statistical testing; tests use raw counts with size factors (see [[differential-expression]]).
 - If one gene takes a large share of the reads (rRNA, for example), CPM and TPM of all other genes go down. The size factors used by the test are robust to this.`,
+      },
+      {
+        heading: 'References',
+        body: refList('anders2010', 'robinson2010', 'mortazavi2008', 'wagner2012'),
       },
     ],
   },
@@ -570,6 +583,10 @@ All the samples of the project take part, also those of the other conditions: mo
       {
         heading: 'Without replicates',
         body: `With one sample per condition only fold changes are shown: see [[replicates]].`,
+      },
+      {
+        heading: 'References',
+        body: refList('love2014', 'anders2010', 'zhu2019', 'benjamini1995'),
       },
     ],
   },
@@ -759,6 +776,10 @@ The resolution is 32 bp: region ends are approximate, so check them on the cover
         body: `- Genomic DNA contamination, highly expressed neighbours and mapping artefacts in repeats can all create coverage outside genes. Prefer regions that are present in every replicate (check the coverage tracks) and that have a clear start and end.
 - A region is a hypothesis: confirm it by Northern blot, RT-qPCR (clicking a row selects the region, and the side panel can design qPCR primers inside it) or 5′ RACE.
 - Export as GFF3 to add the regions to an annotation and count reads on them with other tools.`,
+      },
+      {
+        heading: 'Predictions, not measurements',
+        body: PREDICTION,
       },
     ],
   },
@@ -976,6 +997,14 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
         heading: 'Reading the results',
         body: `In the view, a purple bar under (+ strand) or above (− strand) the genes joins the genes of an operon (solid with RNA-seq support, paler with distance only). The table of neighbouring pairs gives, for each gap, its size, the RNA-seq coverage and the reason for the decision. Operons can change between conditions (internal promoters and terminators): compare the coverage tracks of each condition.`,
       },
+      {
+        heading: 'How much to trust it',
+        body: PREDICTION + ` Operon structure also changes with the growth condition: the same genes can be transcribed together in one condition and separately in another {{conway2014}}.`,
+      },
+      {
+        heading: 'References',
+        body: refList('salgado2000', 'moreno2002', 'conway2014'),
+      },
     ],
   },
   {
@@ -995,6 +1024,14 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
       {
         heading: 'How much to trust it',
         body: `Real promoters rarely match the consensus perfectly, and AT-rich DNA contains many chance matches, so consensus searches find many false positives and miss weak promoters. Treat them as hints. The best evidence of a promoter is RNA-seq (coverage rising sharply upstream of a gene) or, better, transcription start site mapping (dRNA-seq, 5′ RACE). Promoters of alternative sigma factors (σ54, σ32, σS…) have different motifs: search them with the Motif search.`,
+      },
+      {
+        heading: 'Predictions, not measurements',
+        body: PREDICTION + ` Only σ70-like promoters are searched: promoters of other sigma factors are not found.`,
+      },
+      {
+        heading: 'References',
+        body: refList('hawley1983', 'harley1987', 'sharma2010'),
       },
     ],
   },
@@ -1018,6 +1055,14 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
         heading: 'How much to trust it',
         body: `The search only looks at sequence similarity to AGGAGG in a fixed window. A "none" does not mean the gene is not translated, and a "strong" site does not measure how efficiently it is used: secondary structure of the mRNA, the start codon (ATG > GTG > TTG) and the spacing all matter. Use it to compare genes and to question doubtful start codons, not as an absolute measure.`,
       },
+      {
+        heading: 'Predictions, not measurements',
+        body: PREDICTION + ` Many genes are translated without a recognisable Shine-Dalgarno sequence, so "none" does not mean that a gene is not translated.`,
+      },
+      {
+        heading: 'References',
+        body: refList('shine1974'),
+      },
     ],
   },
   {
@@ -1033,6 +1078,14 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
       {
         heading: 'How much to trust it',
         body: `This is a simplified version of what tools such as TransTermHP or ARNold do, with a rough energy model: very stable hairpins with a long U-tract (ΔG ≤ −12, U-tract ≥ 5) are reliable, weak ones much less. Rho-dependent termination has no clear sequence signal. RNA-seq shows termination as coverage dropping sharply after the hairpin.`,
+      },
+      {
+        heading: 'Predictions, not measurements',
+        body: PREDICTION + ` Only intrinsic (Rho-independent) terminators are searched; Rho-dependent termination leaves no simple sequence signal.`,
+      },
+      {
+        heading: 'References',
+        body: refList('carafa1990', 'kingsford2007'),
       },
     ],
   },
@@ -1051,6 +1104,18 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
       {
         heading: 'Chance matches',
         body: `A motif with n defined bases appears by chance about once every 4ⁿ bases per strand: a 6-base motif about 1,200 times in a 5 Mb genome on both strands. Longer motifs, fewer mismatches and hits upstream of genes are more meaningful.`,
+      },
+      {
+        heading: 'Known sites and matrices',
+        body: `With several known sites of the same regulator, open **Or search with known sites** and paste them one per line: GBX builds a position weight matrix (each position scores log2 of the frequency in your sites over the frequency in the genome) and reports the positions that reach the chosen share of the best possible score {{stormo2000}}.`,
+      },
+      {
+        heading: 'Predictions, not measurements',
+        body: PREDICTION + ` With few sites the matrix is uncertain, and short motifs occur by chance thousands of times in a genome: a match is a candidate, binding has to be shown {{wasserman2004}}.`,
+      },
+      {
+        heading: 'References',
+        body: refList('stormo2000', 'wasserman2004'),
       },
     ],
   },
@@ -1099,6 +1164,10 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
         body: `- **Atypical** genes have GC3 more than 2 standard deviations from the mean, or CAI more than 2 SD below it. Together with an unusual GC content, a mobile element nearby or a tRNA at one end, this points to horizontal gene transfer (genomic islands, prophages). Very lowly expressed genes can also look atypical.
 - **Wright plot** (ENC vs GC3): the curve is the ENC expected from GC content alone. Genes far below the curve have a codon bias beyond mutation pressure, typical of highly expressed genes.
 - **CAI vs GC3**: ribosomal proteins (orange) sit at the top; outliers (red) are the atypical genes.`,
+      },
+      {
+        heading: 'References',
+        body: refList('sharp1987', 'wright1990'),
       },
     ],
   },
@@ -1223,6 +1292,19 @@ A line with several alternative alleles (ALT = A,T) gives one row per allele, ea
     ],
   },
   {
+    id: 'references',
+    group: 'Start',
+    title: 'Methods and references',
+    summary: 'The papers behind every method of GBX, with links. Cite them, together with GBX, when you report results obtained with that method.',
+    sections: [
+      {
+        heading: 'How to use this list',
+        body: `GBX reimplements published methods; it does not replace the original papers. When a result of yours rests on one of them, cite the paper of the method as well as GBX ([[cite]]). Each link opens the article at its publisher. Predictions (operons, promoters, ribosome binding sites, terminators, motifs, transcript ends, unannotated transcripts) are hypotheses: say so in your text.`,
+      },
+      ...allReferences(),
+    ],
+  },
+  {
     id: 'cite',
     group: 'Start',
     title: 'How to cite GBX',
@@ -1280,6 +1362,10 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
         heading: 'Using the results',
         body: `**Show** draws the primers in the view, **Copy** gives names and sequences for the order, **PDF report** writes everything on paper: oligos to order, structures, products, the amplicon with the primers marked, criteria and references. For many genes at once, select them in the Genes list and press **Primers** (Excel and PDF). Always confirm primers in the lab: a single peak in the melting curve and an efficiency of 90–110%.`,
       },
+      {
+        heading: 'References',
+        body: refList('santalucia1998', 'untergasser2012'),
+      },
     ],
   },
   {
@@ -1328,6 +1414,10 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
         heading: 'Limits',
         body: `The search is built into GBX (seeded Smith-Waterman, BLOSUM62 for proteins); scores and E-values follow the same statistics as BLAST but can differ slightly. A similar sequence suggests a similar function, it does not prove it. DNA translated against proteins (blastx) is not available yet.`,
       },
+      {
+        heading: 'References',
+        body: refList('smith1981', 'henikoff1992', 'karlin1990', 'altschul1997', 'tatusov1997', 'moreno2008'),
+      },
     ],
   },
   {
@@ -1360,6 +1450,14 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
         heading: 'Limits',
         body: `These ends are **approximate**. Standard RNA-seq loses reads at the very ends of transcripts and cannot tell a true start from a processed RNA. Exact transcription start sites need dRNA-seq or Cappable-seq, or 5′ RACE for single genes. A transcript that runs into the next gene is reported with "≥". Use the Excel file (button **Save as Excel**) to get all units, operons, promoters, ribosome binding sites and terminators in one workbook, or **Export GFF3** to load them in other programs.`,
       },
+      {
+        heading: 'Predictions, not measurements',
+        body: PREDICTION + ` Promoters marked "at RNA-seq start" combine two uncertain estimates (a start known to about 32 bp and a consensus match): they are the best candidates, not confirmed promoters.`,
+      },
+      {
+        heading: 'References',
+        body: refList('conway2014', 'sharma2010', 'ettwiller2016', 'salgado2000'),
+      },
     ],
   },
   {
@@ -1384,6 +1482,10 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
         heading: 'What a hit means',
         body: `A hit says that a gene resembles a database entry. It suggests a function; it is not an annotation and it does not replace the dedicated tool of each database.`,
       },
+      {
+        heading: 'References',
+        body: refList('uniprot2025', 'merops2018', 'tcdb2021', 'vfdb2022', 'card2023', 'blum2025'),
+      },
     ],
   },
   {
@@ -1394,11 +1496,11 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
     sections: [
       {
         heading: 'Plot selected genes',
-        body: `Tick the genes in the **Genes** list (or paste a list of locus tags with "Select from a list"), open **RNA-seq > Gene expression** and press **Plot selected genes**. Each row is a gene, each column a sample; samples are grouped by condition. **Z-score** compares each gene with its own mean (red = more, blue = less), so it shows patterns across samples; **Level** shows how much each gene is expressed. Up to 60 genes; save as SVG or PNG.`,
+        body: `Tick the genes in the **Genes** list (or paste a list of locus tags with "Select from a list"), open **RNA-seq > Gene expression** and press **Plot selected**. Each row is a gene, each column a sample; samples are grouped by condition. **Z-score** compares each gene with its own mean (red = more, blue = less), so it shows patterns across samples; **Level** shows how much each gene is expressed. Up to 60 genes; save as SVG or PNG.`,
       },
       {
         heading: 'All units (Excel)',
-        body: `**All units (Excel)** saves one workbook with a sheet for raw counts, normalised counts (as DESeq2), CPM with TMM (as edgeR), CPM, TPM and RPKM of all genes in all samples, a sheet with the samples, and one explaining each unit. Use raw counts for statistical tests in other programs; TPM or RPKM to compare different genes; normalised counts to compare one gene between samples.`,
+        body: `**Export… > Excel with all units** saves one workbook with a sheet for raw counts, normalised counts (as DESeq2), CPM with TMM (as edgeR), CPM, TPM and RPKM of all genes in all samples, a sheet with the samples, and one explaining each unit. Use raw counts for statistical tests in other programs; TPM or RPKM to compare different genes; normalised counts to compare one gene between samples.`,
       },
       {
         heading: 'Domains of several genes',

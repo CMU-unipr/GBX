@@ -304,11 +304,11 @@
   ];
 
   // the tabs in four groups, so that the bar stays short: only the tabs of one group are shown
-  const TAB_GROUPS: { id: string; label: string; tip: string; tabs: BottomTab[] }[] = [
-    { id: 'genes', label: 'Genes', tip: 'Gene list, bases, genome map, contigs', tabs: ['features', 'sequence', 'map', 'contigs'] },
-    { id: 'rna', label: 'RNA-seq', tip: 'Expression, differences between conditions, unannotated transcripts, sample quality', tabs: ['expression', 'de', 'novel', 'qc'] },
-    { id: 'seq', label: 'Sequence', tip: 'Operons, promoters and other signals, codons and ORFs, variants', tabs: ['regulation', 'codons', 'variants'] },
-    { id: 'compare', label: 'Compare & notes', tip: 'Similar sequences, two loci side by side, notebook, project overview', tabs: ['similar', 'compare', 'notebook', 'case-board'] },
+  const TAB_GROUPS: { id: string; label: string; short: string; tip: string; tabs: BottomTab[] }[] = [
+    { id: 'genes', label: 'Genes', short: 'Genes', tip: 'Gene list, bases, genome map, contigs', tabs: ['features', 'sequence', 'map', 'contigs'] },
+    { id: 'rna', label: 'RNA-seq', short: 'RNA', tip: 'Expression, differences between conditions, unannotated transcripts, sample quality', tabs: ['expression', 'de', 'novel', 'qc'] },
+    { id: 'seq', label: 'Sequence', short: 'Seq', tip: 'Operons, promoters and other signals, codons and ORFs, variants', tabs: ['regulation', 'codons', 'variants'] },
+    { id: 'compare', label: 'Compare & notes', short: 'More', tip: 'Similar sequences, two loci side by side, notebook, project overview', tabs: ['similar', 'compare', 'notebook', 'case-board'] },
   ];
   const tabGroup = $derived(TAB_GROUPS.find((g) => g.tabs.includes(bottomTab)) ?? TAB_GROUPS[0]);
   /** the tab last used in each group: going back to a group returns there */
@@ -932,7 +932,7 @@
             <div class="tabs" role="tablist" data-tour="tables">
               <div class="groups" role="group" aria-label="Groups of panels">
                 {#each TAB_GROUPS as g (g.id)}
-                  <button class:on={tabGroup.id === g.id} aria-pressed={tabGroup.id === g.id} onclick={() => openGroup(g)} title={g.tip}>{g.label}{#if g.id === 'rna' && rna.samples.length}<span>{rna.samples.length}</span>{/if}</button>
+                  <button class:on={tabGroup.id === g.id} aria-pressed={tabGroup.id === g.id} onclick={() => openGroup(g)} title={g.tip} aria-label={g.label}><b class="long">{g.label}</b><b class="short">{g.short}</b>{#if g.id === 'rna' && rna.samples.length}<span>{rna.samples.length}</span>{/if}</button>
                 {/each}
               </div>
               <div class="scroll-tabs" bind:this={tabStrip} onscroll={checkTabs}>
@@ -1444,6 +1444,13 @@
   .tabs .groups button.on { background: var(--accent); color: var(--on-accent, #fff); box-shadow: none; }
   .tabs .groups button { height: 24px; }
   .tabs .groups button span { margin-left: 5px; font-weight: 400; }
+  .tabs .groups button b { font-weight: 600; }
+  .tabs .groups .short { display: none; }
+  @media (max-width: 1500px) {
+    .tabs .groups .long { display: none; }
+    .tabs .groups .short { display: inline; }
+    .tabs .groups button { padding: 3px 8px; }
+  }
   .scroll-tabs {
     display: flex;
     gap: 2px;

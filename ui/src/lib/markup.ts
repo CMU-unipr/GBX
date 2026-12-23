@@ -2,6 +2,7 @@
 // (written in this repository) but is still escaped before formatting.
 
 import { TOPICS } from './help';
+import { REFS } from './references';
 
 const titleOf = (id: string) => TOPICS.find((t) => t.id === id)?.title ?? id;
 
@@ -13,6 +14,7 @@ function inline(s: string): string {
   return esc(s)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/`(.+?)`/g, '<code>$1</code>')
+    .replace(/\{\{([a-z0-9]+)(?:\|(.+?))?\}\}/g, (m, key: string, text?: string) => (REFS[key] ? `<a href="https://doi.org/${REFS[key].doi}" data-url="https://doi.org/${REFS[key].doi}" title="${esc(REFS[key].full)}">${text ?? esc(REFS[key].short)}</a>` : m))
     .replace(/\[\[([a-z0-9-]+)\|(.+?)\]\]/g, '<a href="#" data-topic="$1">$2</a>')
     .replace(/\[\[([a-z0-9-]+)\]\]/g, (_m, id: string) => `<a href="#" data-topic="${id}">${esc(titleOf(id))}</a>`);
 }

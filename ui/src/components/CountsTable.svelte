@@ -228,10 +228,13 @@
         </label>
       {/if}
       <span class="count">{num(filtered.length)} genes</span>
-      <button onclick={() => (heatmap = true)} disabled={!picks.ids.length} title={picks.ids.length ? 'Heatmap of the selected genes in every sample' : 'Tick some genes in the Genes list first'}>Plot selected genes</button>
-      <button onclick={exportAllUnits} title="One Excel file with raw counts, normalised counts, CPM, TPM and RPKM of all genes in all samples">All units (Excel)</button>
-      <button onclick={exportTable}>Export table</button>
-      <button onclick={exportMatrix} title="Raw counts and a sample sheet for DESeq2 or edgeR">Export for DESeq2</button>
+      <button onclick={() => (heatmap = true)} disabled={!picks.ids.length} title={picks.ids.length ? 'Heatmap of the selected genes in every sample' : 'Tick some genes in the Genes list first'}>Plot selected</button>
+      <select class="exp" aria-label="Export" title="Save the expression values" onchange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; if (v === 'all') void exportAllUnits(); else if (v === 'table') void exportTable(); else if (v === 'deseq') void exportMatrix(); }}>
+        <option value="">Export…</option>
+        <option value="all">Excel with all units (raw, normalised, CPM, TPM, RPKM)</option>
+        <option value="table">This table as shown</option>
+        <option value="deseq">Raw counts and sample sheet for DESeq2 / edgeR</option>
+      </select>
       <HelpButton id="counting" label="How are reads counted?" />
     </div>
     <p class="explain">
@@ -434,4 +437,5 @@
     color: var(--ink-muted);
     font-size: 13px;
   }
+  .exp { max-width: 110px; }
 </style>

@@ -2,6 +2,7 @@
   import { app, openHelp } from '../lib/store.svelte';
   import { GLOSSARY, TOPICS, topic } from '../lib/help';
   import { render } from '../lib/markup';
+  import { openLink } from '../lib/update.svelte';
 
   let q = $state('');
   const current = $derived(app.help.topic ? topic(app.help.topic) : null);
@@ -15,6 +16,12 @@
   let body: HTMLElement;
 
   function onClick(e: MouseEvent) {
+    const ext = (e.target as HTMLElement).closest('a[data-url]') as HTMLElement | null;
+    if (ext) {
+      e.preventDefault();
+      void openLink(ext.dataset.url!);
+      return;
+    }
     const a = (e.target as HTMLElement).closest('a[data-topic]') as HTMLElement | null;
     if (a) {
       e.preventDefault();

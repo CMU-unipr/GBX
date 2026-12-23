@@ -1,4 +1,5 @@
 // PDF reports: the RNA-seq analysis, the sheet of one gene, and primers.
+import { refLines } from './references';
 import { app, notify } from './store.svelte';
 import { call } from './api';
 import { saveBinary, slug } from './figure';
@@ -212,6 +213,8 @@ export const exportRnaReport = () => guard(async () => {
     p.p(`Test: ${d.method}. Model: ~ ${d.batch ? 'batch + ' : ''}condition, ${d.residualDf} residual degrees of freedom.${d.others.length ? ` The samples of ${d.others.join(', ')} were included to estimate the variability.` : ''} P-values were adjusted with the Benjamini–Hochberg procedure after independent filtering (mean normalised count of at least ${dec(d.filterThreshold, 2)}); target false discovery rate ${d.fdr * 100}%. Genes with an extreme count in one sample (Cook's distance) have no p-value. "Shrunken" fold changes are corrected towards zero when a gene has little information.${d.note ? ` ${d.note}` : ''}`);
     p.p('References: Liao Y et al. (2014) Bioinformatics 30:923–930. Love MI, Huber W, Anders S (2014) Genome Biology 15:550. Benjamini Y, Hochberg Y (1995) J R Stat Soc B 57:289–300. Zhu A, Ibrahim JG, Love MI (2019) Bioinformatics 35:2084–2092.', { size: 8, color: MUTED });
   }
+  p.h('References');
+  for (const r of refLines('liao2014', 'love2014', 'anders2010', 'robinson2010', 'zhu2019', 'benjamini1995')) p.p(r, { size: 8, color: MUTED });
   await finish(p, `${g.name}_RNAseq_${d.b}_vs_${d.a}`);
 });
 
@@ -288,6 +291,8 @@ export const exportPrimerReport = (rows: PrimerRow[]) => guard(async () => {
     pairBlock(p, x, one);
   });
   criteria(p);
+  p.h('References');
+  for (const r of refLines('santalucia1998', 'untergasser2012')) p.p(r, { size: 8, color: MUTED });
   await finish(p, one ? `${rows[0].label}_primers` : `${g.name}_primers_${rows.length}_genes`);
 });
 
@@ -304,6 +309,8 @@ export const exportCheckReport = (r: Check) => guard(async () => {
   p.h('Structures');
   structures(p, [...r.primers.flatMap((x, i) => [{ t: `${n[i]}, hairpin`, s: x.hairpin }, { t: `${n[i]}, self-dimer`, s: x.selfDimer }]), ...(r.dimer ? [{ t: 'Forward with reverse', s: r.dimer }] : [])]);
   criteria(p);
+  p.h('References');
+  for (const r of refLines('santalucia1998', 'untergasser2012')) p.p(r, { size: 8, color: MUTED });
   await finish(p, 'primer_check');
 });
 
@@ -458,5 +465,7 @@ export const exportGenomeReport = () => guard(async () => {
   }
   p.h('How these numbers are obtained');
   p.p(`Everything is counted from the annotation in the file (${g.name}); GBX does not predict or annotate genes here. A gene is one locus: features that share a locus tag count once. Coding density is the share of bases covered by at least one gene. Pseudogenes are features marked /pseudo or /pseudogene. "No known function" is read from the product text. The per-gene codon table is in Analysis > Codon usage.`, { size: 8.5, color: MUTED });
+  p.h('References');
+  for (const r of refLines('sharp1987', 'wright1990')) p.p(r, { size: 8, color: MUTED });
   await finish(p, `${g.name}_genome_report`);
 });

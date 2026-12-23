@@ -42,6 +42,11 @@ def run(pg, name, fn):
 
 
 def tab(pg, label):
+    # a menu left open by an earlier step may cover the tabs on small screens
+    if pg.locator('.record-head .menu[role=dialog]').count():
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(150)
+        if pg.locator('.record-head .menu[role=dialog]').count():
+            pg.mouse.click(5, 400); pg.wait_for_timeout(150)
     # the tabs are in four groups: open the group that holds this one
     if pg.locator('.scroll-tabs button', has_text=label).count() == 0:
         for g in range(pg.locator('.tabs .groups button').count()):
@@ -710,9 +715,9 @@ with sync_playwright() as p:
             boxes.nth(i).click(); pg.wait_for_timeout(80)
         tab(pg, 'Gene expression'); pg.wait_for_timeout(600)
         with pg.expect_download() as d:
-            pg.locator('button', has_text='All units (Excel)').click()
+            pg.locator('#gbx-analysis-pane select.exp').select_option('all')
         assert d.value.suggested_filename.endswith('_expression_all_units.xlsx')
-        pg.locator('button', has_text='Plot selected genes').click(); pg.wait_for_timeout(600)
+        pg.locator('button', has_text='Plot selected').click(); pg.wait_for_timeout(600)
         dlg = pg.locator('dialog[open]')
         assert dlg.locator('svg rect').count() >= 6 * 3, dlg.locator('svg rect').count()
         pg.screenshot(path=os.path.join(args.out, 'heatmap.png'))

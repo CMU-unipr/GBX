@@ -39,6 +39,9 @@
         },
         {
           "url": "https://card.mcmaster.ca/*"
+        },
+        {
+          "url": "https://doi.org/*"
         }
       ]
     }

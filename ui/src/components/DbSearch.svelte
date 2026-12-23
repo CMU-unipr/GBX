@@ -9,6 +9,7 @@
   import { slug } from '../lib/figure';
   import { num } from '../lib/format';
   import { dbs, useDb } from '../lib/databases.svelte';
+  import { refLines } from '../lib/references';
   import HelpButton from './HelpButton.svelte';
 
   interface Hit { hit: string; description: string; identity: number; alnLen: number; mismatches: number; gaps: number; qStart: number; qEnd: number; sStart: number; sEnd: number; qCov: number; sCov: number; evalue: number; bits: number; reciprocal: boolean | null; subjectLen: number }
@@ -100,7 +101,7 @@
   const base = () => `${slug(app.genome?.name ?? 'genome')}_vs_${slug(res?.database.name ?? 'database')}`;
   const settingsRows = () => {
     const r = res!;
-    return [['Genome', app.genome?.name ?? ''], ['Database', r.database.name], ['Sequences in the database', r.database.sequences], ['Letters in the database', r.database.letters], ['Compared as', r.molecule === 'dna' ? 'DNA against DNA' : 'protein against protein'], ['E-value at most', r.settings.evalue], ['Identity at least (%)', r.settings.minIdentity], ['Gene covered at least (%)', r.settings.minCoverage], ['Genes searched', r.queried], ['Genes with a hit', r.withHit], ...(source === 'genome' ? [['Reciprocal best hits (shared genes)', shared]] : []), ['Program', 'GBX built-in search (seeded Smith-Waterman, BLOSUM62 for proteins)'], ['Date', new Date().toISOString().slice(0, 10)]] as (string | number)[][];
+    return [['Genome', app.genome?.name ?? ''], ['Database', r.database.name], ['Sequences in the database', r.database.sequences], ['Letters in the database', r.database.letters], ['Compared as', r.molecule === 'dna' ? 'DNA against DNA' : 'protein against protein'], ['E-value at most', r.settings.evalue], ['Identity at least (%)', r.settings.minIdentity], ['Gene covered at least (%)', r.settings.minCoverage], ['Genes searched', r.queried], ['Genes with a hit', r.withHit], ...(source === 'genome' ? [['Reciprocal best hits (shared genes)', shared]] : []), ['Program', 'GBX built-in search (seeded Smith-Waterman, BLOSUM62 for proteins)'], ...refLines('smith1981', 'henikoff1992', 'karlin1990', ...(source === 'genome' ? ['tatusov1997', 'moreno2008'] : [])).map((x, i) => [i ? '' : 'Method references', x]), ['Note', 'A similar sequence suggests a similar function; it does not prove it.'], ['Date', new Date().toISOString().slice(0, 10)]] as (string | number)[][];
   };
   async function excel() {
     const r = res!;
