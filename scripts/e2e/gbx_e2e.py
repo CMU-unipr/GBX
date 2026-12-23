@@ -678,6 +678,25 @@ with sync_playwright() as p:
         pg.keyboard.press('Control+z'); pg.wait_for_timeout(1200)
     run(pg, 'undo and redo of an annotation change', undo_redo)
 
+    def units_and_databases():
+        tab(pg, 'Operons')
+        pg.locator('.pp button[role=tab]', has_text='Transcription units').click(); pg.wait_for_timeout(1500)
+        txt = pg.locator('.pp').inner_text()
+        assert 'transcription units' in txt and "5′ UTR" in txt, txt[:200]
+        with pg.expect_download() as d:
+            pg.locator('.pp button', has_text='Save as Excel').click()
+        assert d.value.suggested_filename.endswith('_transcription_and_signals.xlsx')
+        pg.screenshot(path=os.path.join(args.out, 'units.png'))
+        pg.keyboard.press('Control+k'); pg.wait_for_timeout(300)
+        pg.keyboard.type('databases'); pg.wait_for_timeout(300); pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
+        dlg = pg.locator('dialog[open]')
+        for name in ['UniProtKB/Swiss-Prot', 'MEROPS', 'TCDB', 'VFDB', 'CARD']:
+            assert name in dlg.inner_text(), name
+        assert dlg.locator('button', has_text='Licence:').count() == 5
+        pg.screenshot(path=os.path.join(args.out, 'databases.png'))
+        dlg.locator('button.primary', has_text='Close').click(); pg.wait_for_timeout(300)
+    run(pg, 'transcription units tab and databases page', units_and_databases)
+
     pg.screenshot(path=os.path.join(args.out, 'final.png'))
     b.close()
 

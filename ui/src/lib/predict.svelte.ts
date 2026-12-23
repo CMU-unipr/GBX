@@ -67,6 +67,10 @@ export interface POperon {
   genes: number[];
   evidence: 'rna-seq' | 'distance';
 }
+export interface PUnit {
+  record: number; strand: number; start: number; end: number; genes: number[];
+  txStart: number | null; txEnd: number | null; utr5: number | null; utr3: number | null; open5: boolean; open3: boolean; depth: number | null;
+}
 export interface Predictions {
   key: string;
   genes: PGene[];
@@ -75,6 +79,7 @@ export interface Predictions {
   terminators: PTerminator[];
   links: PLink[];
   operons: POperon[];
+  units: PUnit[];
   usedRnaSeq: boolean;
 }
 export interface MotifHit {

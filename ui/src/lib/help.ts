@@ -1343,6 +1343,50 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
     ],
   },
   {
+    id: 'transcription-units',
+    group: 'Tools',
+    title: 'Transcription units and UTRs from RNA-seq',
+    summary: 'Which genes are transcribed together, and about where each transcript begins and ends.',
+    sections: [
+      {
+        heading: 'What you see',
+        body: `A **transcription unit** is one gene transcribed alone or several genes transcribed together in one RNA (an operon, a polycistronic transcript). GBX groups the genes as in the **Operons** tab (distance between genes, terminators, and RNA-seq coverage across each gap). Then, where the reads are deep enough, it follows the coverage outside the genes to estimate the **5′ UTR** (from the start of the transcript to the first start codon) and the **3′ UTR** (after the last stop codon). In the genome view these appear as thin teal lines next to the genes; a dashed line means the coverage continued up to the limit of the search.`,
+      },
+      {
+        heading: 'How it is estimated',
+        body: `The coverage of all the samples is followed away from the genes in steps of 32 bp while it stays above 20% of the mean coverage of the unit. The search stops at the next gene (on the same strand if the library is stranded) or after 600 bp. Units with fewer than about 5 reads of depth get no estimate.`,
+      },
+      {
+        heading: 'Limits',
+        body: `These ends are **approximate**. Standard RNA-seq loses reads at the very ends of transcripts and cannot tell a true start from a processed RNA. Exact transcription start sites need dRNA-seq or Cappable-seq, or 5′ RACE for single genes. A transcript that runs into the next gene is reported with "≥". Use the Excel file (button **Save as Excel**) to get all units, operons, promoters, ribosome binding sites and terminators in one workbook, or **Export GFF3** to load them in other programs.`,
+      },
+    ],
+  },
+  {
+    id: 'databases',
+    group: 'Tools',
+    title: 'Databases: yours and public ones',
+    summary: 'Where the files for "Search the genes in my database" come from, with licence and citation of each public database.',
+    sections: [
+      {
+        heading: 'Why GBX does not include databases',
+        body: `Each database has its own licence and is updated by its curators. GBX therefore does not ship or download them: the **Databases** page (search "databases" in Analysis; it also opens once at the first start) tells what each one contains, shows its licence and its citation, and opens the official site. You download the file there and press **Add the downloaded file**. The desktop app remembers your files; note the version or release date next to each, so it is written in your results.`,
+      },
+      {
+        heading: 'Which one',
+        body: `**Your own FASTA** (proteins of a related strain, a list of genes of interest) is often the most useful. **UniProtKB/Swiss-Prot** gives reviewed names and functions (CC BY 4.0), but it is large: search only the genes you ticked, or download a subset. **MEROPS** lists peptidases. **TCDB** (transporters), **VFDB** (virulence factors) and **CARD** (antibiotic resistance) are widely used: read their terms on the site; CARD needs written permission for any use by a company.`,
+      },
+      {
+        heading: 'Updates and citing',
+        body: `GBX never updates a database by itself, so your results do not change without you knowing. To update, download the new release and add it again. When you publish, cite the database (the **Copy citation** button gives the reference; check on the site whether a newer one is asked) and state its version or download date.`,
+      },
+      {
+        heading: 'What a hit means',
+        body: `A hit says that a gene resembles a database entry. It suggests a function; it is not an annotation and it does not replace the dedicated tool of each database.`,
+      },
+    ],
+  },
+  {
     id: 'check-primers',
     group: 'Tools',
     title: 'Checking primers you already have',

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Operons, promoters, ribosome binding sites, terminators and motif search.
   import { app, focusFeature, notify, recordPlace, selectRegion, setView, showRecord } from '../lib/store.svelte';
-  import { saveText } from '../lib/api';
+  import { saveText, saveXlsx } from '../lib/api';
   import { num, dec } from '../lib/format';
   import { rna } from '../lib/samples.svelte';
   import { pred, currentPredictions, runPredictions, runMotif, type PGene } from '../lib/predict.svelte';
@@ -9,7 +9,7 @@
   import HelpButton from './HelpButton.svelte';
   import RegulationLocus from './RegulationLocus.svelte';
 
-  type Sub = 'locus' | 'operons' | 'promoters' | 'rbs' | 'terminators' | 'motif';
+  type Sub = 'locus' | 'units' | 'operons' | 'promoters' | 'rbs' | 'terminators' | 'motif';
   let sub = $state<Sub>('locus');
   let text = $state('');
   let pattern = $state('TTGACA');
@@ -50,6 +50,23 @@
   const q = $derived(text.trim().toLowerCase());
   const has = (lbl: string) => !q || lbl.toLowerCase().includes(q);
 
+  const units = $derived((d?.units ?? []).filter((u) => u.genes.some((i) => has(G[i].label))));
+  const withEnds = $derived((d?.units ?? []).filter((u) => u.txStart !== null).length);
+  const utr = (v: number | null, open: boolean) => (v === null ? '—' : `${open ? '≥ ' : ''}${num(v)} bp`);
+  async function exportXlsx() {
+    if (!d) return;
+    const lab = (i: number) => G[i].label, loc = (r: number, a: number, b: number, s: number) => `${rec(r)}:${a + 1}-${b} (${s > 0 ? '+' : '-'})`;
+    const u = d.units.map((x, i) => [`TU${i + 1}`, x.genes.length, x.genes.map(lab).join(', '), rec(x.record), x.strand > 0 ? '+' : '-', x.start + 1, x.end, x.txStart === null ? null : x.txStart + 1, x.txEnd, x.utr5, x.utr3, x.open5 ? 'reaches the limit of the search' : '', x.open3 ? 'reaches the limit of the search' : '', x.depth === null ? null : +x.depth.toFixed(3)]);
+    const ok = await saveXlsx(`${base()}_transcription_and_signals.xlsx`, 'Transcription units', ['Unit', 'Genes', 'Gene list (5′ to 3′ on + strand, genome order)', 'Sequence', 'Strand', 'First gene starts', 'Last gene ends', 'Transcript from (RNA-seq)', 'Transcript to (RNA-seq)', "5′ UTR (bp)", "3′ UTR (bp)", "5′ end note", "3′ end note", 'Coverage of the genes (per million fragments)'], u, [
+      ['Operons', ['Genes', 'Gene list', 'Location', 'Size (bp)', 'Evidence'], d.operons.map((o) => [o.genes.length, o.genes.map(lab).join(', '), loc(o.record, o.start, o.end, o.strand), o.end - o.start, o.evidence])],
+      ['Gene pairs', ['Left gene', 'Right gene', 'Gap (bp)', 'RNA in gap (% of weaker gene)', 'Terminator between', 'Same operon', 'Why'], d.links.map((l) => [lab(l.left), lab(l.right), l.distance, l.rnaRatio === null ? null : +(l.rnaRatio * 100).toFixed(0), l.terminator ? 'yes' : 'no', l.sameOperon ? 'yes' : 'no', l.reason])],
+      ['Promoters', ['Gene', '-35 box', 'Spacer (bp)', '-10 box', 'Extended -10 (TG)', 'Score (max 12)', '-10 to start codon (bp)', 'Location'], d.promoters.map((p) => [lab(p.gene), p.seq35, p.spacer, p.seq10, p.extended ? 'yes' : 'no', +p.score.toFixed(1), p.distance, loc(p.record, Math.min(p.box35, p.box10), Math.max(p.box35, p.box10) + 6, p.strand)])],
+      ['Ribosome binding sites', ['Gene', 'Site', 'Matches to AGGAGG', 'Spacing to start (bp)', 'Start codon', 'Strength', 'Location'], d.rbs.map((r) => [lab(r.gene), r.site, r.score, r.spacing, r.startCodon, r.strength, r.strength === 'none' ? '' : loc(G[r.gene].record, r.start, r.end, G[r.gene].strand)])],
+      ['Terminators', ['After gene', 'Location', 'Stem (bp)', 'Loop (nt)', 'ΔG (kcal/mol)', 'T in the tail', 'From gene end (bp)', 'Structure'], d.terminators.map((t) => [lab(t.gene), loc(t.record, t.start, t.end, t.strand), t.stem, t.loopLen, +t.dg.toFixed(1), t.tailT, t.distance, t.structure])],
+      ['Read me', ['Note'], [['Candidates predicted by GBX from the sequence' + (d.usedRnaSeq ? ' and from RNA-seq coverage.' : '; no RNA-seq was used.')], ['Transcript ends are read from coverage in steps of 32 bp, up to 600 bp or the next gene: they are approximate. Exact starts need dedicated data (dRNA-seq, Cappable-seq) or 5′ RACE.'], ['Promoters are sigma-70-like matches near genes: many true promoters differ from the consensus, and many matches are not promoters.'], ['Confirm in the lab before drawing conclusions.']]],
+    ]);
+    if (ok) notify('Excel saved: transcription units, operons, promoters, ribosome binding sites, terminators');
+  }
   const operons = $derived((d?.operons ?? []).filter((o) => o.genes.some((i) => has(G[i].label))));
   const inOperon = $derived(new Set((d?.operons ?? []).flatMap((o) => o.genes)));
   const promoters = $derived((d?.promoters ?? []).filter((p) => has(G[p.gene].label)).sort((a, b) => b.score - a.score));
@@ -66,6 +83,7 @@
     const st = (s: number) => (s > 0 ? '+' : s < 0 ? '-' : '.');
     const esc = (value: string) => encodeURIComponent(value);
     d.operons.forEach((o, i) => L.push(`${esc(rec(o.record))}\tGBX\toperon\t${o.start + 1}\t${o.end}\t.\t${st(o.strand)}\t.\tID=gbx_operon_${i + 1};genes=${o.genes.map((g) => esc(G[g].label)).join(',')};evidence=${o.evidence}`));
+    d.units.forEach((u, i) => { if (u.txStart !== null && u.txEnd !== null) L.push(`${esc(rec(u.record))}\tGBX\tprimary_transcript\t${u.txStart + 1}\t${u.txEnd}\t.\t${st(u.strand)}\t.\tID=gbx_tu_${i + 1};genes=${u.genes.map((g) => esc(G[g].label)).join(',')};utr5=${u.utr5};utr3=${u.utr3};evidence=rna-seq_coverage`); });
     d.promoters.forEach((p, i) => {
       const lo = Math.min(p.box35, p.box10), hi = Math.max(p.box35, p.box10) + 6;
       L.push(`${esc(rec(p.record))}\tGBX\tpromoter\t${lo + 1}\t${hi}\t${p.score}\t${st(p.strand)}\t.\tID=gbx_promoter_${i + 1};box35=${p.seq35};box10=${p.seq10};spacer=${p.spacer};gene=${esc(G[p.gene].label)}`);
@@ -85,6 +103,7 @@
 
   const SUBS: { id: Sub; label: string; help: string }[] = [
     { id: 'locus', label: 'Locus evidence', help: 'regulatory-evidence' },
+    { id: 'units', label: 'Transcription units', help: 'transcription-units' },
     { id: 'operons', label: 'Operons', help: 'operons' },
     { id: 'promoters', label: 'Promoters', help: 'promoters' },
     { id: 'rbs', label: 'Ribosome binding sites', help: 'rbs' },
@@ -110,6 +129,7 @@
     {#if sub !== 'motif' && sub !== 'locus'}
       <input type="search" placeholder="Filter by gene" bind:value={text} aria-label="Filter by gene" />
       <button onclick={exportGff} disabled={!d} title="All predictions as GFF3, to load in other tools">Export GFF3</button>
+      <button onclick={exportXlsx} disabled={!d} title="One Excel file with a sheet for transcription units, operons, promoters, ribosome binding sites and terminators of all genes">Save as Excel…</button>
     {/if}
     <HelpButton id={SUBS.find((s) => s.id === sub)?.help ?? 'operons'} label="How is this predicted?" />
   </div>
@@ -123,7 +143,27 @@
     <div class="body"><RegulationLocus /></div>
   {:else if d || sub === 'motif'}
     <div class="body">
-      {#if sub === 'operons' && d}
+      {#if sub === 'units' && d}
+        <p class="summary">
+          <strong>{num(d.units.length)}</strong> transcription units: {num(d.operons.length)} with several genes (operons) and {num(d.units.length - d.operons.length)} with one gene.
+          {#if d.usedRnaSeq}For <strong>{num(withEnds)}</strong> the RNA-seq coverage is deep enough to read where the transcript begins and ends (5′ and 3′ UTR). The ends are approximate (steps of 32 bp, search up to 600 bp or the next gene; "≥" means the coverage went on to that limit). Exact starts need dRNA-seq, Cappable-seq or 5′ RACE.{:else}Add RNA-seq samples to estimate where each transcript begins and ends.{/if}
+        </p>
+        <table>
+          <thead><tr><th class="l">Genes</th><th class="l">Location of the genes</th><th title="From the start of the transcript to the first start codon">5′ UTR</th><th title="From the last stop codon to the end of the transcript">3′ UTR</th><th title="Mean coverage of the genes per million fragments">Coverage</th></tr></thead>
+          <tbody>
+            {#each units.slice(0, 400) as u, i (i)}
+              <tr onclick={() => go(u.record, u.txStart ?? u.start, u.txEnd ?? u.end)}>
+                <td class="l">{#if u.genes.length > 1}<b>{u.genes.length} genes:</b> {/if}{u.genes.map((g) => G[g].label).join(' → ')}</td>
+                <td class="l mono">{rec(u.record)}:{num(u.start + 1)}–{num(u.end)} ({str(u.strand)})</td>
+                <td>{utr(u.utr5, u.open5)}</td>
+                <td>{utr(u.utr3, u.open3)}</td>
+                <td>{u.depth === null ? '—' : dec(u.depth, u.depth < 10 ? 2 : 0)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if units.length > 400}<p class="summary">The first 400 of {num(units.length)} units are shown: filter by gene, or save the Excel file to have all of them.</p>{/if}
+      {:else if sub === 'operons' && d}
         <p class="summary">
           <strong>{num(d.operons.length)}</strong> predicted operons with {num(d.operons.reduce((a, o) => a + o.genes.length, 0))} genes; {num(G.length - inOperon.size)} genes fall outside the predicted operons.
           {#if d.usedRnaSeq}Evidence: intergenic distance and RNA-seq coverage across each gap (mean of {rna.samples.filter((s) => s.status === 'done').length} samples).{:else}Based on intergenic distance only: stranded RNA-seq coverage can support or challenge candidate boundaries.{/if}

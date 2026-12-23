@@ -41,6 +41,8 @@ Privacy & Security → Open Anyway. On Windows choose "More info" → "Run anywa
 - **Similar sequences**: a BLAST-like search (blastp and blastn) built into GBX, offline, against the open genomes — validated against NCBI BLAST+ (same best hit for all 161 E. coli proteins with a Salmonella hit; ~95 % of BLAST's hits).
 - **Search the genes in your own database**: every gene against a multi-FASTA file of yours (proteins or DNA), offline; best hit per gene above your E-value (default 1e-30), identity and coverage thresholds; Excel (best hits, all hits, genes without hit, settings) and BLAST tabular (outfmt 6). Against another open genome it marks reciprocal best hits (shared and unique genes).
 - **Export** window: all genes, all CDS, all proteins, regions between genes, regions before each gene (e.g. 300 bp), gene table (Excel), GenBank, GFF3, and a **genome report (PDF)** with size, GC, N50, genes by type, coding density, codon use and a map.
+- **Transcription units from RNA-seq**: genes transcribed together and approximate 5′/3′ UTRs read from coverage, drawn in the view, with one Excel workbook (units, operons, promoters, ribosome binding sites, terminators) and GFF3.
+- **Databases page**: your FASTA files plus public databases (Swiss-Prot, MEROPS, TCDB, VFDB, CARD) with licence, citation and official download site; GBX never bundles or downloads them.
 - **Undo / redo** of annotation changes (Ctrl+Z, Ctrl+Y); select a region by typing its coordinates to get its sequence and primers.
 - **Several genomes open at once**, one tab each.
 

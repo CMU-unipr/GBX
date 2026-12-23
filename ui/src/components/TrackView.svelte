@@ -1359,6 +1359,23 @@
       ctx.lineTo(X(o.end), y - tick);
       ctx.stroke();
     }
+    // transcript ends read from RNA-seq: a thin line from the genes to where the coverage stops
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#0e7c7b';
+    ctx.lineWidth = 2;
+    for (const u of d.units ?? []) {
+      if (u.record !== app.record || u.txStart === null || u.txEnd === null || u.txEnd < a || u.txStart > b) continue;
+      const y = yOf(u.strand);
+      for (const [x0, x1, open] of [[u.txStart, u.start, u.strand > 0 ? u.open5 : u.open3], [u.end, u.txEnd, u.strand > 0 ? u.open3 : u.open5]] as [number, number, boolean][]) {
+        if (x1 <= x0) continue;
+        ctx.setLineDash(open ? [4, 3] : []);
+        ctx.beginPath();
+        ctx.moveTo(X(x0), y);
+        ctx.lineTo(X(x1), y);
+        ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
     ctx.globalAlpha = 1;
     ctx.lineWidth = 1;
     // promoters: a bent arrow at the -10 box, pointing toward transcription

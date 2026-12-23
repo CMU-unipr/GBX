@@ -8,6 +8,7 @@
   import { picks, setPicks } from '../lib/selection.svelte';
   import { slug } from '../lib/figure';
   import { num } from '../lib/format';
+  import { dbs, useDb } from '../lib/databases.svelte';
   import HelpButton from './HelpButton.svelte';
 
   interface Hit { hit: string; description: string; identity: number; alnLen: number; mismatches: number; gaps: number; qStart: number; qEnd: number; sStart: number; sEnd: number; qCov: number; sCov: number; evalue: number; bits: number; reciprocal: boolean | null; subjectLen: number }
@@ -16,9 +17,9 @@
 
   let dialog: HTMLDialogElement;
   let source = $state<'file' | 'genome'>('file');
-  let dbPath = $state('');
+  let dbPath = $state(useDb.path);
   let dbText = $state('');
-  let dbName = $state('');
+  let dbName = $state(useDb.name);
   let others = $state<{ id: number; name: string }[]>([]);
   let target = $state<number | null>(null);
   let evalueText = $state('1e-30');
@@ -34,6 +35,7 @@
 
   onMount(() => {
     dialog.showModal();
+    useDb.path = ''; useDb.name = '';
     void call<{ id: number; name: string }[]>('list_genomes').then((l) => {
       others = l.filter((x) => x.id !== app.genome?.id);
       target = others[0]?.id ?? null;
@@ -120,7 +122,7 @@
     <label><input type="radio" bind:group={source} value="file" /> My FASTA file</label>
     <label title={others.length ? '' : 'Open a second genome to compare the two'}><input type="radio" bind:group={source} value="genome" disabled={!others.length} /> Another open genome</label>
     {#if source === 'file'}
-      {#if isDesktop}<button onclick={choose}>Choose file…</button>{:else}<input type="file" accept=".fasta,.fa,.faa,.fna,.fas,.ffn,.txt" onchange={picked} aria-label="FASTA file" />{/if}
+      {#if isDesktop}<button onclick={choose}>Choose file…</button>{#if dbs.list.length}<select aria-label="My databases" onchange={(e) => { const d = dbs.list.find((x) => x.path === e.currentTarget.value); if (d) { dbPath = d.path; dbName = d.version ? `${d.name} (${d.version})` : d.name; } }}><option value="">My databases…</option>{#each dbs.list as d (d.path)}<option value={d.path} selected={d.path === dbPath}>{d.name}</option>{/each}</select>{/if}{:else}<input type="file" accept=".fasta,.fa,.faa,.fna,.fas,.ffn,.txt" onchange={picked} aria-label="FASTA file" />{/if}
       <span class="dim ell">{isDesktop ? dbName || 'proteins or DNA, many sequences in one file' : dbName ? '' : 'proteins or DNA, many sequences in one file'}</span>
     {:else}
       <select bind:value={target} aria-label="Genome to compare with">{#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
@@ -132,6 +134,7 @@
     <label>Identity at least <input class="n" type="number" min="0" max="100" bind:value={minIdentity} /> %</label>
     <label title="Share of the gene that is aligned with the hit">Gene covered at least <input class="n" type="number" min="0" max="100" bind:value={minCoverage} /> %</label>
     {#if picks.ids.length}<label><input type="checkbox" bind:checked={onlyPicked} /> only the {num(picks.ids.length)} selected genes</label>{/if}
+    <button class="link" onclick={() => { dialog.close(); dbs.open = true; }}>Public databases and licences</button>
     <span class="sp"></span>
     <button class="primary" onclick={run} disabled={busy || !ready}>{busy ? `Searching… ${seconds} s` : 'Search'}</button>
   </div>

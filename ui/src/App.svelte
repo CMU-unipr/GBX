@@ -42,6 +42,8 @@
   import ExportDialog from './components/ExportDialog.svelte';
   import DbSearch from './components/DbSearch.svelte';
   import CoordsDialog from './components/CoordsDialog.svelte';
+  import Databases from './components/Databases.svelte';
+  import { dbs, databasesAreNew } from './lib/databases.svelte';
   import { tools, history, undoEdit, redoEdit } from './lib/tools.svelte';
   import { exportGenomeReport } from './lib/report.svelte';
   import SimilarPanel from './components/SimilarPanel.svelte';
@@ -94,7 +96,7 @@
   let tracksOpen = $state(false);
   let commandPalette = $state<{ open: () => Promise<void>; isOpen: () => boolean }>();
   let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'theme' | 'check-primers' | 'rna-report' | 'copy-coordinates' | 'tour' | 'check-update' | 'export' | 'genome-report' | 'db-search' | 'coords' | 'undo'; label: string; desc: string; aliases?: string[] }[] = [
+  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'theme' | 'check-primers' | 'rna-report' | 'copy-coordinates' | 'tour' | 'check-update' | 'export' | 'genome-report' | 'db-search' | 'coords' | 'undo' | 'databases'; label: string; desc: string; aliases?: string[] }[] = [
     { id: 'case-board', label: 'Project overview', desc: 'Project status: RNA-seq scans, evidence, follow-up notes and recent bookmarks', aliases: ['riepilogo', 'dashboard', 'case board'] },
     { id: 'check-update', label: 'Check for a new version', desc: 'Ask GitHub whether a newer GBX has been published', aliases: ['update', 'aggiornamento', 'aggiorna', 'nuova versione', 'versione'] },
     { id: 'tour', label: 'Guided tour', desc: 'A one-minute tour of the main areas of GBX', aliases: ['tour', 'introduzione', 'come si usa', 'help'] },
@@ -117,6 +119,7 @@
     { id: 'export', label: 'Export sequences and tables', desc: 'All genes, all proteins, regions between or before genes, gene table, GenBank, GFF3', aliases: ['esporta', 'multifasta', 'fasta', 'gff', 'gff3', 'intergenic', 'upstream', 'promoter regions', 'proteome', 'proteoma', 'download'] },
     { id: 'genome-report', label: 'Genome report (PDF)', desc: 'Size, GC, genes by type, coding density, codon use and a map of the genome', aliases: ['statistics', 'statistiche', 'general features', 'n50', 'gc content', 'riassunto'] },
     { id: 'db-search', label: 'Search the genes in my database', desc: 'Every gene against your FASTA file or another open genome: best hit per gene, shared and unique genes', aliases: ['blast', 'blastp', 'blastn', 'database', 'multifasta', 'best hit', 'reciprocal', 'ortologhi', 'orthologs', 'confronto genomi', 'compare genomes'] },
+    { id: 'databases', label: 'Databases', desc: 'Your FASTA databases, and public ones (Swiss-Prot, MEROPS, TCDB, VFDB, CARD) with licence, citation and where to download them', aliases: ['database', 'db', 'swissprot', 'uniprot', 'tcdb', 'vfdb', 'card', 'merops', 'licenza', 'licence', 'license', 'setup'] },
     { id: 'coords', label: 'Select a region by coordinates', desc: 'Type the first and last base: sequence, translation and primers of that region', aliases: ['coordinate', 'region', 'regione', 'primer region', 'go to'] },
     { id: 'undo', label: 'Undo the last annotation change', desc: 'Also with Ctrl+Z (⌘Z on Mac); Ctrl+Y or Ctrl+Shift+Z does it again', aliases: ['annulla', 'redo', 'ripeti'] },
     { id: 'rna-report', label: 'RNA-seq report (PDF)', desc: 'Samples, quality, plots, genes that change and methods of the current comparison', aliases: ['pdf', 'report', 'relazione'] },
@@ -163,6 +166,7 @@
     if (id === 'genome-report') return void exportGenomeReport();
     if (id === 'db-search') return void (tools.dbOpen = true);
     if (id === 'coords') return void (tools.coordsOpen = true);
+    if (id === 'databases') return void (dbs.open = true);
     if (id === 'undo') return void undoEdit();
     if (id === 'session-report') {
       void exportSessionReport();
@@ -695,6 +699,8 @@
   onMount(() => {
     // a few seconds after start, so opening a file is not slowed down
     const updateTimer = setTimeout(() => void checkForUpdate(), 4000);
+    // the database set-up page, once at the first start and after an update that adds databases
+    if (isDesktop) setTimeout(() => { if (!app.tour && !document.querySelector('dialog[open]') && databasesAreNew()) dbs.open = true; }, 1500);
     const themePreference = window.matchMedia('(prefers-color-scheme: dark)');
     const updateSystemTheme = () => {
       systemDark = themePreference.matches;
@@ -753,6 +759,7 @@
 {#if app.genome && tools.exportOpen}<ExportDialog />{/if}
 {#if app.genome && tools.dbOpen}<DbSearch />{/if}
 {#if app.genome && tools.coordsOpen}<CoordsDialog />{/if}
+{#if dbs.open}<Databases />{/if}
 {#if app.message && app.messageKind === 'error'}
   <div class="toast-error" role="alert">
     <span>{app.message}</span>

@@ -21,6 +21,24 @@
         },
         {
           "url": "https://www.ebi.ac.uk/interpro/*"
+        },
+        {
+          "url": "https://www.uniprot.org/*"
+        },
+        {
+          "url": "https://ftp.uniprot.org/*"
+        },
+        {
+          "url": "https://www.ebi.ac.uk/merops/*"
+        },
+        {
+          "url": "https://www.tcdb.org/*"
+        },
+        {
+          "url": "https://www.mgc.ac.cn/VFs/*"
+        },
+        {
+          "url": "https://card.mcmaster.ca/*"
         }
       ]
     }

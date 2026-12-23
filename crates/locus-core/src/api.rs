@@ -2275,7 +2275,16 @@ fn db_search(g: &LoadedGenome, a: &DbSearchArg, other: Option<&LoadedGenome>) ->
         (Some(db), o.genome.name.clone())
     } else {
         let text = match (&a.db_path, &a.db_fasta) {
-            (Some(p), _) if !p.is_empty() => String::from_utf8_lossy(&std::fs::read(p).map_err(|e| format!("cannot read '{}': {}", p, e))?).into_owned(),
+            (Some(p), _) if !p.is_empty() => {
+                let mut bytes = std::fs::read(p).map_err(|e| format!("cannot read '{}': {}", p, e))?;
+                if bytes.starts_with(&[0x1f, 0x8b]) {
+                    use std::io::Read;
+                    let mut out = Vec::new();
+                    flate2::read::MultiGzDecoder::new(&bytes[..]).read_to_end(&mut out).map_err(|e| format!("cannot decompress '{}': {}", p, e))?;
+                    bytes = out;
+                }
+                String::from_utf8_lossy(&bytes).into_owned()
+            }
             (_, Some(t)) => t.clone(),
             _ => return Err("choose a FASTA file to search".into()),
         };

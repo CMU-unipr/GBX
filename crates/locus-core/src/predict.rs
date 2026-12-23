@@ -111,6 +111,91 @@ pub struct Operon {
     pub evidence: &'static str,
 }
 
+/// A transcription unit: one gene or one operon, with the ends of the
+/// transcript read from the RNA-seq coverage when there is enough of it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unit {
+    pub record: usize,
+    pub strand: i8,
+    /// from the first to the last gene
+    pub start: u64,
+    pub end: u64,
+    pub genes: Vec<usize>,
+    /// transcript ends from coverage (None: no RNA-seq, or too few reads)
+    pub tx_start: Option<u64>,
+    pub tx_end: Option<u64>,
+    pub utr5: Option<u32>,
+    pub utr3: Option<u32>,
+    /// the coverage still continued where the search stopped (next gene or 600 bp)
+    pub open5: bool,
+    pub open3: bool,
+    /// mean coverage of the genes, per million fragments, mean of the samples
+    pub depth: Option<f64>,
+}
+
+/// How far the search for the transcript ends goes beyond the genes.
+const UTR_MAX: u64 = 600;
+
+fn units_of(genes: &[Gene], operons: &[Operon], samples: &[SampleCov]) -> Vec<Unit> {
+    let mut in_operon = vec![false; genes.len()];
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for o in operons {
+        for &g in &o.genes {
+            in_operon[g] = true;
+        }
+        groups.push(o.genes.clone());
+    }
+    groups.extend((0..genes.len()).filter(|&i| !in_operon[i]).map(|i| vec![i]));
+    let stranded = samples.iter().any(|s| !matches!(s.library, Library::Unstranded));
+    let ns = samples.len().max(1) as f64;
+    let mean_fragments = samples.iter().map(|s| s.fragments as f64).sum::<f64>() / ns;
+    let mut units: Vec<Unit> = groups
+        .into_iter()
+        .map(|gs| {
+            let (first, strand) = (&genes[gs[0]], genes[gs[0]].strand);
+            let start = gs.iter().map(|&i| genes[i].start).min().unwrap();
+            let end = gs.iter().map(|&i| genes[i].end).max().unwrap();
+            let mut u = Unit { record: first.record, strand, start, end, genes: gs, tx_start: None, tx_end: None, utr5: None, utr3: None, open5: false, open3: false, depth: None };
+            if samples.is_empty() || strand == 0 {
+                return u;
+            }
+            let covered: u64 = u.genes.iter().map(|&i| genes[i].end - genes[i].start).sum();
+            let body = u.genes.iter().map(|&i| depth(samples, u.record, genes[i].start, genes[i].end, strand) * (genes[i].end - genes[i].start) as f64).sum::<f64>() / covered.max(1) as f64 / ns;
+            u.depth = Some(body);
+            // too few reads to see where the transcript ends: less than about 5 reads deep, all samples together
+            if body * ns * mean_fragments / 1e6 < 5.0 {
+                return u;
+            }
+            let level = body * ns * 0.2;
+            // the nearest other gene on each side stops the search (same strand only, when the library tells the strands apart)
+            let other = |x: &&Gene| x.record == u.record && (!stranded || x.strand == strand);
+            let left_wall = genes.iter().filter(other).filter(|x| x.end <= start).map(|x| x.end).max().unwrap_or(0).max(start.saturating_sub(UTR_MAX));
+            let right_wall = genes.iter().filter(other).filter(|x| x.start >= end).map(|x| x.start).min().unwrap_or(u64::MAX).min(end + UTR_MAX);
+            let (mut lo, mut hi) = (start, end);
+            while lo >= left_wall + BIN && depth(samples, u.record, lo - BIN, lo, strand) >= level {
+                lo -= BIN;
+            }
+            let open_left = lo < left_wall + BIN && lo > 0 && depth(samples, u.record, lo.saturating_sub(BIN), lo, strand) >= level;
+            while hi + BIN <= right_wall && depth(samples, u.record, hi, hi + BIN, strand) >= level {
+                hi += BIN;
+            }
+            let open_right = hi + BIN > right_wall && depth(samples, u.record, hi, hi + BIN, strand) >= level;
+            u.tx_start = Some(lo);
+            u.tx_end = Some(hi);
+            let (l, r) = ((start - lo) as u32, (hi - end) as u32);
+            if strand > 0 {
+                (u.utr5, u.utr3, u.open5, u.open3) = (Some(l), Some(r), open_left, open_right);
+            } else {
+                (u.utr5, u.utr3, u.open5, u.open3) = (Some(r), Some(l), open_right, open_left);
+            }
+            u
+        })
+        .collect();
+    units.sort_by_key(|u| (u.record, u.start));
+    units
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Predictions {
@@ -120,6 +205,7 @@ pub struct Predictions {
     pub terminators: Vec<Terminator>,
     pub links: Vec<Link>,
     pub operons: Vec<Operon>,
+    pub units: Vec<Unit>,
     pub used_rna_seq: bool,
 }
 
@@ -501,7 +587,8 @@ pub fn predict(g: &Genome, model: &CountModel, samples: &[SampleCov]) -> Predict
         current.clear();
         all_rna = true;
     }
-    Predictions { genes, rbs, promoters, terminators, links, operons, used_rna_seq: used_rna }
+    let units = units_of(&genes, &operons, samples);
+    Predictions { genes, rbs, promoters, terminators, links, operons, units, used_rna_seq: used_rna }
 }
 
 #[derive(Debug, Clone, Serialize)]
