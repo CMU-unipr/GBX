@@ -80,10 +80,10 @@ const saved = sandbox.buildProject();
 assert.deepEqual(JSON.parse(JSON.stringify(saved.bookmarks)), [bookmark]);
 assert.deepEqual(JSON.parse(JSON.stringify(saved.fileTracks)), [{ path: '/test/variants.vcf', hidden: true }]);
 assert.deepEqual(JSON.parse(JSON.stringify(saved.notes)), [exampleNote]);
-await sandbox.loadProject(JSON.stringify({...saved, settings: { appearance: 'manga', theme: 'dark', showFrames: false }}),
+await sandbox.loadProject(JSON.stringify({...saved, settings: { appearance: 'old-look', theme: 'dark', showFrames: false }}),
   '/test/sample.gbx', sandbox.installGenome);
 assert.equal(sandbox.app.genome.id, 2);
-assert.equal(sandbox.app.settings.appearance, undefined); // settings of the removed Manga mode in old projects are dropped
+assert.equal(sandbox.app.settings.appearance, undefined); // settings that no longer exist are dropped from old projects
 assert.equal(sandbox.app.settings.theme, 'light'); // light or dark is a choice of this computer, not of the project
 assert.equal(sandbox.app.settings.showFrames, false);
 assert.equal(sandbox.app.bookmarks[0].label, bookmark.label);
