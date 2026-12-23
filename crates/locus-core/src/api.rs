@@ -85,6 +85,8 @@ pub struct State {
     /// user tracks (BED, bedGraph, WIG, VCF): id -> (genome id, track)
     tracks: Mutex<HashMap<u32, (u32, Arc<crate::tracks::UserTrack>)>>,
     next_id: AtomicU32,
+    /// annotation changes that can be undone and redone: genome id -> (earlier states, undone states)
+    history: Mutex<HashMap<u32, (Vec<Arc<LoadedGenome>>, Vec<Arc<LoadedGenome>>)>>,
 }
 
 // ---------- JSON shapes ----------
@@ -595,6 +597,30 @@ const MAX_SEQUENCE: u64 = 4_000_000;
 const MAX_FEATURE_SEQ: usize = 500_000;
 
 impl State {
+    /// Make `lg` the current state of its genome: variant effects and read counts follow the genes.
+    fn install(&self, lg: Arc<LoadedGenome>, fid: Option<u32>) -> Value {
+        let id = lg.id;
+        self.genomes.lock().unwrap().insert(id, lg.clone());
+        for (gid, t) in self.tracks.lock().unwrap().values_mut() {
+            if *gid == id {
+                if let crate::tracks::TrackData::Variants { items } = &t.data {
+                    let mut items = items.clone();
+                    crate::tracks::annotate(&mut items, &lg.genome, &lg.count_model);
+                    let mut nt = (**t).clone();
+                    nt.data = crate::tracks::TrackData::Variants { items };
+                    *t = Arc::new(nt);
+                }
+            }
+        }
+        let list: Vec<Arc<Sample>> = self.samples.lock().unwrap().values().filter(|s| s.genome_id == id).cloned().collect();
+        for smp in list {
+            *smp.state.lock().unwrap() = bam::ScanState::Running;
+            bam::spawn_scan(smp, lg.clone());
+        }
+        let (undo, redo) = self.history.lock().unwrap().get(&id).map_or((0, 0), |h| (h.0.len(), h.1.len()));
+        json!({"genome": genome_info(&lg), "featureId": fid, "canUndo": undo > 0, "canRedo": redo > 0})
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -651,6 +677,7 @@ impl State {
             "close_genome" => {
                 let a: GenomeArg = parse(args)?;
                 self.genomes.lock().unwrap().remove(&a.genome_id);
+                self.history.lock().unwrap().remove(&a.genome_id);
                 self.samples.lock().unwrap().retain(|_, s| {
                     if s.genome_id == a.genome_id {
                         s.cancel();
@@ -1079,26 +1106,54 @@ impl State {
                     _ => (crate::edit::delete_feature(&g.genome, a.feature_id.ok_or("feature missing")?)?, None),
                 };
                 let lg = Arc::new(LoadedGenome::new(a.genome_id, ng));
-                self.genomes.lock().unwrap().insert(a.genome_id, lg.clone());
-                // variant effects depend on the genes: recompute them
-                for (gid, t) in self.tracks.lock().unwrap().values_mut() {
-                    if *gid == a.genome_id {
-                        if let crate::tracks::TrackData::Variants { items } = &t.data {
-                            let mut items = items.clone();
-                            crate::tracks::annotate(&mut items, &lg.genome, &lg.count_model);
-                            let mut nt = (**t).clone();
-                            nt.data = crate::tracks::TrackData::Variants { items };
-                            *t = Arc::new(nt);
-                        }
+                {
+                    let mut h = self.history.lock().unwrap();
+                    let e = h.entry(a.genome_id).or_default();
+                    e.0.push(g.clone());
+                    if e.0.len() > 50 {
+                        e.0.remove(0);
                     }
+                    e.1.clear();
                 }
-                // counts follow the features: read the BAM files again with their settings
-                let list: Vec<Arc<Sample>> = self.samples.lock().unwrap().values().filter(|s| s.genome_id == a.genome_id).cloned().collect();
-                for smp in list {
-                    *smp.state.lock().unwrap() = bam::ScanState::Running;
-                    bam::spawn_scan(smp, lg.clone());
+                Ok(self.install(lg, fid))
+            }
+            "undo_edit" | "redo_edit" => {
+                let a: GenomeArg = parse(args)?;
+                let now = self.get(a.genome_id)?;
+                let lg = {
+                    let mut h = self.history.lock().unwrap();
+                    let e = h.entry(a.genome_id).or_default();
+                    let (from, to) = if cmd == "undo_edit" { (&mut e.0, &mut e.1) } else { (&mut e.1, &mut e.0) };
+                    let lg = from.pop().ok_or(if cmd == "undo_edit" { "nothing to undo" } else { "nothing to redo" })?;
+                    to.push(now);
+                    lg
+                };
+                Ok(self.install(lg, None))
+            }
+            "genome_summary" => {
+                let a: GenomeArg = parse(args)?;
+                Ok(genome_summary(&*self.get(a.genome_id)?))
+            }
+            "export_set" => {
+                let a: ExportSetArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let (text, count) = export_set(&g, &a)?;
+                match a.path {
+                    Some(p) if !p.is_empty() => {
+                        std::fs::write(&p, text).map_err(|e| format!("cannot write '{}': {}", p, e))?;
+                        Ok(json!({ "count": count }))
+                    }
+                    _ => Ok(json!({ "text": text, "count": count })),
                 }
-                Ok(json!({"genome": genome_info(&lg), "featureId": fid}))
+            }
+            "db_search" => {
+                let a: DbSearchArg = parse(args)?;
+                let g = self.get(a.genome_id)?;
+                let other = match a.target_genome {
+                    Some(id) => Some(self.get(id)?),
+                    None => None,
+                };
+                db_search(&g, &a, other.as_deref())
             }
             "export_genbank" => {
                 let a: EditArg = parse(args)?;
@@ -2049,4 +2104,373 @@ fn today() -> (u32, u32, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     (y as u32, m as u32, d as u32)
+}
+
+// ---------- exports of whole sets ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportSetArg {
+    genome_id: u32,
+    /// genes | cds | proteins | intergenic | upstream | gff3
+    what: String,
+    /// bases before each gene (upstream), default 300
+    #[serde(default)]
+    length: Option<u64>,
+    /// shortest intergenic region kept, default 1
+    #[serde(default)]
+    min_length: Option<u64>,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+fn wrap(out: &mut String, seq: &[u8]) {
+    for c in seq.chunks(60) {
+        out.push_str(std::str::from_utf8(c).unwrap_or(""));
+        out.push('\n');
+    }
+}
+
+fn tag_of(f: &crate::model::Feature) -> String {
+    f.qualifier("locus_tag").filter(|t| !t.is_empty()).map(str::to_string).unwrap_or_else(|| f.name.replace(' ', "_"))
+}
+
+fn export_set(g: &LoadedGenome, a: &ExportSetArg) -> Result<(String, usize), String> {
+    use crate::model::Strand;
+    let gn = &g.genome;
+    let fasta = |ids: Vec<u32>, protein: bool| -> Result<(String, usize), String> {
+        let v = features_fasta(g, &ids, protein, 60)?;
+        Ok((v["fasta"].as_str().unwrap_or("").to_string(), v["count"].as_u64().unwrap_or(0) as usize))
+    };
+    let cds = || gn.features.iter().filter(|f| f.kind == "CDS").map(|f| f.id).collect::<Vec<u32>>();
+    match a.what.as_str() {
+        "genes" => fasta(g.count_model.features.clone(), false),
+        "cds" => fasta(cds(), false),
+        "proteins" => fasta(cds(), true),
+        "gff3" => Ok((crate::edit::gff3(gn), gn.features.len())),
+        "intergenic" | "upstream" => {
+            if gn.records.iter().all(|r| r.sequence.is_empty()) {
+                return Err("this file has no sequence".into());
+            }
+            let mut out = String::new();
+            let mut n = 0;
+            let mut by_rec: Vec<Vec<&crate::model::Feature>> = vec![Vec::new(); gn.records.len()];
+            for &fid in &g.count_model.features {
+                let f = &gn.features[fid as usize];
+                by_rec[f.record as usize].push(f);
+            }
+            let sign = |f: &crate::model::Feature| if f.location.strand() == Strand::Reverse { '-' } else { '+' };
+            for (ri, genes) in by_rec.iter_mut().enumerate() {
+                let rec = &gn.records[ri];
+                if rec.sequence.is_empty() {
+                    continue;
+                }
+                let len = rec.sequence.len() as u64;
+                genes.sort_by_key(|f| f.location.min_start());
+                if a.what == "upstream" {
+                    let l = a.length.unwrap_or(300).clamp(1, 5000);
+                    for f in genes.iter() {
+                        let rev = f.location.strand() == Strand::Reverse;
+                        let (s, e) = if rev { (f.location.max_end().min(len), (f.location.max_end() + l).min(len)) } else { (f.location.min_start().saturating_sub(l), f.location.min_start().min(len)) };
+                        if e <= s {
+                            continue;
+                        }
+                        let sq = &rec.sequence[s as usize..e as usize];
+                        let sq = if rev { seq::reverse_complement(sq) } else { sq.to_vec() };
+                        out.push_str(&format!(">{}_upstream {} {} [{}:{}-{}({}), {} bp before the start, 5'->3' as the gene]\n", tag_of(f), f.qualifier("gene").unwrap_or(""), f.qualifier("product").unwrap_or(""), rec.name, s + 1, e, sign(f), e - s));
+                        wrap(&mut out, &sq);
+                        n += 1;
+                    }
+                } else {
+                    let min = a.min_length.unwrap_or(1).max(1);
+                    let mut end = 0u64;
+                    let mut left: Option<&crate::model::Feature> = None;
+                    let name = |f: Option<&crate::model::Feature>| f.map_or("start of the sequence".to_string(), |f| format!("{}({})", tag_of(f), sign(f)));
+                    let mut emit = |s: u64, e: u64, l: Option<&crate::model::Feature>, r: Option<&crate::model::Feature>, out: &mut String| {
+                        if e > s && e - s >= min {
+                            out.push_str(&format!(">IGR_{}_{}_{} between {} and {} [{} bp]\n", rec.name, s + 1, e, name(l), r.map_or("end of the sequence".to_string(), |f| format!("{}({})", tag_of(f), sign(f))), e - s));
+                            wrap(out, &rec.sequence[s as usize..e as usize]);
+                            n += 1;
+                        }
+                    };
+                    for f in genes.iter() {
+                        emit(end, f.location.min_start().min(len), left, Some(f), &mut out);
+                        if f.location.max_end() > end {
+                            end = f.location.max_end().min(len);
+                            left = Some(f);
+                        }
+                    }
+                    emit(end, len, left, None, &mut out);
+                }
+            }
+            Ok((out, n))
+        }
+        _ => Err("unknown export".into()),
+    }
+}
+
+// ---------- genes against a database of the user, or against another genome ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DbSearchArg {
+    genome_id: u32,
+    /// features to search (empty = all CDS for proteins, all genes for DNA)
+    #[serde(default)]
+    ids: Vec<u32>,
+    /// FASTA file of the database, or its text
+    #[serde(default)]
+    db_path: Option<String>,
+    #[serde(default)]
+    db_fasta: Option<String>,
+    /// instead of a file: the proteins of another open genome
+    #[serde(default)]
+    target_genome: Option<u32>,
+    /// also search backwards and mark reciprocal best hits (with target_genome)
+    #[serde(default)]
+    reciprocal: bool,
+    #[serde(default)]
+    evalue: Option<f64>,
+    /// percent
+    #[serde(default)]
+    min_identity: Option<f64>,
+    /// percent of the query covered by the alignment
+    #[serde(default)]
+    min_coverage: Option<f64>,
+    #[serde(default)]
+    max_hits: Option<usize>,
+}
+
+fn in_threads<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(2, |x| x.get()).min(12);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out: Mutex<Vec<Option<T>>> = Mutex::new((0..n).map(|_| None).collect());
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| loop {
+                let k = next.fetch_add(1, Ordering::SeqCst);
+                if k >= n {
+                    break;
+                }
+                let v = f(k);
+                out.lock().unwrap()[k] = Some(v);
+            });
+        }
+    });
+    out.into_inner().unwrap().into_iter().map(|x| x.unwrap()).collect()
+}
+
+fn db_search(g: &LoadedGenome, a: &DbSearchArg, other: Option<&LoadedGenome>) -> Result<Value, String> {
+    use crate::homology as h;
+    let max_e = a.evalue.unwrap_or(1e-30).max(0.0);
+    let (min_id, min_cov) = (a.min_identity.unwrap_or(0.0), a.min_coverage.unwrap_or(0.0));
+    let max_hits = a.max_hits.unwrap_or(5).clamp(1, 50);
+    // the database: names, descriptions, and either proteins or DNA
+    let mut names: Vec<(String, String)> = Vec::new();
+    let own: h::ProteinDb;
+    let mut dna: Vec<Vec<u8>> = Vec::new();
+    let (pdb, db_name): (Option<&h::ProteinDb>, String) = if let Some(o) = other {
+        let db = protein_db(o);
+        names = db.ids.iter().map(|&i| { let f = &o.genome.features[i as usize]; (tag_of(f), f.qualifier("product").unwrap_or("").to_string()) }).collect();
+        (Some(db), o.genome.name.clone())
+    } else {
+        let text = match (&a.db_path, &a.db_fasta) {
+            (Some(p), _) if !p.is_empty() => String::from_utf8_lossy(&std::fs::read(p).map_err(|e| format!("cannot read '{}': {}", p, e))?).into_owned(),
+            (_, Some(t)) => t.clone(),
+            _ => return Err("choose a FASTA file to search".into()),
+        };
+        let entries = h::parse_fasta(&text);
+        if entries.is_empty() {
+            return Err("no sequence found: the database must be a FASTA file".into());
+        }
+        let is_dna = entries.iter().take(50).all(|e| h::looks_like_dna(&e.1));
+        let mut items = Vec::new();
+        for (name, sq) in entries {
+            let mut parts = name.splitn(2, char::is_whitespace);
+            let id = parts.next().unwrap_or("").to_string();
+            let desc = parts.next().unwrap_or("").trim().to_string();
+            // (ProteinDb drops proteins shorter than 5: keep the names aligned with what it keeps)
+            if is_dna {
+                dna.push(h::encode_dna(sq.as_bytes()));
+                names.push((id, desc));
+            } else if sq.trim_end_matches('*').len() >= 5 {
+                items.push((names.len() as u32, sq));
+                names.push((id, desc));
+            }
+        }
+        let label = a.db_path.as_deref().and_then(|p| p.rsplit(['/', '\\']).next()).unwrap_or("pasted sequences").to_string();
+        if is_dna {
+            (None, label)
+        } else {
+            own = h::ProteinDb::build(items);
+            (Some(&own), label)
+        }
+    };
+    let protein = pdb.is_some();
+    if protein && pdb.unwrap().ids.is_empty() || !protein && dna.is_empty() {
+        return Err("the database has no usable sequence".into());
+    }
+    let ids: Vec<u32> = if a.ids.is_empty() {
+        if protein { g.genome.features.iter().filter(|f| f.kind == "CDS").map(|f| f.id).collect() } else { g.count_model.features.clone() }
+    } else {
+        a.ids.iter().copied().filter(|&i| (i as usize) < g.genome.features.len()).collect()
+    };
+    let query = |fid: u32| -> String {
+        let f = &g.genome.features[fid as usize];
+        let rec = &g.genome.records[f.record as usize];
+        let nt = if rec.sequence.is_empty() { Vec::new() } else { seq::extract(&rec.sequence, &f.location) };
+        if protein { feature_protein(f, &nt).0.trim_end_matches('*').to_string() } else { String::from_utf8_lossy(&nt).into_owned() }
+    };
+    let dbs_dna = [dna];
+    let slen = |t: usize| if protein { pdb.unwrap().seqs[t].len() } else { dbs_dna[0][t].len() };
+    let found: Vec<(usize, Vec<h::Hit>)> = in_threads(ids.len(), |k| {
+        let q = query(ids[k]);
+        if q.is_empty() {
+            return (0, Vec::new());
+        }
+        // ask for more than is shown: identity and coverage are applied afterwards
+        let hits = if protein { h::search_protein(&h::encode_protein(q.as_bytes()), &[pdb.unwrap()], max_e, max_hits * 4) } else { h::search_dna(&h::encode_dna(q.as_bytes()), &dbs_dna, max_e, max_hits * 4) };
+        (q.len(), hits)
+    });
+    // reciprocal best hits: the best hit of each database protein among the proteins of this genome
+    let back: Option<Vec<Option<u32>>> = match (other, a.reciprocal, pdb) {
+        (Some(o), true, Some(db)) => {
+            let mine = protein_db(g);
+            let _ = o;
+            Some(in_threads(db.seqs.len(), |t| h::search_protein(&db.seqs[t], &[mine], max_e, 1).first().map(|x| mine.ids[x.target])))
+        }
+        _ => None,
+    };
+    let mut rows = Vec::new();
+    let (mut with_hit, mut queried) = (0usize, 0usize);
+    for (k, (qlen, hits)) in found.into_iter().enumerate() {
+        let f = &g.genome.features[ids[k] as usize];
+        if qlen == 0 {
+            continue;
+        }
+        queried += 1;
+        let mut list = Vec::new();
+        for x in hits {
+            let al = x.aln.length.max(1) as f64;
+            let ident = 100.0 * x.aln.identities as f64 / al;
+            let qcov = 100.0 * (x.aln.q_end - x.aln.q_start) as f64 / qlen as f64;
+            if ident < min_id || qcov < min_cov || list.len() >= max_hits {
+                continue;
+            }
+            let t = if protein { pdb.unwrap().ids[x.target] as usize } else { x.target };
+            let (name, desc) = if other.is_some() { names[x.target].clone() } else { names[t].clone() };
+            let sl = slen(x.target);
+            list.push(json!({
+                "hit": name, "description": desc, "identity": ident, "alnLen": x.aln.length,
+                "mismatches": x.aln.length - x.aln.identities - x.aln.gaps, "gaps": x.aln.gaps,
+                "qStart": x.aln.q_start + 1, "qEnd": x.aln.q_end, "sStart": x.aln.s_start + 1, "sEnd": x.aln.s_end,
+                "qCov": qcov, "sCov": 100.0 * (x.aln.s_end - x.aln.s_start) as f64 / sl.max(1) as f64, "subjectLen": sl,
+                "evalue": x.evalue, "bits": x.bits, "strand": x.strand,
+                "reciprocal": back.as_ref().map(|b| b[x.target] == Some(f.id)),
+                "hitFeature": other.map(|_| pdb.unwrap().ids[x.target]),
+            }));
+        }
+        with_hit += !list.is_empty() as usize;
+        rows.push(json!({
+            "id": f.id, "label": tag_of(f), "gene": f.qualifier("gene").unwrap_or(""), "product": f.qualifier("product").unwrap_or(""),
+            "length": qlen, "hits": list,
+        }));
+    }
+    Ok(json!({
+        "rows": rows, "queried": queried, "withHit": with_hit, "molecule": if protein { "protein" } else { "dna" },
+        "database": { "name": db_name, "sequences": names.len(), "letters": if protein { pdb.unwrap().total } else { dbs_dna[0].iter().map(|x| x.len() as u64).sum() } },
+        "settings": { "evalue": max_e, "minIdentity": min_id, "minCoverage": min_cov },
+    }))
+}
+
+/// General features of a genome, for the overview and its report.
+fn genome_summary(g: &LoadedGenome) -> Value {
+    let gn = &g.genome;
+    let total: u64 = gn.records.iter().map(|r| r.length).sum();
+    let (mut gc, mut acgt) = (0u64, 0u64);
+    let mut records = Vec::new();
+    let mut coding = 0u64;
+    for (ri, r) in gn.records.iter().enumerate() {
+        let (mut c, mut n) = (0u64, 0u64);
+        for &b in &r.sequence {
+            match b {
+                b'G' | b'C' => {
+                    c += 1;
+                    n += 1;
+                }
+                b'A' | b'T' => n += 1,
+                _ => {}
+            }
+        }
+        gc += c;
+        acgt += n;
+        // bases covered by at least one gene
+        let mut spans: Vec<(u64, u64)> = g.count_model.features.iter().enumerate().filter(|(_, &f)| gn.features[f as usize].record as usize == ri).flat_map(|(i, _)| g.count_model.spans[i].iter().copied()).collect();
+        spans.sort_unstable();
+        let (mut cov, mut end) = (0u64, 0u64);
+        for (a, b) in spans {
+            cov += b.saturating_sub(a.max(end));
+            end = end.max(b);
+        }
+        coding += cov;
+        let genes = g.count_model.features.iter().filter(|&&f| gn.features[f as usize].record as usize == ri).count();
+        records.push(json!({ "name": r.name, "description": r.definition, "length": r.length, "circular": r.circular,
+            "gc": if n > 0 { Some(100.0 * c as f64 / n as f64) } else { None }, "genes": genes, "coding": if r.length > 0 { 100.0 * cov as f64 / r.length as f64 } else { 0.0 } }));
+    }
+    let mut lens: Vec<u64> = gn.records.iter().map(|r| r.length).collect();
+    lens.sort_unstable_by(|a, b| b.cmp(a));
+    let mut acc = 0;
+    let n50 = lens.iter().find(|&&l| { acc += l; acc * 2 >= total }).copied().unwrap_or(0);
+    let count = |k: &str| gn.features.iter().filter(|f| f.kind == k).count();
+    let cds: Vec<&crate::model::Feature> = gn.features.iter().filter(|f| f.kind == "CDS").collect();
+    let cds_len: Vec<u64> = cds.iter().map(|f| f.location.spliced_len()).collect();
+    let mut sorted = cds_len.clone();
+    sorted.sort_unstable();
+    let named = |pat: &[&str]| cds.iter().filter(|f| { let p = f.qualifier("product").unwrap_or("").to_lowercase(); pat.iter().any(|x| p.contains(x)) }).count();
+    let mut kinds: Vec<(String, usize)> = {
+        let mut m: HashMap<&str, usize> = HashMap::new();
+        for f in &gn.features {
+            *m.entry(f.kind.as_str()).or_default() += 1;
+        }
+        m.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+    };
+    kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let has_seq = acgt > 0;
+    let usage = if has_seq && !cds.is_empty() { Some(crate::codons::codon_usage(gn, &g.count_model, 11)) } else { None };
+    json!({
+        "name": gn.name, "format": gn.format, "totalLength": total, "records": records, "n50": n50, "largest": lens.first().copied().unwrap_or(0),
+        "gc": if has_seq { Some(100.0 * gc as f64 / acgt as f64) } else { None },
+        "genes": g.count_model.features.len(), "cds": cds.len(), "rrna": count("rRNA"), "trna": count("tRNA"), "tmrna": count("tmRNA"),
+        "ncrna": count("ncRNA") + count("misc_RNA"), "pseudo": gn.features.iter().filter(|f| f.is_pseudo() && (f.kind == "CDS" || (f.kind == "gene" && !f.has_child))).count(),
+        "coding": if total > 0 { 100.0 * coding as f64 / total as f64 } else { 0.0 },
+        "genesPerKb": if total > 0 { 1000.0 * g.count_model.features.len() as f64 / total as f64 } else { 0.0 },
+        "cdsMean": if cds_len.is_empty() { 0.0 } else { cds_len.iter().sum::<u64>() as f64 / cds_len.len() as f64 },
+        "cdsMedian": sorted.get(sorted.len() / 2).copied().unwrap_or(0), "cdsShortest": sorted.first().copied().unwrap_or(0), "cdsLongest": sorted.last().copied().unwrap_or(0),
+        "hypothetical": named(&["hypothetical", "uncharacterized", "unknown function", "duf"]),
+        "plusStrand": g.count_model.features.iter().filter(|&&f| gn.features[f as usize].location.strand() != crate::model::Strand::Reverse).count(),
+        "kinds": kinds,
+        "codons": usage.as_ref().map(|u| json!({ "gc3": u.mean_gc3, "cai": u.mean_cai, "enc": u.mean_enc, "reference": u.reference_set, "table": u.table,
+            "starts": start_codons(gn, &cds), "stops": stop_codons(gn, &cds) })),
+    })
+}
+
+fn edge_codons(gn: &crate::model::Genome, cds: &[&crate::model::Feature], last: bool) -> Vec<(String, usize)> {
+    let mut m: HashMap<String, usize> = HashMap::new();
+    for f in cds.iter().filter(|f| !f.is_pseudo() && !(if last { f.location.partial3 } else { f.location.partial5 })) {
+        let s = seq::extract(&gn.records[f.record as usize].sequence, &f.location);
+        if s.len() >= 6 && s.len() % 3 == 0 {
+            let c = if last { &s[s.len() - 3..] } else { &s[..3] };
+            *m.entry(String::from_utf8_lossy(c).into_owned()).or_default() += 1;
+        }
+    }
+    let mut v: Vec<(String, usize)> = m.into_iter().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v.truncate(6);
+    v
+}
+fn start_codons(gn: &crate::model::Genome, cds: &[&crate::model::Feature]) -> Vec<(String, usize)> {
+    edge_codons(gn, cds, false)
+}
+fn stop_codons(gn: &crate::model::Genome, cds: &[&crate::model::Feature]) -> Vec<(String, usize)> {
+    edge_codons(gn, cds, true)
 }

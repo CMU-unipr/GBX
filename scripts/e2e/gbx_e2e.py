@@ -605,6 +605,79 @@ with sync_playwright() as p:
         assert pg.locator('.gtab').count() == 0, 'one genome left: no tab strip'
     run(pg, 'several genomes in tabs: switch and close', genome_tabs)
 
+    def export_all():
+        pg.locator('button.toggle', has_text='Export').click(); pg.wait_for_timeout(500)
+        dlg = pg.locator('dialog[open]')
+        with pg.expect_download() as d:
+            dlg.locator('button', has_text='All proteins').click()
+        faa = os.path.join(args.out, 'all_proteins.faa'); d.value.save_as(faa)
+        text = open(faa).read()
+        assert text.count('>') > 20 and '*' not in text, text.count('>')
+        with pg.expect_download() as d:
+            dlg.locator('button', has_text='Regions before each gene').click()
+        up = os.path.join(args.out, 'upstream.fna'); d.value.save_as(up)
+        assert open(up).read().count('>') > 20
+        with pg.expect_download() as d:
+            dlg.locator('button', has_text='Annotation, GFF3').click()
+        gff = os.path.join(args.out, 'annotation.gff3'); d.value.save_as(gff)
+        assert open(gff).read().startswith('##gff-version 3')
+        with pg.expect_download(timeout=60000) as d:
+            dlg.locator('button', has_text='Genome report (PDF)').click()
+        pdf = os.path.join(args.out, 'genome_report.pdf'); d.value.save_as(pdf)
+        assert open(pdf, 'rb').read(5) == b'%PDF-' and os.path.getsize(pdf) > 20000
+        pg.screenshot(path=os.path.join(args.out, 'export.png'))
+        dlg.locator('button.primary', has_text='Close').click(); pg.wait_for_timeout(300)
+    run(pg, 'export: proteins, upstream regions, GFF3, genome report', export_all)
+
+    def db_search():
+        pg.keyboard.press('Control+k'); pg.wait_for_timeout(300)
+        pg.keyboard.type('my database'); pg.wait_for_timeout(300); pg.keyboard.press('Enter'); pg.wait_for_timeout(600)
+        dlg = pg.locator('dialog[open]')
+        src = open(os.path.join(args.out, 'all_proteins.faa')).read().split('>')[1:11]
+        db = os.path.join(args.out, 'my_db.faa'); open(db, 'w').write(''.join('>' + x for x in src))
+        dlg.locator('input[type=file]').set_input_files(db); pg.wait_for_timeout(400)
+        dlg.locator('button.primary', has_text='Search').click()
+        expect(dlg.locator('b', has_text='genes have a hit')).to_be_visible(timeout=240000)
+        n = int(dlg.locator('b', has_text='genes have a hit').inner_text().split()[0].replace(',', ''))
+        assert 10 <= n <= 43, n
+        assert '100.0%' in dlg.locator('tbody tr').first.inner_text()
+        pg.screenshot(path=os.path.join(args.out, 'db_search.png'))
+        with pg.expect_download() as d:
+            dlg.locator('button', has_text='Save BLAST table').click()
+        tsv = os.path.join(args.out, 'hits.tsv'); d.value.save_as(tsv)
+        assert all(len(l.split('\t')) == 12 for l in open(tsv).read().strip().split('\n'))
+        with pg.expect_download() as d:
+            dlg.locator('button', has_text='Save as Excel').click()
+        assert d.value.suggested_filename.endswith('.xlsx')
+        dlg.locator('button', has_text='Select genes with a hit').click(); pg.wait_for_timeout(500)
+    run(pg, 'search the genes in a FASTA database', db_search)
+
+    def coords_undo():
+        pg.keyboard.press('Control+k'); pg.wait_for_timeout(300)
+        pg.keyboard.type('region by coordinates'); pg.wait_for_timeout(300); pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
+        dlg = pg.locator('dialog[open]')
+        dlg.locator('input').fill('5000-5600'); pg.wait_for_timeout(200)
+        assert '601 bp' in dlg.inner_text()
+        dlg.locator('button.primary').click(); pg.wait_for_timeout(800)
+        assert pg.locator('dialog[open]').count() == 0
+        expect(pg.get_by_text('601 bp', exact=True).first).to_be_visible()
+        assert pg.get_by_text('Design qPCR').count() >= 1
+        pg.screenshot(path=os.path.join(args.out, 'coords.png'))
+    run(pg, 'select a region by typed coordinates', coords_undo)
+
+    def undo_redo():
+        pg.get_by_role('button', name='Add feature here').click(); pg.wait_for_timeout(500)
+        pg.locator('button.primary', has_text='Add').last.click(); pg.wait_for_timeout(1500)
+        undo = pg.locator('footer.status button', has_text='Undo')
+        expect(undo).to_be_visible()
+        undo.click(); pg.wait_for_timeout(1500)
+        expect(pg.locator('footer.status button', has_text='Redo')).to_be_visible()
+        assert pg.locator('footer.status button', has_text='Undo').count() == 0
+        pg.keyboard.press('Control+y'); pg.wait_for_timeout(1500)
+        expect(pg.locator('footer.status button', has_text='Undo')).to_be_visible()
+        pg.keyboard.press('Control+z'); pg.wait_for_timeout(1200)
+    run(pg, 'undo and redo of an annotation change', undo_redo)
+
     pg.screenshot(path=os.path.join(args.out, 'final.png'))
     b.close()
 

@@ -1283,6 +1283,66 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
     ],
   },
   {
+    id: 'export',
+    group: 'Tools',
+    title: 'Exporting sequences, tables and the genome report',
+    summary: 'One window for every file about the whole genome: all genes, all proteins, regions between genes, tables, annotation and a PDF report.',
+    sections: [
+      {
+        heading: 'Where it is',
+        body: `Press **Export** at the top, or search "export" in Analysis. Each button saves one file for the whole genome. To save only some genes, tick them in the **Genes** list and use the buttons of the list.`,
+      },
+      {
+        heading: 'Sequences',
+        body: `**All genes, DNA**: one entry per gene, protein-coding and RNA genes. **All coding sequences**: only CDS. **All proteins**: the amino acids of every CDS; pseudogenes are left out. **Regions before each gene**: the DNA before the start of each gene, up to the length you choose (300 bp is a common choice), stopping at the previous gene; this is where promoters and binding sites of regulators usually are. **Regions between genes**: every stretch with no annotated gene. Every entry name says where the sequence comes from.`,
+      },
+      {
+        heading: 'Annotation and report',
+        body: `**GenBank** keeps everything, with your changes. **GFF3** is for other programs (IGV, JBrowse, featureCounts) and includes the sequence. The **Genome report (PDF)** lists size, GC content, number of sequences and N50, genes by type, coding density, CDS lengths, start and stop codons, codon use, and a map of the largest sequence. All numbers are counted from the annotation in your file: GBX does not predict genes or functions here.`,
+      },
+    ],
+  },
+  {
+    id: 'db-search',
+    group: 'Tools',
+    title: 'Searching the genes in your own database',
+    summary: 'Compare every gene of the genome with a FASTA file of yours, or with another open genome, and get the best hit per gene.',
+    sections: [
+      {
+        heading: 'How to use it',
+        body: `Search "database" in Analysis. Choose **My FASTA file** (many sequences in one file; proteins or DNA, GBX recognises which) or **Another open genome**. Press **Search**. Everything runs on this computer: nothing is sent online. With a protein file the proteins of the genome are compared; with a DNA file the DNA of the genes. If you ticked some genes first, you can search only those.`,
+      },
+      {
+        heading: 'Thresholds',
+        body: `**E-value** is the number of matches this good expected by chance: smaller is stricter. The default, 1e-30, keeps only clear homologs; 1e-5 is a common loose choice. **Identity** is the share of identical positions in the alignment. **Gene covered** is the share of your gene that is aligned: asking for 70% or more avoids hits that share only one domain.`,
+      },
+      {
+        heading: 'Results',
+        body: `One row per gene with its **best hit**; "+2" opens the next hits (up to 5). **Save as Excel** writes four sheets: best hit per gene, all hits, genes without hit, settings. **Save BLAST table** writes the 12 standard columns (outfmt 6) for other programs. **Select genes with a hit** ticks them in the Genes list and highlights them in the view.`,
+      },
+      {
+        heading: 'Comparing two genomes',
+        body: `With **Another open genome**, a gene is called **shared** when it and its hit choose each other as best hit in both directions (reciprocal best hit), the usual quick way to pair orthologs. Genes without a clear partner include unique genes and members of gene families. To list the genes found only in the other genome, switch to it and run the search from there.`,
+      },
+      {
+        heading: 'Limits',
+        body: `The search is built into GBX (seeded Smith-Waterman, BLOSUM62 for proteins); scores and E-values follow the same statistics as BLAST but can differ slightly. A similar sequence suggests a similar function, it does not prove it. DNA translated against proteins (blastx) is not available yet.`,
+      },
+    ],
+  },
+  {
+    id: 'undo',
+    group: 'Tools',
+    title: 'Undo and redo of annotation changes',
+    summary: 'Every feature you add, change or delete can be undone.',
+    sections: [
+      {
+        heading: 'How',
+        body: `Press **Ctrl+Z** (⌘Z on Mac) or the **Undo** button at the bottom; **Ctrl+Y** or Ctrl+Shift+Z does the change again. Up to 50 changes per genome are remembered until the genome is closed. Read counts are recomputed after each step. Select a region by typing coordinates with "coordinates" in Analysis.`,
+      },
+    ],
+  },
+  {
     id: 'check-primers',
     group: 'Tools',
     title: 'Checking primers you already have',

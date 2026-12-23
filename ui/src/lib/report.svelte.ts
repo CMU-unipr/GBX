@@ -382,3 +382,81 @@ export const exportGeneReport = (d: FeatureDetail) => guard(async () => {
   if (d.nucleotides) { p.h(`DNA of the gene, ${num(d.length)} nt, 5′→3′`); p.mono(block(d.nucleotides)); if (d.nucleotidesTruncated) p.p('Only the first part of the sequence is printed.', { size: 8 }); }
   await finish(p, `${tag}_gene_sheet`);
 });
+
+// ---------- the whole genome ----------
+
+interface GenomeSummary {
+  name: string; totalLength: number; n50: number; largest: number; gc: number | null; genes: number; cds: number; rrna: number; trna: number; tmrna: number; ncrna: number; pseudo: number;
+  coding: number; genesPerKb: number; cdsMean: number; cdsMedian: number; cdsShortest: number; cdsLongest: number; hypothetical: number; plusStrand: number; kinds: [string, number][];
+  records: { name: string; description: string; length: number; circular: boolean; gc: number | null; genes: number; coding: number }[];
+  codons: { gc3: number; cai: number; enc: number; reference: string; table: number; starts: [string, number][]; stops: [string, number][] } | null;
+}
+
+export const exportGenomeReport = () => guard(async () => {
+  const g = app.genome!;
+  const s = await call<GenomeSummary>('genome_summary', { genomeId: g.id });
+  const p = await start('Genome report', `${g.name} · ${today()} · GBX ${__APP_VERSION__}`);
+  const pct = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)}%`);
+  const share = (n: number, of: number) => (of ? `${num(n)} (${((100 * n) / of).toFixed(1)}%)` : num(n));
+  p.h('In short');
+  p.table([{ title: 'Feature', w: 60 }, { title: 'Value', w: 60 }], [
+    ['Total length', `${num(s.totalLength)} bp`],
+    ['Sequences (chromosomes, plasmids or contigs)', num(s.records.length)],
+    ...(s.records.length > 1 ? [['Largest sequence', `${num(s.largest)} bp`], ['N50 (half of the genome is in sequences at least this long)', `${num(s.n50)} bp`]] : []),
+    ['GC content', pct(s.gc)],
+    ['Genes', num(s.genes)],
+    ['Protein-coding genes (CDS)', num(s.cds)],
+    ['rRNA / tRNA / tmRNA / other RNA genes', `${num(s.rrna)} / ${num(s.trna)} / ${num(s.tmrna)} / ${num(s.ncrna)}`],
+    ['Pseudogenes', num(s.pseudo)],
+    ['Part of the genome covered by genes (coding density)', pct(s.coding)],
+    ['Genes per 1,000 bp', s.genesPerKb.toFixed(2)],
+    ['Genes on the forward strand', share(s.plusStrand, s.genes)],
+    ['CDS length: mean / median / shortest / longest', `${num(Math.round(s.cdsMean))} / ${num(s.cdsMedian)} / ${num(s.cdsShortest)} / ${num(s.cdsLongest)} bp`],
+    ['CDS with no known function in the annotation (hypothetical, DUF, uncharacterized)', share(s.hypothetical, s.cds)],
+  ]);
+
+  // map of the largest sequence
+  const ri = s.records.reduce((b, r, i) => (r.length > s.records[b].length ? i : b), 0), rec = s.records[ri];
+  const feats = (await call<{ features: FeatureLite[] }>('get_features', { genomeId: g.id, record: ri, start: 0, end: rec.length, limit: 200000 })).features.filter((f) => f.kind !== 'source' && f.kind !== 'gene');
+  if (feats.length && rec.length > 0) {
+    p.h(`Map of ${rec.name}`, 250);
+    p.figures(230, [{ caption: `${rec.circular ? 'Circular' : 'Linear'} sequence of ${num(rec.length)} bp, position 1 at the top, clockwise. Outer ring: genes on the forward strand; inner ring: genes on the reverse strand. Colours as in the genome view (RNA genes stand out).`, draw: (f) => {
+      const cx = f.ox + f.w / 2, cy = f.oy + f.h / 2, R = Math.min(f.w, f.h) / 2 - 16;
+      const pt = (pos: number, r: number) => { const a = (2 * Math.PI * pos) / rec.length - Math.PI / 2; return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const; };
+      const arc = (a: number, b: number, r: number, color: string, w: number) => {
+        const n = Math.max(1, Math.ceil(((b - a) / rec.length) * 360));
+        for (let i = 0; i < n; i++) { const [x1, y1] = pt(a + ((b - a) * i) / n, r), [x2, y2] = pt(a + ((b - a) * (i + 1)) / n, r); f.line(x1, y1, x2, y2, color, w); }
+      };
+      arc(0, rec.length, R - 5, LINE, 0.5);
+      for (const x of feats) arc(x.start, Math.max(x.end, x.start + rec.length / 2000), x.strand < 0 ? R - 10 : R, kindStyle(x.kind).fill, 7);
+      const stepBp = ticks(0, rec.length, 8);
+      for (const t of stepBp) if (t.v < rec.length * 0.97) { const [x1, y1] = pt(t.v, R + 5), [x2, y2] = pt(t.v, R + 9), [tx, ty] = pt(t.v, R - 26); f.line(x1, y1, x2, y2, MUTED, 0.6); f.text(t.v >= 1e6 ? `${(t.v / 1e6).toFixed(1)} Mb` : t.v >= 1e3 ? `${Math.round(t.v / 1e3)} kb` : String(t.v), tx, ty + 2, { size: 7, align: 'center', color: MUTED }); }
+      f.text(rec.name, cx, cy - 2, { size: 10, align: 'center', bold: true });
+      f.text(`${num(rec.length)} bp · GC ${pct(rec.gc)}`, cx, cy + 10, { size: 8, align: 'center', color: MUTED });
+    } }]);
+  }
+
+  if (s.records.length > 1) {
+    p.h('Sequences');
+    const list = [...s.records].sort((a, b) => b.length - a.length);
+    p.table([{ title: 'Name', w: 34 }, { title: 'Length (bp)', w: 20, right: true }, { title: 'Shape', w: 14 }, { title: 'GC', w: 12, right: true }, { title: 'Genes', w: 12, right: true }, { title: 'Covered by genes', w: 20, right: true }, { title: 'Description', w: 60 }],
+      list.slice(0, 60).map((r) => [r.name, num(r.length), r.circular ? 'circular' : 'linear', pct(r.gc), num(r.genes), pct(r.coding), r.description.slice(0, 70)]));
+    if (list.length > 60) p.p(`The 60 longest of ${num(list.length)} sequences are listed.`, { size: 8.5, color: MUTED });
+  }
+  p.h('Annotated features by type');
+  p.table([{ title: 'Type', w: 50 }, { title: 'Number', w: 20, right: true }], s.kinds.filter(([k]) => k !== 'source').map(([k, n]) => [`${kindStyle(k).label} (${k})`, num(n)]));
+  if (s.codons) {
+    const c = s.codons, list = (v: [string, number][]) => { const t = v.reduce((a, [, n]) => a + n, 0); return v.map(([k, n]) => `${k} ${((100 * n) / t).toFixed(1)}%`).join(', '); };
+    p.h('Codon use');
+    p.table([{ title: 'Measure', w: 70 }, { title: 'Value', w: 50 }], [
+      ['Start codons', list(c.starts)], ['Stop codons', list(c.stops)],
+      ['GC at the third codon position (mean of the genes)', `${(100 * c.gc3).toFixed(1)}%`.replace(/^(\d{3,})/, '$1')],
+      ['Effective number of codons (20 = one codon per amino acid, 61 = all used equally)', c.enc.toFixed(1)],
+      [`Codon adaptation index, mean (reference: ${c.reference})`, c.cai.toFixed(2)],
+      ['Genetic code', `table ${c.table}`],
+    ]);
+  }
+  p.h('How these numbers are obtained');
+  p.p(`Everything is counted from the annotation in the file (${g.name}); GBX does not predict or annotate genes here. A gene is one locus: features that share a locus tag count once. Coding density is the share of bases covered by at least one gene. Pseudogenes are features marked /pseudo or /pseudogene. "No known function" is read from the product text. The per-gene codon table is in Analysis > Codon usage.`, { size: 8.5, color: MUTED });
+  await finish(p, `${g.name}_genome_report`);
+});

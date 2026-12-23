@@ -39,6 +39,11 @@
   import { checker } from './lib/primers.svelte';
   import { exportRnaReport } from './lib/report.svelte';
   import BatchPrimers from './components/BatchPrimers.svelte';
+  import ExportDialog from './components/ExportDialog.svelte';
+  import DbSearch from './components/DbSearch.svelte';
+  import CoordsDialog from './components/CoordsDialog.svelte';
+  import { tools, history, undoEdit, redoEdit } from './lib/tools.svelte';
+  import { exportGenomeReport } from './lib/report.svelte';
   import SimilarPanel from './components/SimilarPanel.svelte';
   import { sim, simHooks } from './lib/homology.svelte';
   import { tabs, addTab, stashActive, activate, dropTab, closeInEngine, tabLabel, hasSnapshot } from './lib/genomes.svelte';
@@ -89,7 +94,7 @@
   let tracksOpen = $state(false);
   let commandPalette = $state<{ open: () => Promise<void>; isOpen: () => boolean }>();
   let focusLayout = $state<{ railOpen: boolean; tableOpen: boolean; detailOpen: boolean } | null>(null);
-  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'theme' | 'check-primers' | 'rna-report' | 'copy-coordinates' | 'tour' | 'check-update'; label: string; desc: string; aliases?: string[] }[] = [
+  const ANALYSES: { id: BottomTab | 'primers' | 'image' | 'genbank' | 'session-report' | 'theme' | 'check-primers' | 'rna-report' | 'copy-coordinates' | 'tour' | 'check-update' | 'export' | 'genome-report' | 'db-search' | 'coords' | 'undo'; label: string; desc: string; aliases?: string[] }[] = [
     { id: 'case-board', label: 'Project overview', desc: 'Project status: RNA-seq scans, evidence, follow-up notes and recent bookmarks', aliases: ['riepilogo', 'dashboard', 'case board'] },
     { id: 'check-update', label: 'Check for a new version', desc: 'Ask GitHub whether a newer GBX has been published', aliases: ['update', 'aggiornamento', 'aggiorna', 'nuova versione', 'versione'] },
     { id: 'tour', label: 'Guided tour', desc: 'A one-minute tour of the main areas of GBX', aliases: ['tour', 'introduzione', 'come si usa', 'help'] },
@@ -109,6 +114,11 @@
     { id: 'similar', label: 'Similar sequences (BLAST-like)', desc: 'Find genes similar to the chosen ones in this and the other open genomes, on this computer', aliases: ['blast', 'blastp', 'blastn', 'omologia', 'omologhi', 'ortologhi', 'paraloghi', 'similarity', 'homology'] },
     { id: 'primers', label: 'Design primers', desc: 'For qPCR, TaqMan or PCR: select a gene or a region, primers appear in the right panel', aliases: ['qpcr primers', 'pcr', 'taqman', 'oligo'] },
     { id: 'check-primers', label: 'Check my primers', desc: 'Tm, structures, sites and products on this genome of primers you already have', aliases: ['in silico pcr', 'controlla primer', 'primer blast'] },
+    { id: 'export', label: 'Export sequences and tables', desc: 'All genes, all proteins, regions between or before genes, gene table, GenBank, GFF3', aliases: ['esporta', 'multifasta', 'fasta', 'gff', 'gff3', 'intergenic', 'upstream', 'promoter regions', 'proteome', 'proteoma', 'download'] },
+    { id: 'genome-report', label: 'Genome report (PDF)', desc: 'Size, GC, genes by type, coding density, codon use and a map of the genome', aliases: ['statistics', 'statistiche', 'general features', 'n50', 'gc content', 'riassunto'] },
+    { id: 'db-search', label: 'Search the genes in my database', desc: 'Every gene against your FASTA file or another open genome: best hit per gene, shared and unique genes', aliases: ['blast', 'blastp', 'blastn', 'database', 'multifasta', 'best hit', 'reciprocal', 'ortologhi', 'orthologs', 'confronto genomi', 'compare genomes'] },
+    { id: 'coords', label: 'Select a region by coordinates', desc: 'Type the first and last base: sequence, translation and primers of that region', aliases: ['coordinate', 'region', 'regione', 'primer region', 'go to'] },
+    { id: 'undo', label: 'Undo the last annotation change', desc: 'Also with Ctrl+Z (⌘Z on Mac); Ctrl+Y or Ctrl+Shift+Z does it again', aliases: ['annulla', 'redo', 'ripeti'] },
     { id: 'rna-report', label: 'RNA-seq report (PDF)', desc: 'Samples, quality, plots, genes that change and methods of the current comparison', aliases: ['pdf', 'report', 'relazione'] },
     { id: 'theme', label: 'Switch light / dark look', desc: 'Also with the sun or moon button at the top right, or Shift+D', aliases: ['dark mode', 'light mode', 'tema scuro', 'tema chiaro', 'notte', 'night'] },
     { id: 'session-report', label: 'Export session provenance', desc: 'JSON with assembly, sample conditions, BAM audit and current DE settings' },
@@ -149,6 +159,11 @@
       return;
     }
     if (id === 'theme') return toggleTheme();
+    if (id === 'export') return void (tools.exportOpen = true);
+    if (id === 'genome-report') return void exportGenomeReport();
+    if (id === 'db-search') return void (tools.dbOpen = true);
+    if (id === 'coords') return void (tools.coordsOpen = true);
+    if (id === 'undo') return void undoEdit();
     if (id === 'session-report') {
       void exportSessionReport();
       return;
@@ -572,6 +587,13 @@
       return;
     }
     if (!typing && !mod && !e.altKey && e.key === 'D') return toggleTheme();
+    if (mod && !typing && !e.altKey && app.genome && !document.querySelector('dialog[open]')) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' || k === 'y') {
+        e.preventDefault();
+        return void (k === 'y' || e.shiftKey ? redoEdit() : undoEdit());
+      }
+    }
     if (typing || !app.genome || mod) return;
     const span = app.end - app.start;
     if (e.altKey && e.key === 'ArrowLeft') return historyBack();
@@ -728,6 +750,9 @@
 {#if app.genome}<FeatureMenu />{/if}
 {#if app.genome && geneTools.primers.length}<BatchPrimers />{/if}
 {#if app.genome && checker.open}<CheckPrimers />{/if}
+{#if app.genome && tools.exportOpen}<ExportDialog />{/if}
+{#if app.genome && tools.dbOpen}<DbSearch />{/if}
+{#if app.genome && tools.coordsOpen}<CoordsDialog />{/if}
 {#if app.message && app.messageKind === 'error'}
   <div class="toast-error" role="alert">
     <span>{app.message}</span>
@@ -775,6 +800,7 @@
     <BookmarksMenu />
     <PanelsMenu focus={focusLayout !== null} onfocus={toggleFocus} seqInDock={!seqPaneFits} onpreset={layoutPreset} />
     <button class="toggle" data-tour="analysis" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
+    <button class="toggle" onclick={() => (tools.exportOpen = true)} title="Save all genes, all proteins, tables, annotation or the genome report">Export</button>
     <CommandPalette bind:this={commandPalette} commands={ANALYSES} onchoose={(action) => runAnalysis(action.id)} />
     {:else}<div class="spacer"></div>{/if}
     <button class="guide-btn" data-tour="guide" class:on={app.help.open} onclick={() => (app.help.open ? (app.help.open = false) : openHelp(app.help.topic ?? 'getting-started'))} title="Guide: what every panel does and how to read the results (F1)">
@@ -979,6 +1005,8 @@
         <span class="num">View {num(app.start + 1)}–{num(app.end)} ({bp(app.end - app.start)})</span>
         {#if app.hoverPos !== null}<span class="num">Cursor {rec.name}:{num(Math.floor(app.hoverPos) + 1)}</span>{/if}
       {/if}
+      {#if history().undo}<button class="warnbtn" onclick={undoEdit} title="Undo the last annotation change (Ctrl+Z)">Undo</button>{/if}
+      {#if history().redo}<button class="warnbtn" onclick={redoEdit} title="Do the undone change again (Ctrl+Y)">Redo</button>{/if}
       {#if app.edits}
         <button class="warnbtn" onclick={exportGenbank} title="The annotation has changes not yet saved">{app.edits} unsaved annotation change{app.edits === 1 ? '' : 's'}: save GenBank</button>
       {/if}

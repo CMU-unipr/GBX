@@ -1,5 +1,6 @@
 // Annotation editing: add, change and delete features; save as GenBank.
 
+import { noteHistory } from './tools.svelte';
 import { call, isDesktop, saveText } from './api';
 import { app, notify, selectFeature } from './store.svelte';
 import { refreshSamples } from './samples.svelte';
@@ -35,7 +36,8 @@ export async function addFeature(e: FeatureEdit): Promise<boolean> {
   const g = app.genome;
   if (!g) return false;
   try {
-    const r = await call<{ genome: GenomeInfo; featureId: number }>('add_feature', { genomeId: g.id, ...e });
+    const r = await call<{ genome: GenomeInfo; featureId: number; canUndo?: boolean; canRedo?: boolean }>('add_feature', { genomeId: g.id, ...e });
+    noteHistory(r);
     applied(r.genome, r.featureId, `Added ${e.kind}`);
     return true;
   } catch (err) {
@@ -48,7 +50,8 @@ export async function updateFeature(featureId: number, e: FeatureEdit): Promise<
   const g = app.genome;
   if (!g) return false;
   try {
-    const r = await call<{ genome: GenomeInfo; featureId: number }>('update_feature', { genomeId: g.id, featureId, ...e });
+    const r = await call<{ genome: GenomeInfo; featureId: number; canUndo?: boolean; canRedo?: boolean }>('update_feature', { genomeId: g.id, featureId, ...e });
+    noteHistory(r);
     applied(r.genome, r.featureId, 'Feature changed');
     return true;
   } catch (err) {
@@ -61,7 +64,8 @@ export async function deleteFeature(featureId: number): Promise<boolean> {
   const g = app.genome;
   if (!g) return false;
   try {
-    const r = await call<{ genome: GenomeInfo }>('delete_feature', { genomeId: g.id, featureId });
+    const r = await call<{ genome: GenomeInfo; canUndo?: boolean; canRedo?: boolean }>('delete_feature', { genomeId: g.id, featureId });
+    noteHistory(r);
     applied(r.genome, null, 'Feature deleted');
     return true;
   } catch (err) {

@@ -239,6 +239,66 @@ pub fn genbank(g: &Genome, date: (u32, u32, u32)) -> String {
     out
 }
 
+/// The annotation as GFF3, with the sequence in a ##FASTA section.
+pub fn gff3(g: &Genome) -> String {
+    fn esc(s: &str) -> String {
+        let mut o = String::new();
+        for c in s.chars() {
+            match c {
+                ';' | '=' | '&' | ',' | '%' | '\t' | '\n' | '\r' => o.push_str(&format!("%{:02X}", c as u32)),
+                _ => o.push(c),
+            }
+        }
+        o
+    }
+    let mut out = String::from("##gff-version 3\n");
+    for r in &g.records {
+        out.push_str(&format!("##sequence-region {} 1 {}\n", r.name, r.length));
+    }
+    for r in &g.records {
+        for &fid in &r.features {
+            let f = &g.features[fid as usize];
+            if f.kind == "source" {
+                continue;
+            }
+            let strand = match f.location.strand() {
+                Strand::Forward => "+",
+                Strand::Reverse => "-",
+                Strand::Unknown => ".",
+            };
+            let mut attrs = vec![format!("ID={}_{}", f.kind, fid + 1)];
+            if !f.name.is_empty() {
+                attrs.push(format!("Name={}", esc(&f.name)));
+            }
+            for (k, v) in &f.qualifiers {
+                if matches!(k.as_str(), "translation" | "ID" | "Name" | "Parent" | "codon_start") {
+                    continue;
+                }
+                attrs.push(format!("{}={}", k, if v.is_empty() { "true".to_string() } else { esc(v) }));
+            }
+            let attrs = attrs.join(";");
+            // a CDS in several parts is written one line per part, with the phase of each
+            let mut done = f.qualifier("codon_start").and_then(|x| x.parse::<u64>().ok()).map_or(0, |x| (3 - (x.clamp(1, 3) - 1)) % 3);
+            for s in &f.location.spans {
+                let phase = if f.kind == "CDS" { ((3 - done % 3) % 3).to_string() } else { ".".to_string() };
+                out.push_str(&format!("{}\tGBX\t{}\t{}\t{}\t.\t{}\t{}\t{}\n", r.name, f.kind, s.start + 1, s.end, strand, phase, attrs));
+                done += s.end - s.start;
+            }
+        }
+    }
+    if g.records.iter().any(|r| !r.sequence.is_empty()) {
+        out.push_str("##FASTA\n");
+        for r in &g.records {
+            out.push_str(&format!(">{}\n", r.name));
+            for c in r.sequence.chunks(60) {
+                out.push_str(std::str::from_utf8(c).unwrap_or(""));
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
