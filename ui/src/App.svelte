@@ -1410,6 +1410,21 @@
     .welcome { grid-template-columns: minmax(0, 1fr); }
   }
   .welcome > .upd, .welcome > .does, .welcome > .dbcard { grid-column: 1 / -1; }
+  /* laptops: everything on the first page fits without scrolling */
+  @media (max-height: 860px) {
+    .empty { padding-top: 14px; padding-bottom: 14px; align-items: flex-start; }
+    .welcome { gap: 10px; }
+    .welcome .drop { padding: 18px 28px; }
+    .welcome .drop h1 { font-size: 30px; margin: 0 0 4px; }
+    .welcome .onboarding { padding: 14px 18px; gap: 6px; }
+    .does, .dbcard { padding: 10px 16px; }
+    .does h2, .dbcard h2 { margin-bottom: 5px; }
+    .does .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .does .tiles button { padding: 6px 10px; }
+    /* the databases card stays in sight; the overview of functions follows it */
+    .welcome > .dbcard { order: 2; }
+    .welcome > .does { order: 3; }
+  }
   .upd {
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     padding: 12px 16px; border-radius: 12px;
