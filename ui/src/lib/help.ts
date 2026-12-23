@@ -1412,7 +1412,7 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
       },
       {
         heading: 'Limits',
-        body: `The search is built into GBX (seeded Smith-Waterman, BLOSUM62 for proteins); scores and E-values follow the same statistics as BLAST but can differ slightly. A similar sequence suggests a similar function, it does not prove it. DNA translated against proteins (blastx) is not available yet.`,
+        body: `The search is built into GBX (seeded Smith-Waterman, BLOSUM62 for proteins); scores and E-values follow the same statistics as BLAST but can differ slightly. Checked against NCBI blastp (4,318 *E. coli* K-12 proteins against the 4,452 of *Salmonella* Typhimurium LT2, E ≤ 1e-5): the same genes have a hit in 99% of cases (3,616 in both, 21 only GBX, 13 only BLAST, all weak), the best hit is the same for 98.8%, and identities agree (r = 0.999). At the default 1e-30 GBX is slightly stricter (3,276 genes against 3,327). It is several times slower than BLAST, so very large databases are not practical. A similar sequence suggests a similar function, it does not prove it. DNA translated against proteins (blastx) is not available yet.`,
       },
       {
         heading: 'References',
