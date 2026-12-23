@@ -155,24 +155,10 @@ the mapping results before interpreting RNA-seq.
 Imported regulatory evidence now restores from the .gbx project. Save
 the original TSV to share or transfer it to another project.
 
-**Settings → Appearance** switches between **Classic** (the default) and
-**Manga**, an optional fun mode with comic colours, light and dark. Every
-analysis, button and export is identical in the two modes; the choice is
-a preference of the computer and is not stored in projects. In Manga mode
-an illustration appears on the welcome screen, the project overview and
-some empty panels, and **Stand banter** adds short jokes (Italian or
-English); both can be switched off separately. The artwork never appears
-in saved images or exports.
-
 **Settings → Interface size** (or Ctrl/⌘ + and −) scales text, buttons and
 plots. *Automatic* enlarges the interface 1.5× on 4K screens used at 100%
 system scaling and leaves Full HD and already-scaled screens unchanged.
 
-The default Manga illustration is GBX's own mascot, a detective bacterium
-drawn in SVG. An optional pack of JoJo-themed pictures can be placed in
-`ui/src/assets/manga/` for local builds (see the LEGGIMI.txt there): it
-portrays third-party characters, so it is excluded from the repository
-and from the official installers.
 
 ### Locus notebook and session provenance
 
@@ -197,9 +183,7 @@ exports for result matrices and count tables.
 ### Project overview
 
 **Overview** gives quick access to sample quality, regulatory evidence,
-project saving, recent bookmarks and notes marked for follow-up. In
-Manga with Stand banter enabled it is called **Case Board** (same content). The Stand
-dialogue has separate Italian and English settings. The command palette
+project saving, recent bookmarks and notes marked for follow-up. The command palette
 shows recent tools first and recognizes selected Italian aliases.
 
 Use **Notebook → Share filtered JSON** to exchange a subset of notes.

@@ -17,7 +17,6 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--url', default='http://127.0.0.1:7878/')
 ap.add_argument('--size', default='1920x1080')
 ap.add_argument('--out', default='/tmp/gbx_e2e')
-ap.add_argument('--manga', action='store_true')
 ap.add_argument('--only', default='', help='run only the first step and the steps whose name contains this text')
 args = ap.parse_args()
 W, H = map(int, args.size.split('x'))
@@ -63,7 +62,7 @@ with sync_playwright() as p:
     pg = ctx.new_page()
     pg.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
     pg.on('console', lambda m: m.type == 'error' and errors.append(f'console: {m.text}'))
-    settings = {'theme': 'light', 'appearance': 'manga' if args.manga else 'classic'}
+    settings = {'theme': 'light'}
     pg.add_init_script(f"localStorage.setItem('gbx.settings', JSON.stringify({json.dumps(settings)})); localStorage.setItem('gbx.tourDone', '1')")
     pg.goto(args.url)
     pg.wait_for_timeout(2500)

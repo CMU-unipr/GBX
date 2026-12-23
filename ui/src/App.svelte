@@ -1,10 +1,6 @@
 <script lang="ts">
-  import { standLine } from './lib/stand-copy';
   import { onMount, untrack } from 'svelte';
-  import { mangaArt } from './lib/manga-art';
   import { applyUiScale, currentUiScale, UI_SCALES, uiZoom } from './lib/ui-scale.svelte';
-  import DetectiveBacterium from './components/DetectiveBacterium.svelte';
-  const mangaCover = mangaArt('cover');
   import BookmarksMenu from './components/BookmarksMenu.svelte';
   import TrackView from './components/TrackView.svelte';
   import Overview from './components/Overview.svelte';
@@ -353,7 +349,6 @@
   $effect(() => {
     void app.settings.theme;
     document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
-    document.documentElement.dataset.appearance = app.settings.appearance === 'classic' ? 'classic' : 'manga';
   });
   $effect(() => {
     void applyUiScale(app.settings.uiScale ?? 0);
@@ -822,7 +817,7 @@
       <button onclick={() => { setView(0, rec?.length ?? 1); recordPlace(); }} disabled={!app.genome} title="Show the whole sequence (0)">All</button>
     </div>
     <div class="spacer"></div>
-    <button class="toggle" onclick={() => runAnalysis('case-board')} title="Project overview">{app.settings.appearance === 'manga' && app.settings.standBanter ? 'Case Board' : 'Overview'}</button>
+    <button class="toggle" onclick={() => runAnalysis('case-board')} title="Project overview">Overview</button>
     <BookmarksMenu />
     <PanelsMenu focus={focusLayout !== null} onfocus={toggleFocus} seqInDock={!seqPaneFits} onpreset={layoutPreset} />
     <button class="toggle" data-tour="analysis" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
@@ -1006,12 +1001,6 @@
         </section>
 
         <aside class="onboarding" aria-labelledby="workflow-title">
-          {#if app.settings.appearance === 'manga' && app.settings.showArtwork}
-            <figure class="manga-figure">
-              <div class="cover">{#if mangaCover}<img src={mangaCover} alt="Rohan Kishibe and his Stand, Heaven’s Door" width="1536" height="1024" />{:else}<DetectiveBacterium label="The GBX detective bacterium inspecting a genome" />{/if}</div>
-              <figcaption><strong>{mangaCover ? 'Rohan Kishibe & Heaven’s Door' : 'The GBX detective bacterium'}</strong>{#if app.settings.standBanter}<span>{standLine(app.settings.standLanguage, mangaCover ? 'welcome' : 'mascotWelcome')}</span>{/if}</figcaption>
-            </figure>
-          {/if}
           <h2 id="workflow-title">From genome to expression</h2>
           <button onclick={() => openHelp('locus-view')}>
             <strong>Browse a locus</strong><span>Find genes by name, locus tag or coordinates.</span>
@@ -1350,24 +1339,6 @@
     border-radius: 16px;
     padding: clamp(16px, calc(3 * var(--vw, 1vw)), 32px);
   }
-  .manga-figure { margin: 0 0 6px; }
-  figcaption {
-    display: grid;
-    gap: 3px;
-    margin-top: 6px;
-    padding: 5px 8px;
-    border-left: 3px solid var(--manga-gold);
-    font-size: 12px;
-  }
-  figcaption span { font-style: italic; }
-  .cover {
-    aspect-ratio: 3 / 2;
-    border-radius: 9px;
-    overflow: hidden;
-    background: #2b132d;
-    margin-bottom: 6px;
-  }
-  .cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .onboarding h2 { font-size: 15px; margin: 0 0 4px; }
   .onboarding button {
     display: grid;

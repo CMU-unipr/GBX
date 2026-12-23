@@ -1,14 +1,10 @@
 <script lang="ts">
   import HelpButton from './HelpButton.svelte';
-  import { standLine } from '../lib/stand-copy';
   import { app, notify, recordPlace, selectFeature, showRecord, startLocusNote } from '../lib/store.svelte';
   import { bookmarkRecord, type Bookmark } from '../lib/bookmarks';
   import { findNotes, importNotebook, NOTE_STATUS, noteTags, notebookJson, notebookTsv, type LocusNote, type NoteStatus } from '../lib/notebook';
   import { saveText } from '../lib/api';
   import { num } from '../lib/format';
-  import { mangaArt } from '../lib/manga-art';
-  import DetectiveBacterium from './DetectiveBacterium.svelte';
-  const notebookArt = mangaArt('notebook');
 
   const draft = $derived(app.noteDraft);
   let filter = $state('');
@@ -22,8 +18,6 @@
     !onlyVisible || (bookmarkRecord(note.locus, app.genome?.records ?? []) === app.record &&
       note.locus.start < app.end && note.locus.end > app.start)));
 
-  const anime = $derived(app.settings.appearance === 'manga' && app.settings.showArtwork);
-  const banter = $derived(app.settings.appearance === 'manga' && app.settings.standBanter);
   const position = (locus: Bookmark) => `${locus.record}:${num(locus.start + 1)}–${num(locus.end)}`;
 
   $effect(() => {
@@ -57,7 +51,7 @@
     app.notes = [...app.notes.filter((item) => item.id !== note.id), note];
     app.noteDraft = null;
     app.notesDirty = true;
-    notify(banter ? `${standLine(app.settings.standLanguage, 'noteSaved')} Save the project to keep it.` : 'Note recorded. Save the project to keep it.');
+    notify('Note recorded. Save the project to keep it.');
   }
 
   function go(note: LocusNote) {
@@ -162,8 +156,7 @@
   {:else}
     {#if !app.notes.length && !draft}
       <div class="empty">
-        <div><h4>{banter ? standLine(app.settings.standLanguage, 'notebookEmpty') : 'Your notebook is empty.'}</h4><p>Start from the region on screen or select a smaller interval to record an observation.</p></div>
-        {#if anime}{#if notebookArt}<img src={notebookArt} alt="" width="420" height="280" loading="lazy" decoding="async" />{:else}<div class="mascot"><DetectiveBacterium pose="read" /></div>{/if}{/if}
+        <div><h4>Your notebook is empty.</h4><p>Start from the region on screen or select a smaller interval to record an observation.</p></div>
       </div>
     {:else if app.notes.length}
       <p>No notes match these filters.</p>
@@ -187,6 +180,4 @@
   input, textarea, h4, small { max-width: 100%; overflow-wrap: anywhere; }
   .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .empty { justify-content: space-between; }
-  .empty img, .empty .mascot { width: min(100%, 170px); height: auto; border-radius: 6px; }
-  @media (max-height: 660px) { .empty img, .empty .mascot { width: min(100%, 125px); } }
 </style>

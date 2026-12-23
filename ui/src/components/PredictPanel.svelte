@@ -67,7 +67,7 @@
       ['Promoters', ['Gene', '-35 box', 'Spacer (bp)', '-10 box', 'Extended -10 (TG)', 'Score (max 12)', '-10 to start codon (bp)', 'Location', 'At the transcript start seen by RNA-seq'], d.promoters.map((p) => [lab(p.gene), p.seq35, p.spacer, p.seq10, p.extended ? 'yes' : 'no', +p.score.toFixed(1), p.distance, loc(p.record, Math.min(p.box35, p.box10), Math.max(p.box35, p.box10) + 6, p.strand), p.atTranscriptStart ? 'yes' : ''])],
       ['Ribosome binding sites', ['Gene', 'Site', 'Matches to AGGAGG', 'Spacing to start (bp)', 'Start codon', 'Strength', 'Location'], d.rbs.map((r) => [lab(r.gene), r.site, r.score, r.spacing, r.startCodon, r.strength, r.strength === 'none' ? '' : loc(G[r.gene].record, r.start, r.end, G[r.gene].strand)])],
       ['Terminators', ['After gene', 'Location', 'Stem (bp)', 'Loop (nt)', 'ΔG (kcal/mol)', 'T in the tail', 'From gene end (bp)', 'Structure'], d.terminators.map((t) => [lab(t.gene), loc(t.record, t.start, t.end, t.strand), t.stem, t.loopLen, +t.dg.toFixed(1), t.tailT, t.distance, t.structure])],
-      ['Read me', ['Note'], [['Candidates predicted by GBX from the sequence' + (d.usedRnaSeq ? ' and from RNA-seq coverage.' : '; no RNA-seq was used.')], ['Transcript ends are read from coverage in steps of 32 bp, up to 600 bp or the next gene: they are approximate. Exact starts need dedicated data (dRNA-seq, Cappable-seq) or 5′ RACE.'], ['Promoters are sigma-70-like matches near genes: many true promoters differ from the consensus, and many matches are not promoters.'], ['Confirm in the lab before drawing conclusions, and call them predictions when you report them.'], ['References for the methods:'], ...refLines('salgado2000', 'moreno2002', 'conway2014', 'hawley1983', 'harley1987', 'shine1974', 'carafa1990', 'kingsford2007', 'sharma2010', 'ettwiller2016').map((x) => [x])]],
+      ['Read me', ['Note'], [['WARNING: everything in this file was calculated by the program; nobody observed it in an experiment. Some results are false and some real elements are missing.'], ['Calculated by GBX from the sequence' + (d.usedRnaSeq ? ' and from RNA-seq coverage.' : '; no RNA-seq was used.')], ['Transcript ends are read from coverage in steps of 32 bp, up to 600 bp or the next gene: they are approximate. Exact starts need dedicated data (dRNA-seq, Cappable-seq) or 5′ RACE.'], ['Promoters are sigma-70-like matches near genes: many true promoters differ from the consensus, and many matches are not promoters.'], ['Confirm in the lab before drawing conclusions, and call them predictions when you report them.'], ['References for the methods:'], ...refLines('salgado2000', 'moreno2002', 'conway2014', 'hawley1983', 'harley1987', 'shine1974', 'carafa1990', 'kingsford2007', 'sharma2010', 'ettwiller2016').map((x) => [x])]],
     ]);
     if (ok) notify('Excel saved: transcription units, operons, promoters, ribosome binding sites, terminators');
   }
@@ -83,7 +83,7 @@
   }
   async function exportGff() {
     if (!d) return;
-    const L: string[] = ['##gff-version 3', '# Computational predictions by GBX, not measurements: candidates to confirm experimentally.', ...refLines('salgado2000', 'hawley1983', 'shine1974', 'carafa1990', 'conway2014').map((x) => `# Method reference: ${x}`)];
+    const L: string[] = ['##gff-version 3', '# WARNING: these features were calculated by GBX from the sequence (and RNA-seq coverage); nobody observed them in an experiment.', '# Some are false and some real elements are missing: confirm the ones that matter in the lab and report them as "predicted".', ...refLines('salgado2000', 'hawley1983', 'shine1974', 'carafa1990', 'conway2014').map((x) => `# Method reference: ${x}`)];
     const st = (s: number) => (s > 0 ? '+' : s < 0 ? '-' : '.');
     const esc = (value: string) => encodeURIComponent(value);
     d.operons.forEach((o, i) => L.push(`${esc(rec(o.record))}\tGBX\toperon\t${o.start + 1}\t${o.end}\t.\t${st(o.strand)}\t.\tID=gbx_operon_${i + 1};genes=${o.genes.map((g) => esc(G[g].label)).join(',')};evidence=${o.evidence}`));
@@ -117,7 +117,16 @@
 </script>
 
 <section class="pp" aria-label="Operons and regulation">
-  <p class="caveat" role="note"><b>Predictions, not measurements.</b> Everything in this tab is computed from the sequence{d?.usedRnaSeq ? ' and from RNA-seq coverage' : ''}: it can miss real elements and report chance matches. Use it to choose what to test, and report it as predicted. <button class="linkish" onclick={() => openHelp('references')}>Methods and references</button></p>
+  <details class="caveat">
+    <summary><b>⚠ Warning: calculated by the program, not observed in the lab. Some results are wrong.</b><u>Read why</u></summary>
+    <ul>
+      <li><b>How they are obtained.</b> GBX looks in the DNA sequence{d?.usedRnaSeq ? ' and in the RNA-seq coverage' : ''} for the typical features of operons, promoters, ribosome binding sites and terminators.</li>
+      <li><b>Why they can be wrong.</b> A typical sequence can occur by chance where there is nothing, and a real element can look unusual: some results are false, and some real elements are missing. The rules come mostly from <i>E. coli</i>.</li>
+      <li><b>What to do.</b> Use the list to decide what to check. Confirm the ones that matter with an experiment (reporter fusion, 5′ RACE, dRNA-seq, gel shift, mutant) before you draw conclusions.</li>
+      <li><b>How to report them.</b> Write "predicted" or "putative", and cite the method.</li>
+    </ul>
+    <button class="linkish" onclick={() => openHelp(SUBS.find((x) => x.id === sub)?.help ?? 'operons')}>More in the guide</button> · <button class="linkish" onclick={() => openHelp('references')}>Methods and references</button>
+  </details>
   <div class="toolbar">
     <div class="subs" role="tablist">
       {#each SUBS as s (s.id)}
@@ -461,6 +470,11 @@
   .known { margin: 6px 0; font-size: 12.5px; }
   .known summary { cursor: pointer; color: var(--accent); }
   .known textarea { width: 260px; resize: vertical; }
-  .caveat { margin: 0; padding: 5px 10px; font-size: 12px; line-height: 1.35; background: color-mix(in srgb, #d98a00 12%, transparent); border-bottom: 1px solid color-mix(in srgb, #d98a00 35%, transparent); }
+  .caveat { margin: 0; padding: 4px 10px; font-size: 12px; line-height: 1.4; background: color-mix(in srgb, #d98a00 13%, transparent); border-bottom: 1px solid color-mix(in srgb, #d98a00 38%, transparent); }
+  .caveat summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .caveat[open] summary { white-space: normal; }
+  .caveat summary u { color: var(--accent); margin-left: 4px; }
+  .caveat ul { margin: 4px 0 2px; padding-left: 18px; }
+  .caveat[open] { max-height: 45%; overflow: auto; }
   .linkish { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 </style>

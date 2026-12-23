@@ -1,6 +1,5 @@
 <script lang="ts">
   import { layoutRect, viewport } from '../lib/ui-scale.svelte';
-  import { standLine } from '../lib/stand-copy';
   import { app, currentRecord, notify, recordPlace, selectFeature, showRecord } from '../lib/store.svelte';
   import { bookmarkRecord, makeBookmark, type Bookmark } from '../lib/bookmarks';
   import { num } from '../lib/format';
@@ -54,7 +53,7 @@
       bookmark.label === item.label,
     );
     if (!duplicate) app.bookmarks = [...app.bookmarks, item];
-    const added = (app.settings.appearance !== 'manga' || !app.settings.standBanter) ? 'Bookmark added.' : standLine(app.settings.standLanguage, 'bookmarkSaved');
+    const added = 'Bookmark added.';
     notify(duplicate ? 'Bookmark already exists' : `${added} Save project to keep it.`);
     name = '';
     input?.focus();

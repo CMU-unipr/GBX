@@ -15,7 +15,11 @@ export interface HelpTopic {
 import { refList, allReferences } from './references';
 
 /** shown wherever GBX predicts something from the sequence */
-const PREDICTION = `These are **computational predictions, not measurements**. They can be wrong in both directions: real elements are missed and chance matches are reported, and the rules were derived mostly from *Escherichia coli* and may fit other bacteria less well. Use them as hypotheses to test (reporter fusions, 5′ RACE, dRNA-seq, EMSA, mutants), and say that they are predictions when you report them.`;
+const PREDICTION = `**Warning: these results are calculated by the program, nobody observed them in an experiment.**
+- **How they are obtained.** GBX looks in the DNA sequence (and, when you loaded it, in the RNA-seq coverage) for the features that such elements usually have, for example a typical sequence, a hairpin, or a short distance between two genes.
+- **Why they can be wrong.** A typical sequence can occur by chance where there is nothing, and a real element can look unusual. So some results in the list are false, and some real elements are missing from it. The rules also come mostly from *Escherichia coli* and fit distant bacteria less well.
+- **How to use them.** As a guide to decide what to check, not as a result. Before you draw a conclusion, confirm the ones that matter with an experiment (for example a reporter fusion, 5′ RACE, dRNA-seq, a gel-shift assay or a mutant).
+- **How to report them.** Write "predicted" or "putative" (for example "a predicted promoter"), and cite the method.`;
 
 export const TOPICS: HelpTopic[] = [
   {
@@ -778,7 +782,7 @@ The resolution is 32 bp: region ends are approximate, so check them on the cover
 - Export as GFF3 to add the regions to an annotation and count reads on them with other tools.`,
       },
       {
-        heading: 'Predictions, not measurements',
+        heading: 'Warning: how reliable these results are',
         body: PREDICTION,
       },
     ],
@@ -826,7 +830,7 @@ The resolution is 32 bp: region ends are approximate, so check them on the cover
       },
       {
         heading: 'When to use it',
-        body: `When you reopen a project after a few days, to see at a glance what was done and what is left. It computes nothing new: every number comes from the other panels. In Manga mode the same page is called the *Case Board* and carries a joke; the content is identical.`,
+        body: `When you reopen a project after a few days, to see at a glance what was done and what is left. It computes nothing new: every number comes from the other panels.`,
       },
     ],
   },
@@ -911,17 +915,9 @@ Reads on excluded sequences are not counted. **Export TSV** saves the table for 
   {
     id: 'appearance',
     group: 'Start',
-    title: 'Appearance: Classic and Manga mode',
-    summary: 'Classic is the standard look. Manga is an optional fun mode; every analysis and number is identical in both.',
+    title: 'Appearance: light, dark and interface size',
+    summary: 'Switch between the light and the dark look, and make the interface larger or smaller.',
     sections: [
-      {
-        heading: 'Choosing',
-        body: `Open **Settings** (the sliders icon at the top right) → **Appearance**. **Classic** is the default, sober look, suited to teaching and to screenshots for papers. **Manga (fun mode)** adds comic-book colours, an illustration on some empty pages and short jokes inspired by *JoJo's Bizarre Adventure* (the Stands are a running gag: Echoes listens to the noise in Sample QC, Heaven's Door reads the regulation, Crazy Diamond fixes the variants), told by GBX's mascot, a detective bacterium.`,
-      },
-      {
-        heading: 'What changes and what does not',
-        body: `Only colours, pictures and jokes change. Buttons keep the same names and do the same things, results, files and exports are identical, and saved projects open the same way in both modes (the appearance is a preference of your computer, not of the project). The illustrations and the jokes can be switched off separately, and the jokes can be in Italian or English. Images saved with **Save image** never contain illustrations or jokes.`,
-      },
       {
         heading: 'Light and dark',
         body: `The **sun / moon button** at the top right switches between the light and the dark look with one click; **Shift+D** does the same from the keyboard. At first GBX follows your computer (and changes with it in the evening, if the system does); after you press the button it keeps your choice. **Settings → Theme → System** follows the computer again. Images saved from GBX keep a white background in both looks.`,
@@ -998,8 +994,10 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
         body: `In the view, a purple bar under (+ strand) or above (− strand) the genes joins the genes of an operon (solid with RNA-seq support, paler with distance only). The table of neighbouring pairs gives, for each gap, its size, the RNA-seq coverage and the reason for the decision. Operons can change between conditions (internal promoters and terminators): compare the coverage tracks of each condition.`,
       },
       {
-        heading: 'How much to trust it',
-        body: PREDICTION + ` Operon structure also changes with the growth condition: the same genes can be transcribed together in one condition and separately in another {{conway2014}}.`,
+        heading: 'Warning: how reliable these results are',
+        body: PREDICTION + `
+
+Operon structure also changes with the growth condition: the same genes can be transcribed together in one condition and separately in another {{conway2014}}.`,
       },
       {
         heading: 'References',
@@ -1026,8 +1024,10 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
         body: `Real promoters rarely match the consensus perfectly, and AT-rich DNA contains many chance matches, so consensus searches find many false positives and miss weak promoters. Treat them as hints. The best evidence of a promoter is RNA-seq (coverage rising sharply upstream of a gene) or, better, transcription start site mapping (dRNA-seq, 5′ RACE). Promoters of alternative sigma factors (σ54, σ32, σS…) have different motifs: search them with the Motif search.`,
       },
       {
-        heading: 'Predictions, not measurements',
-        body: PREDICTION + ` Only σ70-like promoters are searched: promoters of other sigma factors are not found.`,
+        heading: 'Warning: how reliable these results are',
+        body: PREDICTION + `
+
+Only σ70-like promoters are searched: promoters of other sigma factors are not found.`,
       },
       {
         heading: 'References',
@@ -1056,8 +1056,10 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
         body: `The search only looks at sequence similarity to AGGAGG in a fixed window. A "none" does not mean the gene is not translated, and a "strong" site does not measure how efficiently it is used: secondary structure of the mRNA, the start codon (ATG > GTG > TTG) and the spacing all matter. Use it to compare genes and to question doubtful start codons, not as an absolute measure.`,
       },
       {
-        heading: 'Predictions, not measurements',
-        body: PREDICTION + ` Many genes are translated without a recognisable Shine-Dalgarno sequence, so "none" does not mean that a gene is not translated.`,
+        heading: 'Warning: how reliable these results are',
+        body: PREDICTION + `
+
+Many genes are translated without a recognisable Shine-Dalgarno sequence, so "none" does not mean that a gene is not translated.`,
       },
       {
         heading: 'References',
@@ -1080,8 +1082,10 @@ Operons supported by RNA-seq on every link are labelled "RNA-seq", the others "d
         body: `This is a simplified version of what tools such as TransTermHP or ARNold do, with a rough energy model: very stable hairpins with a long U-tract (ΔG ≤ −12, U-tract ≥ 5) are reliable, weak ones much less. Rho-dependent termination has no clear sequence signal. RNA-seq shows termination as coverage dropping sharply after the hairpin.`,
       },
       {
-        heading: 'Predictions, not measurements',
-        body: PREDICTION + ` Only intrinsic (Rho-independent) terminators are searched; Rho-dependent termination leaves no simple sequence signal.`,
+        heading: 'Warning: how reliable these results are',
+        body: PREDICTION + `
+
+Only intrinsic (Rho-independent) terminators are searched; Rho-dependent termination leaves no simple sequence signal.`,
       },
       {
         heading: 'References',
@@ -1110,8 +1114,10 @@ Examples: LexA box in *E. coli* \`CTGTNNNNNNNNACAG\`; σ54 promoter \`TGGCACNNNN
         body: `With several known sites of the same regulator, open **Or search with known sites** and paste them one per line: GBX builds a position weight matrix (each position scores log2 of the frequency in your sites over the frequency in the genome) and reports the positions that reach the chosen share of the best possible score {{stormo2000}}.`,
       },
       {
-        heading: 'Predictions, not measurements',
-        body: PREDICTION + ` With few sites the matrix is uncertain, and short motifs occur by chance thousands of times in a genome: a match is a candidate, binding has to be shown {{wasserman2004}}.`,
+        heading: 'Warning: how reliable these results are',
+        body: PREDICTION + `
+
+With few sites the matrix is uncertain, and short motifs occur by chance thousands of times in a genome: a match is a candidate, binding has to be shown {{wasserman2004}}.`,
       },
       {
         heading: 'References',
@@ -1299,7 +1305,7 @@ A line with several alternative alleles (ALT = A,T) gives one row per allele, ea
     sections: [
       {
         heading: 'How to use this list',
-        body: `GBX reimplements published methods; it does not replace the original papers. When a result of yours rests on one of them, cite the paper of the method as well as GBX ([[cite]]). Each link opens the article at its publisher. Predictions (operons, promoters, ribosome binding sites, terminators, motifs, transcript ends, unannotated transcripts) are hypotheses: say so in your text.`,
+        body: `GBX reimplements published methods; it does not replace the original papers. When a result of yours rests on one of them, cite the paper of the method as well as GBX ([[cite]]). Each link opens the article at its publisher. Operons, promoters, ribosome binding sites, terminators, motifs, transcript ends and unannotated transcripts are calculated by the program, not observed: write "predicted" in your text.`,
       },
       ...allReferences(),
     ],
@@ -1312,7 +1318,7 @@ A line with several alternative alleles (ALT = A,T) gives one row per allele, ea
     sections: [
       {
         heading: 'Citation',
-        body: `Milani C *et al.* GBX: an offline desktop workbench for curating bacterial genomes and exploring RNA-seq data. Version 1.2. https://github.com/CMU-unipr/GBX
+        body: `Milani C *et al.* GBX: an offline desktop workbench for curating bacterial genomes and exploring RNA-seq data. Version 1.3. https://github.com/CMU-unipr/GBX
 - An article describing GBX is in preparation; until it is published, cite the software as above, with the version you used (Settings shows it). GitHub's "Cite this repository" button gives the citation in other formats.
 - Please also cite the methods that GBX reimplements when you report their results: featureCounts (Liao *et al.*, 2014) for read counts, DESeq2 (Love *et al.*, 2014) for differential expression, BLAST (Altschul *et al.*, 1997) for similarity searches, SantaLucia (1998) for primer melting temperatures.`,
       },
@@ -1451,8 +1457,10 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
         body: `These ends are **approximate**. Standard RNA-seq loses reads at the very ends of transcripts and cannot tell a true start from a processed RNA. Exact transcription start sites need dRNA-seq or Cappable-seq, or 5′ RACE for single genes. A transcript that runs into the next gene is reported with "≥". Use the Excel file (button **Save as Excel**) to get all units, operons, promoters, ribosome binding sites and terminators in one workbook, or **Export GFF3** to load them in other programs.`,
       },
       {
-        heading: 'Predictions, not measurements',
-        body: PREDICTION + ` Promoters marked "at RNA-seq start" combine two uncertain estimates (a start known to about 32 bp and a consensus match): they are the best candidates, not confirmed promoters.`,
+        heading: 'Warning: how reliable these results are',
+        body: PREDICTION + `
+
+Promoters marked "at RNA-seq start" combine two uncertain estimates (a start known to about 32 bp and a consensus match): they are the best candidates, not confirmed promoters.`,
       },
       {
         heading: 'References',

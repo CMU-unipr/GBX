@@ -6,7 +6,6 @@
   import { num, dec, foldWords } from '../lib/format';
   import { rna, conditions, conditionColor, runNovel, type NovelRegion } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
-  import StandQuip from './StandQuip.svelte';
 
   let auto = $state(true);
   let minDepth = $state(100);
@@ -94,12 +93,20 @@
 </script>
 
 <section class="nv" aria-label="Unannotated transcripts">
-  <p class="caveat" role="note"><b>Predictions, not measurements.</b> These regions are found from RNA-seq coverage alone: they can be read-through from a neighbouring gene, a processed RNA or noise, and their ends are approximate. Confirm a candidate (Northern blot, RT-PCR, dRNA-seq) before calling it a new transcript. <button class="linkish" onclick={() => openHelp('references')}>Methods and references</button></p>
+  <details class="caveat">
+    <summary><b>⚠ Warning: calculated by the program, not observed in the lab. Some results are wrong.</b><u>Read why</u></summary>
+    <ul>
+      <li><b>How they are obtained.</b> GBX marks the regions without annotated genes where RNA-seq reads pile up.</li>
+      <li><b>Why they can be wrong.</b> Such a region can be a new transcript, but also the tail of a neighbouring gene, a fragment of a processed RNA, or noise; its ends are approximate.</li>
+      <li><b>What to do.</b> Use the list to decide what to check. Confirm a candidate (Northern blot, RT-PCR, dRNA-seq) before you call it a new transcript.</li>
+      <li><b>How to report them.</b> Write "predicted" or "putative", and cite the method.</li>
+    </ul>
+    <button class="linkish" onclick={() => openHelp('unannotated')}>More in the guide</button> · <button class="linkish" onclick={() => openHelp('references')}>Methods and references</button>
+  </details>
   {#if !done.length}
     <p class="none">
       Add BAM files in the Samples tab: GBX will look for RNA made from regions that have no annotated gene, such as small regulatory RNAs, antisense RNAs and long UTRs.
       <HelpButton id="unannotated" label="What are unannotated transcripts?" />
-      <StandQuip line="novel" />
     </p>
   {:else}
     <div class="toolbar">
@@ -176,6 +183,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+    overflow: auto;
     background: var(--surface);
   }
   .toolbar {
@@ -218,8 +226,9 @@
     color: var(--warn, #b26b00);
   }
   .scroll {
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
+    min-height: 110px;
+    max-height: 100%;
     overflow: auto;
   }
   table {
@@ -327,6 +336,11 @@
     gap: 5px;
     align-items: center;
   }
-  .caveat { margin: 0; padding: 5px 10px; font-size: 12px; line-height: 1.35; background: color-mix(in srgb, #d98a00 12%, transparent); border-bottom: 1px solid color-mix(in srgb, #d98a00 35%, transparent); }
+  .caveat { margin: 0; padding: 4px 10px; font-size: 12px; line-height: 1.4; background: color-mix(in srgb, #d98a00 13%, transparent); border-bottom: 1px solid color-mix(in srgb, #d98a00 38%, transparent); }
+  .caveat summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .caveat[open] summary { white-space: normal; }
+  .caveat summary u { color: var(--accent); margin-left: 4px; }
+  .caveat ul { margin: 4px 0 2px; padding-left: 18px; }
+  .caveat[open] { max-height: 45%; overflow: auto; }
   .linkish { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 </style>

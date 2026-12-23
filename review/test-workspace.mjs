@@ -55,7 +55,7 @@ const sandbox = {
   evidenceTsv,
   parseRegulatoryEvidence,
   app: { genome: { id: 1, path: '/test/assembly.gbk', records: [record] }, bookmarks: [bookmark], notes: [exampleNote],
-    settings: {appearance: 'manga', theme: 'light', showFrames: true}, start: 0, end: 200 },
+    settings: {theme: 'light', showFrames: true}, start: 0, end: 200 },
   rna: {samples: [], library: 'auto', groupTracks: false, deMethod: 'deseq2'},
   isDesktop: true,
   readBookmarks,
@@ -80,10 +80,10 @@ const saved = sandbox.buildProject();
 assert.deepEqual(JSON.parse(JSON.stringify(saved.bookmarks)), [bookmark]);
 assert.deepEqual(JSON.parse(JSON.stringify(saved.fileTracks)), [{ path: '/test/variants.vcf', hidden: true }]);
 assert.deepEqual(JSON.parse(JSON.stringify(saved.notes)), [exampleNote]);
-await sandbox.loadProject(JSON.stringify({...saved, settings: { appearance: 'classic', theme: 'dark', showFrames: false }}),
+await sandbox.loadProject(JSON.stringify({...saved, settings: { appearance: 'manga', theme: 'dark', showFrames: false }}),
   '/test/sample.gbx', sandbox.installGenome);
 assert.equal(sandbox.app.genome.id, 2);
-assert.equal(sandbox.app.settings.appearance, 'manga');
+assert.equal(sandbox.app.settings.appearance, undefined); // settings of the removed Manga mode in old projects are dropped
 assert.equal(sandbox.app.settings.theme, 'light'); // light or dark is a choice of this computer, not of the project
 assert.equal(sandbox.app.settings.showFrames, false);
 assert.equal(sandbox.app.bookmarks[0].label, bookmark.label);
@@ -103,7 +103,7 @@ assert.equal(sandbox.app.notes.length, 0);
 assert.equal(sandbox.tracks.list.length, 0);
 assert.equal(sandbox.rna.deMethod, 'builtin');
 assert.deepEqual(sandbox.pred.evidence, []);
-console.log('PASS: bookmark bounds and assembly matching, four presets, .gbx bookmark and regulatory evidence round-trip, legacy project compatibility and local appearance.');
+console.log('PASS: bookmark bounds and assembly matching, four presets, .gbx bookmark and regulatory evidence round-trip, legacy project compatibility and local theme.');
 
 const css = await readFile('ui/src/app.css', 'utf8');
 const colors = (block) => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[\da-f]{6});/g)].map(([, key, value]) => [key, value]));
@@ -116,14 +116,6 @@ const contrast = (one, two) => {
   const pair = [brightness(one), brightness(two)].sort((a, b) => b - a);
   return (pair[0] + 0.05) / (pair[1] + 0.05);
 };
-for (const block of css.matchAll(/:root\[data-appearance='manga'\](?:\[data-theme='dark'\])? \{([^}]+)\}/g)) {
-  const c = colors(block[1]);
-  for (const [front, back] of [['ink','surface'], ['ink-muted','panel'], ['accent-ink','accent'], ['ink','track-bg'], ['ink-muted','surface']]) {
-    const ratio = contrast(c[front], c[back]);
-    assert.ok(ratio >= 4.5, `${front}/${back} contrast ${ratio.toFixed(2)}`);
-  }
-}
-console.log('PASS: 4.5:1 for checked text/background pairs in both Manga palettes.');
 
 const appSource = await readFile('ui/src/App.svelte', 'utf8');
 const resizeSource = appSource.slice(appSource.indexOf('  function startResize('), appSource.indexOf('  onMount('));

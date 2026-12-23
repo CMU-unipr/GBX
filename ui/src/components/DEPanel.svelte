@@ -9,7 +9,6 @@
   import { num, dec, foldWords } from '../lib/format';
   import { rna, currentDe, currentDeError, conditions, conditionColor, runDe, defaultComparison, checkR, logNormalized } from '../lib/samples.svelte';
   import HelpButton from './HelpButton.svelte';
-  import StandQuip from './StandQuip.svelte';
   import { update } from '../lib/update.svelte';
   import AllComparisons from './AllComparisons.svelte';
   import { exportRnaReport } from '../lib/report.svelte';
@@ -279,7 +278,6 @@
     <p class="none">
       Add BAM files in the Samples tab and give each one a condition: here GBX will test which genes change between two conditions.
       <HelpButton id="differential-expression" label="What is differential expression?" />
-      <StandQuip line="de" />
     </p>
   {:else if conds.length < 2}
     <p class="none">

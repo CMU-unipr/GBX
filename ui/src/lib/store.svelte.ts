@@ -6,19 +6,13 @@ import type { LocusNote, NoteDraft } from './notebook';
 import type { TrackViewConfig } from './track-presets';
 import type { FeatureDetail, FeatureLite, GenomeInfo, GotoResult, RecordInfo } from './types';
 
-import type { StandLanguage } from './stand-copy';
 
-export type Appearance = 'classic' | 'manga';
 export type Theme = 'system' | 'light' | 'dark';
 
 export interface Settings {
   theme: Theme;
-  appearance: Appearance;
   /** interface size: 0 = automatic (larger on 4K screens at 100% system scaling), else a zoom factor */
   uiScale: number;
-  showArtwork: boolean;
-  standBanter: boolean;
-  standLanguage: StandLanguage;
   /** hide gene features already drawn by their CDS / RNA */
   mergeGenes: boolean;
   showGc: boolean;
@@ -43,11 +37,7 @@ export interface Settings {
 
 const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
-  appearance: 'classic',
   uiScale: 0,
-  showArtwork: true,
-  standBanter: true,
-  standLanguage: 'it',
   mergeGenes: true,
   showGc: true,
   showGcSkew: false,

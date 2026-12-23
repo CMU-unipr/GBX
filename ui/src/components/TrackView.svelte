@@ -1735,7 +1735,7 @@
     const rec = currentRecord();
     const { start, end, record, version } = app;
     const s = app.settings;
-    void s.theme; void s.appearance; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
+    void s.theme; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
     void app.selected; void picks.ids; void hitMap; void app.region; void app.primerMarks; void tick; void width;
     if (!g || !rec) return;
     if (g.id !== lastGenome) {

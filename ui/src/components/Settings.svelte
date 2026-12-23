@@ -1,7 +1,7 @@
 <script lang="ts">
   import { update, checkForUpdate, openLink, downloadUrl } from '../lib/update.svelte';
   import { onMount } from 'svelte';
-  import { app, saveSettings, type Appearance, type Theme } from '../lib/store.svelte';
+  import { app, saveSettings, type Theme } from '../lib/store.svelte';
   import { CODES } from '../lib/seq';
   import { kindStyle } from '../lib/colors';
   import { num } from '../lib/format';
@@ -37,27 +37,6 @@
 </script>
 
 <div class="settings" bind:this={panel} role="dialog" aria-label="Settings">
-  <fieldset>
-    <legend>Appearance <HelpButton id="appearance" /></legend>
-    <div class="seg" role="group" aria-label="Appearance">
-      {#each [['classic', 'Classic'], ['manga', 'Manga (fun mode)']] as [value, label] (value)}
-        <button class:on={app.settings.appearance === value} aria-pressed={app.settings.appearance === value}
-          onclick={() => { app.settings.appearance = value as Appearance; saveSettings(); }}>{label}</button>
-      {/each}
-    </div>
-    <p class="note">{app.settings.appearance === 'manga'
-      ? 'Manga mode only changes colours, pictures and jokes: every analysis, number and button works exactly as in Classic.'
-      : 'Classic is the standard look. Manga is an optional fun mode with comic colours and jokes; the analyses are identical.'}</p>
-    {#if app.settings.appearance === 'manga'}
-      <label><input type="checkbox" bind:checked={app.settings.showArtwork} onchange={saveSettings} /> Show character illustrations</label>
-      <label><input type="checkbox" bind:checked={app.settings.standBanter} onchange={saveSettings} /> Stand banter</label>
-      {#if app.settings.standBanter}
-        <label>Dialogue language
-          <select bind:value={app.settings.standLanguage} onchange={saveSettings}><option value="it">Italiano</option><option value="en">English</option></select>
-        </label>
-      {/if}
-    {/if}
-  </fieldset>
   <fieldset>
     <legend>Interface size <HelpButton id="appearance" /></legend>
     <label>Size of text, buttons and plots
