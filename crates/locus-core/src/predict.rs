@@ -628,6 +628,9 @@ pub struct MotifHit {
     pub mismatches: u32,
     /// nearest gene and position relative to it
     pub context: String,
+    /// score with a matrix built from known sites, as % of the best possible score
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score: Option<f32>,
 }
 
 fn iupac(c: u8) -> &'static [u8] {
@@ -721,6 +724,7 @@ pub fn motif_search(g: &Genome, model: &CountModel, pattern: &str, max_mm: u32, 
                     seq: String::from_utf8_lossy(&seq_txt).to_string(),
                     mismatches: mm,
                     context: context(&genes, ri, i as u64, (i + k) as u64),
+                    score: None,
                 });
             }
         }
@@ -729,6 +733,110 @@ pub fn motif_search(g: &Genome, model: &CountModel, pattern: &str, max_mm: u32, 
 }
 
 /// Where a position lies relative to the genes: inside, or upstream of the nearest start.
+/// Search with a position weight matrix built from aligned known sites of the
+/// same length (for example the binding sites of a regulator). Each position
+/// scores log2(frequency in the sites / frequency in the genome); a hit needs
+/// at least `min_pct` % of the best possible score.
+/// Returns the hits (best first), how many were found, and the consensus.
+pub fn matrix_search(g: &Genome, model: &CountModel, sites: &[String], min_pct: f64, limit: usize) -> Result<(Vec<MotifHit>, usize, String), String> {
+    let sites: Vec<Vec<u8>> = sites.iter().map(|x| x.trim().to_ascii_uppercase().bytes().filter(|b| b.is_ascii_alphabetic()).map(|b| if b == b'U' { b'T' } else { b }).collect::<Vec<u8>>()).filter(|x| !x.is_empty()).collect();
+    if sites.len() < 2 {
+        return Err("write at least two known sites, one per line".into());
+    }
+    let k = sites[0].len();
+    if !(4..=60).contains(&k) {
+        return Err("the sites must be 4 to 60 letters long".into());
+    }
+    if let Some((i, x)) = sites.iter().enumerate().find(|(_, x)| x.len() != k) {
+        return Err(format!("the sites must have the same length (aligned): line 1 has {} letters, line {} has {}", k, i + 1, x.len()));
+    }
+    if sites.iter().flatten().any(|b| !b"ACGT".contains(b)) {
+        return Err("the sites may contain only A, C, G and T".into());
+    }
+    let idx = |b: u8| match b {
+        b'A' => 0usize,
+        b'C' => 1,
+        b'G' => 2,
+        b'T' => 3,
+        _ => 4,
+    };
+    // background: base composition of the genome (both strands, so A = T and C = G)
+    let mut comp = [0f64; 5];
+    for r in &g.records {
+        for &b in &r.sequence {
+            comp[idx(b)] += 1.0;
+        }
+    }
+    let total = comp[..4].iter().sum::<f64>();
+    if total == 0.0 {
+        return Err("this genome has no sequence".into());
+    }
+    let (at, gc) = ((comp[0] + comp[3]) / total / 2.0, (comp[1] + comp[2]) / total / 2.0);
+    let bg = [at, gc, gc, at];
+    let n = sites.len() as f64;
+    let mut pwm = vec![[0f64; 4]; k];
+    let mut consensus = String::new();
+    for j in 0..k {
+        let mut c = [0f64; 4];
+        for s in &sites {
+            c[idx(s[j])] += 1.0;
+        }
+        for b in 0..4 {
+            // pseudocount in proportion to the background, one site's worth in total
+            pwm[j][b] = (((c[b] + bg[b]) / (n + 1.0)) / bg[b]).log2();
+        }
+        let best = (0..4).max_by(|&a, &b| c[a].partial_cmp(&c[b]).unwrap()).unwrap();
+        let letter = b"ACGT"[best] as char;
+        consensus.push(if c[best] / n >= 0.7 { letter } else { letter.to_ascii_lowercase() });
+    }
+    let max: f64 = pwm.iter().map(|c| c.iter().cloned().fold(f64::MIN, f64::max)).sum();
+    let cut = max * (min_pct.clamp(40.0, 100.0) / 100.0);
+    let genes = genes_of(g, model);
+    let mut found: Vec<(f64, usize, usize, i8)> = Vec::new();
+    for (ri, r) in g.records.iter().enumerate() {
+        let s = &r.sequence;
+        if s.len() < k {
+            continue;
+        }
+        let codes: Vec<usize> = s.iter().map(|&b| idx(b)).collect();
+        for i in 0..=s.len() - k {
+            let (mut f, mut rv, mut ok) = (0f64, 0f64, true);
+            for j in 0..k {
+                let c = codes[i + j];
+                if c > 3 {
+                    ok = false;
+                    break;
+                }
+                f += pwm[j][c];
+                rv += pwm[k - 1 - j][3 - c];
+            }
+            if !ok {
+                continue;
+            }
+            if f >= cut {
+                found.push((f, ri, i, 1));
+            }
+            // a palindromic site scores the same on both strands: report it once
+            if rv >= cut && !(f >= cut && (rv - f).abs() < 1e-9) {
+                found.push((rv, ri, i, -1));
+            }
+        }
+    }
+    let total_hits = found.len();
+    found.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    found.truncate(limit);
+    let hits = found
+        .into_iter()
+        .map(|(sc, ri, i, strand)| {
+            let site = &g.records[ri].sequence[i..i + k];
+            let txt = if strand < 0 { reverse_complement(site) } else { site.to_vec() };
+            let mm = txt.iter().zip(consensus.bytes()).filter(|(a, b)| **a != b.to_ascii_uppercase()).count() as u32;
+            MotifHit { record: ri, start: i as u64, end: (i + k) as u64, strand, seq: String::from_utf8_lossy(&txt).to_string(), mismatches: mm, context: context(&genes, ri, i as u64, (i + k) as u64), score: Some((100.0 * sc / max) as f32) }
+        })
+        .collect();
+    Ok((hits, total_hits, consensus))
+}
+
 fn context(genes: &[Gene], record: usize, s: u64, e: u64) -> String {
     let mid = (s + e) / 2;
     let mut inside = None;

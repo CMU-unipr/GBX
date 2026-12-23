@@ -92,3 +92,23 @@ fn undo_and_redo_of_edits() {
     let b = st.dispatch("add_feature", json!({ "genomeId": id, "record": 0, "kind": "misc_feature", "start": 300, "end": 400, "strand": -1 })).unwrap();
     assert_eq!(b["canRedo"], false);
 }
+
+#[test]
+fn motif_from_known_sites() {
+    let (st, id) = open();
+    // sites taken from the genome itself must be found again, best first
+    let seq = st.dispatch("get_sequence", json!({ "genomeId": id, "record": 0, "start": 0, "end": 4000 })).unwrap();
+    let s = seq["seq"].as_str().unwrap().to_string();
+    let sites: Vec<String> = [500usize, 1500, 2500].iter().map(|&i| s[i..i + 16].to_string()).collect();
+    let r = st.dispatch("motif_search", json!({ "genomeId": id, "sites": sites, "minScore": 60 })).unwrap();
+    let hits = r["hits"].as_array().unwrap();
+    assert!(hits.len() >= 3);
+    let starts: Vec<u64> = hits.iter().filter(|h| h["record"] == 0).map(|h| h["start"].as_u64().unwrap()).collect();
+    for i in [500u64, 1500, 2500] {
+        assert!(starts.contains(&i), "the site at {i} is found");
+    }
+    assert!(hits.windows(2).all(|w| w[0]["score"].as_f64() >= w[1]["score"].as_f64()), "best first");
+    assert_eq!(r["consensus"].as_str().unwrap().len(), 16);
+    // unequal lengths are refused with a clear message
+    assert!(st.dispatch("motif_search", json!({ "genomeId": id, "sites": ["ACGTAC", "ACGT"] })).is_err());
+}

@@ -1387,6 +1387,26 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
     ],
   },
   {
+    id: 'expression-heatmap',
+    group: 'Tools',
+    title: 'Plot of the selected genes and Excel with all units',
+    summary: 'See several genes in every sample at once, and save all the expression values in one workbook.',
+    sections: [
+      {
+        heading: 'Plot selected genes',
+        body: `Tick the genes in the **Genes** list (or paste a list of locus tags with "Select from a list"), open **RNA-seq > Gene expression** and press **Plot selected genes**. Each row is a gene, each column a sample; samples are grouped by condition. **Z-score** compares each gene with its own mean (red = more, blue = less), so it shows patterns across samples; **Level** shows how much each gene is expressed. Up to 60 genes; save as SVG or PNG.`,
+      },
+      {
+        heading: 'All units (Excel)',
+        body: `**All units (Excel)** saves one workbook with a sheet for raw counts, normalised counts (as DESeq2), CPM with TMM (as edgeR), CPM, TPM and RPKM of all genes in all samples, a sheet with the samples, and one explaining each unit. Use raw counts for statistical tests in other programs; TPM or RPKM to compare different genes; normalised counts to compare one gene between samples.`,
+      },
+      {
+        heading: 'Domains of several genes',
+        body: `With genes ticked, **Domains (online)** in the Genes list asks InterPro for the stored domains of each protein and saves one Excel file. Only a fingerprint of each protein is sent, not the sequence; proteins that InterPro does not know are listed as new.`,
+      },
+    ],
+  },
+  {
     id: 'check-primers',
     group: 'Tools',
     title: 'Checking primers you already have',

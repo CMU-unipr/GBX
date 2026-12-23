@@ -703,6 +703,30 @@ with sync_playwright() as p:
         dlg.locator('button.primary', has_text='Close').click(); pg.wait_for_timeout(300)
     run(pg, 'transcription units tab and databases page', units_and_databases)
 
+    def heatmap_units_motif():
+        tab(pg, 'Genes')
+        boxes = pg.locator('.row .ck input')
+        for i in range(2, 8):
+            boxes.nth(i).click(); pg.wait_for_timeout(80)
+        tab(pg, 'Gene expression'); pg.wait_for_timeout(600)
+        with pg.expect_download() as d:
+            pg.locator('button', has_text='All units (Excel)').click()
+        assert d.value.suggested_filename.endswith('_expression_all_units.xlsx')
+        pg.locator('button', has_text='Plot selected genes').click(); pg.wait_for_timeout(600)
+        dlg = pg.locator('dialog[open]')
+        assert dlg.locator('svg rect').count() >= 6 * 3, dlg.locator('svg rect').count()
+        pg.screenshot(path=os.path.join(args.out, 'heatmap.png'))
+        dlg.locator('button.primary', has_text='Close').click(); pg.wait_for_timeout(300)
+        tab(pg, 'Operons')
+        pp = pg.locator('.pp')
+        pp.locator('button[role=tab]', has_text='Motif search').click(); pg.wait_for_timeout(300)
+        pp.locator('details.known summary').click()
+        pp.locator('details.known textarea').fill('TTGACAATTAATCATCG\nTTGACATTTAATCGTCG\nTTGACAATTTATCATCC')
+        pp.locator('button', has_text='Search with 3 sites').click(); pg.wait_for_timeout(2500)
+        assert 'consensus of your 3 sites' in pp.inner_text(), pp.inner_text()[:300]
+        pg.screenshot(path=os.path.join(args.out, 'motif_matrix.png'))
+    run(pg, 'all units Excel, heatmap of selected genes, motif from known sites', heatmap_units_motif)
+
     pg.screenshot(path=os.path.join(args.out, 'final.png'))
     b.close()
 

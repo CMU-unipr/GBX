@@ -92,6 +92,8 @@ export interface MotifHit {
   seq: string;
   mismatches: number;
   context: string;
+  /** with a matrix from known sites: % of the best possible score */
+  score?: number;
 }
 
 export const pred = $state({
@@ -99,7 +101,7 @@ export const pred = $state({
   busy: false,
   error: '',
   evidence: [] as RegulatoryEvidence[],
-  motif: null as null | { pattern: string; mismatches: number; hits: MotifHit[]; total: number },
+  motif: null as null | { pattern: string; mismatches: number; hits: MotifHit[]; total: number; matrix?: { sites: number; minScore: number } },
   motifBusy: false,
 });
 
@@ -173,4 +175,23 @@ export function resetPredictions() {
   pred.motif = null;
   pred.motifBusy = false;
   pred.evidence = [];
+}
+
+/** Search with a matrix built from known sites of the same length, one per line. */
+export async function runMatrix(sites: string[], minScore: number): Promise<void> {
+  const g = app.genome;
+  if (!g || sites.length < 2) return;
+  const version = app.version;
+  const request = ++motifRequest;
+  const current = () => request === motifRequest && app.genome?.id === g.id && app.version === version;
+  pred.motif = null;
+  pred.motifBusy = true;
+  try {
+    const r = await call<{ hits: MotifHit[]; total: number; consensus: string; sites: number }>('motif_search', { genomeId: g.id, sites, minScore, limit: 2000 });
+    if (current()) pred.motif = { pattern: r.consensus, mismatches: 0, hits: r.hits, total: r.total, matrix: { sites: r.sites, minScore } };
+  } catch (e) {
+    if (current()) notify(`Motif search: ${e instanceof Error ? e.message : e}`, 'error', 8000);
+  } finally {
+    if (request === motifRequest) pred.motifBusy = false;
+  }
 }

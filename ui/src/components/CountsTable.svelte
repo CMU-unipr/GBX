@@ -1,6 +1,8 @@
 <script lang="ts">
   import { app, focusFeature, notify, recordPlace } from '../lib/store.svelte';
-  import { saveText } from '../lib/api';
+  import { saveText, saveXlsx } from '../lib/api';
+  import { picks } from '../lib/selection.svelte';
+  import ExpressionHeatmap from './ExpressionHeatmap.svelte';
   import { kindStyle } from '../lib/colors';
   import { num, dec } from '../lib/format';
   import HelpButton from './HelpButton.svelte';
@@ -158,6 +160,21 @@
     }
   }
 
+  let heatmap = $state(false);
+  /** one workbook with every unit for all genes and samples */
+  async function exportAllUnits() {
+    const c = rna.counts;
+    if (!c) return;
+    const lengths = c.features.map((f) => f.length);
+    const head = ['Locus tag', 'Gene', 'Type', 'Product', 'Length (bp)', ...cols.map((x) => x.name)];
+    const sheet = (u: Unit) => { const v = normalizedAll(c.counts, lengths, u); return c.features.map((f, i) => [f.label, f.name === f.label ? '' : f.name, f.kind, f.product, f.length, ...cols.map((x) => (u === 'raw' ? v[x.j][i] : +v[x.j][i].toFixed(3)))] as (string | number)[]); };
+    const order: Unit[] = ['raw', 'norm', 'tmm', 'cpm', 'tpm', 'rpkm'];
+    const name: Record<Unit, string> = { raw: 'Raw counts', norm: 'Normalised (DESeq2)', tmm: 'CPM with TMM (edgeR)', cpm: 'CPM', tpm: 'TPM', rpkm: 'RPKM' };
+    const samples = cols.map((x) => { const s = c.samples[x.j]; return [x.name, x.condition, s.library, s.fragments] as (string | number)[]; });
+    const notes = order.map((u) => [name[u], UNIT_HINT[u]]);
+    const ok = await saveXlsx(`${baseName()}_expression_all_units.xlsx`, name.raw, head, sheet('raw'), [...order.slice(1).map((u) => [name[u], head, sheet(u)] as [string, string[], (string | number)[][]]), ['Samples', ['Sample', 'Condition', 'Library', 'Fragments counted'], samples], ['Read me', ['Sheet', 'What the values are'], notes]]);
+    if (ok) notify(`Excel saved: ${num(c.features.length)} genes, ${cols.length} samples, 6 units`);
+  }
   async function exportTable() {
     const head = ['gene_id', 'name', 'type', 'product', ...cols.map((x) => `${x.name} (${UNIT_LABEL[rna.unit]})`)];
     if (compare) head.push(`log2FC ${numCond} vs ${denCond} (exploratory)`);
@@ -211,6 +228,8 @@
         </label>
       {/if}
       <span class="count">{num(filtered.length)} genes</span>
+      <button onclick={() => (heatmap = true)} disabled={!picks.ids.length} title={picks.ids.length ? 'Heatmap of the selected genes in every sample' : 'Tick some genes in the Genes list first'}>Plot selected genes</button>
+      <button onclick={exportAllUnits} title="One Excel file with raw counts, normalised counts, CPM, TPM and RPKM of all genes in all samples">All units (Excel)</button>
       <button onclick={exportTable}>Export table</button>
       <button onclick={exportMatrix} title="Raw counts and a sample sheet for DESeq2 or edgeR">Export for DESeq2</button>
       <HelpButton id="counting" label="How are reads counted?" />
@@ -259,6 +278,8 @@
     </div>
   {/if}
 </section>
+
+{#if heatmap}<ExpressionHeatmap onclose={() => (heatmap = false)} />{/if}
 
 <style>
   .table {

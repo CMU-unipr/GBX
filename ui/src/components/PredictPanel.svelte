@@ -4,7 +4,7 @@
   import { saveText, saveXlsx } from '../lib/api';
   import { num, dec } from '../lib/format';
   import { rna } from '../lib/samples.svelte';
-  import { pred, currentPredictions, runPredictions, runMotif, type PGene } from '../lib/predict.svelte';
+  import { pred, currentPredictions, runPredictions, runMotif, runMatrix, type PGene } from '../lib/predict.svelte';
   import { untrack } from 'svelte';
   import HelpButton from './HelpButton.svelte';
   import RegulationLocus from './RegulationLocus.svelte';
@@ -14,6 +14,9 @@
   let text = $state('');
   let pattern = $state('TTGACA');
   let mism = $state(0);
+  let sitesText = $state('');
+  let minScore = $state(80);
+  const siteList = $derived(sitesText.split(/\r?\n/).map((x) => x.replace(/^>.*$/, '').replace(/[^A-Za-z]/g, '')).filter(Boolean));
 
   $effect(() => {
     void app.genome?.id;
@@ -96,8 +99,8 @@
     const m = pred.motif;
     if (!m) return;
     const csv = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
-    const lines = ['contig,start,end,strand,sequence,mismatches,context', ...m.hits.map((h) =>
-      [rec(h.record), h.start + 1, h.end, str(h.strand), h.seq, h.mismatches, h.context].map(csv).join(','))];
+    const lines = ['contig,start,end,strand,sequence,mismatches,score_percent,context', ...m.hits.map((h) =>
+      [rec(h.record), h.start + 1, h.end, str(h.strand), h.seq, h.mismatches, h.score === undefined ? '' : h.score.toFixed(1), h.context].map(csv).join(','))];
     if (await saveText(`${base()}_motif_${m.pattern}.csv`, lines.join('\n') + '\n', 'csv', 'CSV')) notify(`Exported ${m.hits.length} hits`);
   }
 
@@ -264,19 +267,29 @@
           <button onclick={exportMotif} disabled={!pred.motif?.hits.length}>Export CSV</button>
           <span class="dim">IUPAC: R = A/G, Y = C/T, W = A/T, S = C/G, K = G/T, M = A/C, N = any</span>
         </div>
+        <details class="known">
+          <summary>Or search with known sites of a regulator (matrix)</summary>
+          <p class="summary">Paste the known binding sites, one per line, all of the same length (aligned). GBX builds a matrix that knows which positions vary, then scores every position of the genome on both strands: more sensitive than one consensus with mismatches.</p>
+          <div class="motif">
+            <textarea class="mono" rows="5" bind:value={sitesText} placeholder={'TGTGATCTAGATCACA\nTGTGAGTTAGCTCACT\nTGTGACGCCGTGCAAA'} aria-label="Known sites, one per line"></textarea>
+            <label title="Share of the best possible score that a site must reach: higher = fewer, better hits">Score at least <select bind:value={minScore}>{#each [60, 70, 80, 90] as v (v)}<option value={v}>{v}%</option>{/each}</select></label>
+            <button class="primary" onclick={() => runMatrix(siteList, minScore)} disabled={pred.motifBusy || siteList.length < 2}>{pred.motifBusy ? 'Searching…' : `Search with ${siteList.length} sites`}</button>
+          </div>
+        </details>
         {#if pred.motif}
           <p class="summary">
-            <strong>{num(pred.motif.total)}</strong> matches of <span class="mono">{pred.motif.pattern}</span> with up to {pred.motif.mismatches} mismatches on both strands{pred.motif.total > pred.motif.hits.length ? ` (first ${num(pred.motif.hits.length)} shown)` : ''}.
+            <strong>{num(pred.motif.total)}</strong> matches of <span class="mono">{pred.motif.pattern}</span> {#if pred.motif.matrix}(consensus of your {pred.motif.matrix.sites} sites; lower case = variable position) scoring at least {pred.motif.matrix.minScore}% of the best possible, best first,{:else}with up to {pred.motif.mismatches} mismatches{/if} on both strands{pred.motif.total > pred.motif.hits.length ? ` (first ${num(pred.motif.hits.length)} shown)` : ''}.
             Match frequency depends on base composition, degeneracy and allowed mismatches. The context column describes position, while binding and regulatory effect require separate evidence.
           </p>
           <table>
-            <thead><tr><th class="l">Location</th><th class="l">Strand</th><th class="l">Sequence</th><th>Mismatches</th><th class="l">Context</th></tr></thead>
+            <thead><tr><th class="l">Location</th><th class="l">Strand</th><th class="l">Sequence</th>{#if pred.motif.matrix}<th>Score</th>{/if}<th title="Differences from the consensus">Mismatches</th><th class="l">Context</th></tr></thead>
             <tbody>
               {#each pred.motif.hits as h, i (i)}
                 <tr onclick={() => goRegion(h.record, h.start, h.end)}>
                   <td class="l mono">{rec(h.record)}:{num(h.start + 1)}–{num(h.end)}</td>
                   <td class="l">{str(h.strand)}</td>
                   <td class="l mono">{h.seq}</td>
+                  {#if pred.motif.matrix}<td>{h.score === undefined ? '' : `${dec(h.score, 0)}%`}</td>{/if}
                   <td>{h.mismatches}</td>
                   <td class="l" class:up={h.context.includes('upstream')}>{h.context}</td>
                 </tr>
@@ -443,4 +456,7 @@
     padding: 18px;
     color: var(--ink-muted);
   }
+  .known { margin: 6px 0; font-size: 12.5px; }
+  .known summary { cursor: pointer; color: var(--accent); }
+  .known textarea { width: 260px; resize: vertical; }
 </style>

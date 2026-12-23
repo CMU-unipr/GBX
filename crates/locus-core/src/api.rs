@@ -513,7 +513,13 @@ struct CodonArg {
 #[serde(rename_all = "camelCase")]
 struct MotifArg {
     genome_id: u32,
+    #[serde(default)]
     pattern: String,
+    /// aligned known sites: search with a matrix instead of a consensus
+    #[serde(default)]
+    sites: Vec<String>,
+    #[serde(default)]
+    min_score: Option<f64>,
     #[serde(default)]
     mismatches: Option<u32>,
     #[serde(default)]
@@ -1188,6 +1194,10 @@ impl State {
             "motif_search" => {
                 let a: MotifArg = parse(args)?;
                 let g = self.get(a.genome_id)?;
+                if !a.sites.is_empty() {
+                    let (hits, total, consensus) = crate::predict::matrix_search(&g.genome, &g.count_model, &a.sites, a.min_score.unwrap_or(80.0), a.limit.unwrap_or(2000))?;
+                    return Ok(json!({"hits": hits, "total": total, "consensus": consensus, "sites": a.sites.len()}));
+                }
                 let (hits, total) = crate::predict::motif_search(&g.genome, &g.count_model, &a.pattern, a.mismatches.unwrap_or(0).min(4), a.limit.unwrap_or(2000))?;
                 Ok(json!({"hits": hits, "total": total}))
             }

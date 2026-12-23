@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { batchDomains, domainBatch } from '../lib/online.svelte';
   import { currentHits, clearHits } from '../lib/tools.svelte';
   import { call, exportCsv } from '../lib/api';
   import { app, focusFeature, notify, recordPlace } from '../lib/store.svelte';
@@ -293,6 +294,7 @@
       <button onclick={() => saveFasta(picks.ids, 'protein')} title="Save the proteins of the selected genes (CDS) as one multi-FASTA file">Protein FASTA</button>
       <button onclick={() => saveTable(picks.ids, 'xlsx')} title="Save an Excel table of the selected genes: locus tag, gene, product, position, length, DNA and protein sequence (right-click for CSV)" oncontextmenu={(e) => { e.preventDefault(); void saveTable(picks.ids, 'csv'); }}>Table (Excel)</button>
       <button onclick={() => searchSimilar(picks.ids, 'protein')} title="Find similar proteins (BLAST-like, on this computer) in this and the other open genomes">Find similar</button>
+      <button onclick={() => (domainBatch.running ? (domainBatch.stop = true) : batchDomains(picks.ids))} title="Look up the protein domains of the selected genes in InterPro and save one Excel file. Online: only a fingerprint of each protein is sent, not the sequence. Up to 300 genes at a time.">{domainBatch.running ? `Domains ${domainBatch.done}/${domainBatch.total} (stop)` : 'Domains (online)'}</button>
       <button onclick={() => (geneTools.primers = [...picks.ids])} title="Design the best primer pair for each selected gene, checked on the whole genome">Primers</button>
       <button class="icon sm" onclick={clearPicks} aria-label="Clear selection" title="Clear the selection (Esc)">×</button>
     </div>

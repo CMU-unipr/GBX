@@ -1,8 +1,8 @@
 // Searches on public servers, only when the user asks: NCBI BLAST (opens the
 // browser) and protein domains from InterPro (Pfam and the member databases).
-import { copyText } from './api';
+import { call, copyText, saveXlsx } from './api';
 import { md5 } from './md5';
-import { notify } from './store.svelte';
+import { app, notify } from './store.svelte';
 import { openLink } from './update.svelte';
 import type { FeatureDetail } from './types';
 
@@ -133,3 +133,46 @@ export const seqName = (d: FeatureDetail) => {
   const tag = d.qualifiers.find(([k]) => k === 'locus_tag')?.[1] ?? d.feature.name;
   return tag === d.feature.name ? tag : `${tag} ${d.feature.name}`;
 };
+
+// ---------- domains of many genes at once ----------
+
+export const domainBatch = $state({ running: false, done: 0, total: 0, stop: false });
+const BATCH_MAX = 300;
+
+/** Stored InterPro results for the proteins of the chosen genes, saved as one Excel file.
+ *  Only the fingerprint (MD5) of each protein is sent, never the sequence. */
+export async function batchDomains(ids: number[]) {
+  const g = app.genome;
+  if (!g || domainBatch.running || !ids.length) return;
+  const list = ids.slice(0, BATCH_MAX);
+  Object.assign(domainBatch, { running: true, done: 0, total: list.length, stop: false });
+  const perDomain: (string | number | null)[][] = [], perGene: (string | number | null)[][] = [];
+  try {
+    for (const id of list) {
+      if (domainBatch.stop || app.genome?.id !== g.id) break;
+      const d = await call<FeatureDetail>('get_feature', { genomeId: g.id, featureId: id }).catch(() => null);
+      domainBatch.done++;
+      if (!d) continue;
+      const q = (k: string) => d.qualifiers.find(([n]) => n === k)?.[1] ?? '';
+      const tag = q('locus_tag') || d.feature.name, gene = q('gene'), product = q('product');
+      if (!d.protein) { perGene.push([tag, gene, product, null, 'not a protein-coding gene', '']); continue; }
+      const p = cleanProtein(d.protein), key = md5(p);
+      await lookupDomains(p);
+      const r = domains.by[key];
+      const found = r?.status === 'done' ? r.domains : [];
+      perGene.push([tag, gene, product, p.length, r?.status === 'done' ? (found.length ? `${found.length} matches` : 'no domain found') : r?.status === 'unknown' ? 'not in InterPro (new protein: use the full scan from the gene panel)' : 'InterPro not reachable', [...new Set(found.map((x) => x.interproName || x.name).filter(Boolean))].join('; ')]);
+      for (const x of found) perDomain.push([tag, gene, product, p.length, x.database, x.accession, x.name, x.type, x.interpro ?? '', x.interproName ?? '', x.start, x.end, x.evalue]);
+      // a short pause between requests, not to load the public server
+      await new Promise((ok) => setTimeout(ok, 120));
+    }
+    if (!perGene.length) return;
+    const base = (g.name ?? 'genome').replace(/\.(gb|gbk|gbff|genbank|embl|gff3?|fa|fasta|fna)(\.gz)?$/i, '');
+    const ok = await saveXlsx(`${base}_domains_${perGene.length}_genes.xlsx`, 'Per gene', ['Locus tag', 'Gene', 'Product', 'Protein length (aa)', 'Result', 'Domains and families'], perGene, [
+      ['All matches', ['Locus tag', 'Gene', 'Product', 'Protein length (aa)', 'Database', 'Accession', 'Name', 'Type', 'InterPro entry', 'InterPro name', 'From (aa)', 'To (aa)', 'E-value'], perDomain],
+      ['Read me', ['Note'], [['Stored InterPro results for proteins identical to yours (looked up by MD5 fingerprint; the sequences were not sent).'], ['Source: InterPro, EMBL-EBI (https://www.ebi.ac.uk/interpro/). Cite InterPro when you publish these results.'], [`Looked up on ${new Date().toISOString().slice(0, 10)} with GBX.`], ['Proteins not in InterPro are new: run the full scan from the panel of the gene.']]],
+    ]);
+    if (ok) notify(`Domains of ${perGene.length} genes saved${ids.length > BATCH_MAX ? ` (the first ${BATCH_MAX} of ${ids.length})` : ''}`);
+  } finally {
+    domainBatch.running = false;
+  }
+}

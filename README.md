@@ -43,6 +43,10 @@ Privacy & Security → Open Anyway. On Windows choose "More info" → "Run anywa
 - **Export** window: all genes, all CDS, all proteins, regions between genes, regions before each gene (e.g. 300 bp), gene table (Excel), GenBank, GFF3, and a **genome report (PDF)** with size, GC, N50, genes by type, coding density, codon use and a map.
 - **Transcription units from RNA-seq**: genes transcribed together and approximate 5′/3′ UTRs read from coverage, drawn in the view, with one Excel workbook (units, operons, promoters, ribosome binding sites, terminators) and GFF3.
 - **Databases page**: your FASTA files plus public databases (Swiss-Prot, MEROPS, TCDB, VFDB, CARD) with licence, citation and official download site; GBX never bundles or downloads them.
+- **RNA-seq outputs**: heatmap of the selected genes across all samples; one Excel workbook with raw, DESeq2-normalised, TMM, CPM, TPM and RPKM values.
+- **Motif search from known sites**: paste aligned binding sites of a regulator, GBX builds a position weight matrix and scores the whole genome; promoters found at RNA-seq transcript starts are flagged.
+- **Domains of many genes**: stored InterPro results for the selected genes in one Excel file (only protein fingerprints are sent).
+- Panels grouped in four sets (Genes, RNA-seq, Sequence, Compare & notes); database hits shown in the gene list and under the genes in the view.
 - **Undo / redo** of annotation changes (Ctrl+Z, Ctrl+Y); select a region by typing its coordinates to get its sequence and primers.
 - **Several genomes open at once**, one tab each.
 
