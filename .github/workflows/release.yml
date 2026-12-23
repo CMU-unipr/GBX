@@ -66,9 +66,12 @@ jobs:
         include:
           - platform: windows-latest
             args: ''
-          - platform: macos-latest
+          # Both Mac installers are built on Intel runners: the Apple-silicon runners of
+          # GitHub are often short ("job was not acquired by Runner"), and an Intel Mac
+          # can build the Apple-silicon app as well.
+          - platform: macos-15-intel
             args: '--target aarch64-apple-darwin'
-          - platform: macos-latest
+          - platform: macos-15-intel
             args: '--target x86_64-apple-darwin'
           - platform: ubuntu-22.04
             args: ''
@@ -92,7 +95,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
 
