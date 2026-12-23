@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { app, focusFeature, notify, recordPlace } from '../lib/store.svelte';
   import { call, isDesktop, saveText, saveXlsx } from '../lib/api';
-  import { tools } from '../lib/tools.svelte';
+  import { tools, dbHits, hitsKey } from '../lib/tools.svelte';
   import { picks, setPicks } from '../lib/selection.svelte';
   import { slug } from '../lib/figure';
   import { num } from '../lib/format';
@@ -69,6 +69,9 @@
         ...(source === 'genome' ? { targetGenome: target, reciprocal: true } : dbPath ? { dbPath } : { dbFasta: dbText }),
       });
       if (source === 'file') res.database.name = dbName || res.database.name;
+      const byId: typeof dbHits.byId = {};
+      for (const r of res.rows) if (r.hits.length) byId[r.id] = { hit: r.hits[0].hit, description: r.hits[0].description, identity: r.hits[0].identity };
+      dbHits.byId = byId; dbHits.name = res.database.name; dbHits.key = hitsKey();
     } catch (e) {
       error = String(e instanceof Error ? e.message : e);
     } finally {
@@ -117,7 +120,7 @@
     <h2 id="gbx-db-title">Search the genes in a database</h2>
     <HelpButton id="db-search" />
   </header>
-  <p class="hint">Every gene of this genome is compared with your sequences, on this computer: nothing is sent online. You get the best hit of each gene above your thresholds.</p>
+  <p class="hint">Every gene of this genome is compared with your sequences, on this computer: nothing is sent online. You get the best hit of each gene above your thresholds; the hits also appear as a column in the Genes list and as a teal line under the genes in the view.</p>
   <div class="opts">
     <label><input type="radio" bind:group={source} value="file" /> My FASTA file</label>
     <label title={others.length ? '' : 'Open a second genome to compare the two'}><input type="radio" bind:group={source} value="genome" disabled={!others.length} /> Another open genome</label>

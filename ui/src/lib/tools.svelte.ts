@@ -70,3 +70,10 @@ async function step(cmd: 'undo_edit' | 'redo_edit') {
 }
 export const undoEdit = () => step('undo_edit');
 export const redoEdit = () => step('redo_edit');
+
+/** best hits of the last database search, shown in the gene list and in the view */
+export const dbHits = $state({ key: '', name: '', byId: {} as Record<number, { hit: string; description: string; identity: number }> });
+export const hitsKey = () => `${app.genome?.id}:${app.version}`;
+/** the hits, if they belong to the open genome as it is now */
+export const currentHits = () => (dbHits.key && dbHits.key === hitsKey() ? dbHits : null);
+export function clearHits() { dbHits.key = ''; dbHits.byId = {}; }

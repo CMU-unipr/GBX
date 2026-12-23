@@ -25,6 +25,8 @@ export interface PRbs {
   strength: 'strong' | 'weak' | 'none';
 }
 export interface PPromoter {
+  /** found next to the transcript start read from RNA-seq coverage */
+  atTranscriptStart?: boolean;
   gene: number;
   record: number;
   strand: number;

@@ -62,6 +62,8 @@ pub struct Promoter {
     /// distance from the -10 box to the start codon
     pub distance: u64,
     pub extended: bool,
+    /// found next to the transcript start read from RNA-seq coverage
+    pub at_transcript_start: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -303,13 +305,14 @@ const BOX10: &[u8] = b"TATAAT";
 
 /// Best σ70 promoter in the upstream region of a gene (on its strand).
 fn promoter_for(seq: &[u8], gene: &Gene, gi: usize, upstream_limit: i64) -> Option<Promoter> {
-    let strand = if gene.strand < 0 { Strand::Reverse } else { Strand::Forward };
     let span = upstream_limit.clamp(40, 300);
-    let (lo, hi) = if strand == Strand::Forward {
-        (gene.start as i64 - span, gene.start as i64 + 3)
-    } else {
-        (gene.end as i64 - 3, gene.end as i64 + span)
-    };
+    let (lo, hi) = if gene.strand >= 0 { (gene.start as i64 - span, gene.start as i64 + 3) } else { (gene.end as i64 - 3, gene.end as i64 + span) };
+    promoter_in(seq, gene, gi, lo, hi)
+}
+
+/// Best sigma-70-like promoter in a window (forward coordinates) upstream of a gene.
+fn promoter_in(seq: &[u8], gene: &Gene, gi: usize, lo: i64, hi: i64) -> Option<Promoter> {
+    let strand = if gene.strand < 0 { Strand::Reverse } else { Strand::Forward };
     let (w, wlo) = strand_seq(seq, lo, hi, strand);
     let whi = wlo + w.len() as u64;
     if w.len() < 40 {
@@ -340,7 +343,8 @@ fn promoter_for(seq: &[u8], gene: &Gene, gi: usize, upstream_limit: i64) -> Opti
     let (score, i35, i10, ext) = best?;
     let (b35, _) = to_fwd(wlo, whi, i35, 6, strand);
     let (b10, _) = to_fwd(wlo, whi, i10, 6, strand);
-    let distance = (w.len() - 3).saturating_sub(i10 + 6) as u64;
+    // from the end of the -10 box to the start codon
+    let distance = if gene.strand >= 0 { gene.start.saturating_sub(b10 + 6) } else { b10.saturating_sub(gene.end) };
     Some(Promoter {
         gene: gi,
         record: gene.record,
@@ -353,6 +357,7 @@ fn promoter_for(seq: &[u8], gene: &Gene, gi: usize, upstream_limit: i64) -> Opti
         score,
         distance,
         extended: ext,
+        at_transcript_start: false,
     })
 }
 
@@ -588,6 +593,27 @@ pub fn predict(g: &Genome, model: &CountModel, samples: &[SampleCov]) -> Predict
         all_rna = true;
     }
     let units = units_of(&genes, &operons, samples);
+    // where RNA-seq shows the start of a transcript, look for a promoter right there
+    for u in &units {
+        let (Some(lo), Some(hi)) = (u.tx_start, u.tx_end) else { continue };
+        if u.open5 {
+            continue;
+        }
+        let gi = if u.strand >= 0 { u.genes[0] } else { *u.genes.last().unwrap() };
+        let seq = &g.records[u.record].sequence;
+        if seq.is_empty() {
+            continue;
+        }
+        // the -10 box ends about 7 bp before the start; the start itself is known to one step of 32 bp
+        let (wlo, whi) = if u.strand >= 0 { (lo as i64 - 70, lo as i64 + 40) } else { (hi as i64 - 40, hi as i64 + 70) };
+        if let Some(mut p) = promoter_in(seq, &genes[gi], gi, wlo, whi) {
+            p.at_transcript_start = true;
+            match promoters.iter_mut().find(|x| x.gene == gi && x.box10 == p.box10) {
+                Some(x) => x.at_transcript_start = true,
+                None => promoters.push(p),
+            }
+        }
+    }
     Predictions { genes, rbs, promoters, terminators, links, operons, units, used_rna_seq: used_rna }
 }
 

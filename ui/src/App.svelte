@@ -255,6 +255,7 @@
     void app.detailOpen;
     void app.railOpen;
     void seqInDock;
+    void tabGroup;
     queueMicrotask(checkTabs);
   });
   let tableMax = $state(false);
@@ -301,6 +302,24 @@
     { id: 'compare', label: 'Compare loci', help: 'locus-compare', tip: 'Two regions on the same base-pair scale' },
     { id: 'contigs', label: 'Contigs', help: 'contigs', tip: 'Length, GC, genes and RNA-seq depth of every contig' },
   ];
+
+  // the tabs in four groups, so that the bar stays short: only the tabs of one group are shown
+  const TAB_GROUPS: { id: string; label: string; tip: string; tabs: BottomTab[] }[] = [
+    { id: 'genes', label: 'Genes', tip: 'Gene list, bases, genome map, contigs', tabs: ['features', 'sequence', 'map', 'contigs'] },
+    { id: 'rna', label: 'RNA-seq', tip: 'Expression, differences between conditions, unannotated transcripts, sample quality', tabs: ['expression', 'de', 'novel', 'qc'] },
+    { id: 'seq', label: 'Sequence', tip: 'Operons, promoters and other signals, codons and ORFs, variants', tabs: ['regulation', 'codons', 'variants'] },
+    { id: 'compare', label: 'Compare & notes', tip: 'Similar sequences, two loci side by side, notebook, project overview', tabs: ['similar', 'compare', 'notebook', 'case-board'] },
+  ];
+  const tabGroup = $derived(TAB_GROUPS.find((g) => g.tabs.includes(bottomTab)) ?? TAB_GROUPS[0]);
+  /** the tab last used in each group: going back to a group returns there */
+  const lastInGroup: Record<string, BottomTab> = {};
+  $effect(() => { lastInGroup[tabGroup.id] = bottomTab; });
+  function openGroup(g: (typeof TAB_GROUPS)[number]) {
+    const t = lastInGroup[g.id] ?? g.tabs[0];
+    bottomTab = t === 'sequence' && !seqInDock ? g.tabs[0] : t;
+    tableMin = false;
+  }
+  const groupTabs = $derived(BOTTOM_TABS.filter((t) => tabGroup.tabs.includes(t.id)));
 
   const rec = $derived(currentRecord());
   // the side panel opens when there is something to show, so the view gets the width
@@ -911,15 +930,20 @@
           {/if}
           <div class="bottom" id="gbx-analysis-pane">
             <div class="tabs" role="tablist" data-tour="tables">
+              <div class="groups" role="group" aria-label="Groups of panels">
+                {#each TAB_GROUPS as g (g.id)}
+                  <button class:on={tabGroup.id === g.id} aria-pressed={tabGroup.id === g.id} onclick={() => openGroup(g)} title={g.tip}>{g.label}{#if g.id === 'rna' && rna.samples.length}<span>{rna.samples.length}</span>{/if}</button>
+                {/each}
+              </div>
               <div class="scroll-tabs" bind:this={tabStrip} onscroll={checkTabs}>
 
-                {#each BOTTOM_TABS as t, ti (t.id)}
+                {#each groupTabs as t, ti (t.id)}
                   <button role="tab" aria-selected={bottomTab === t.id} class:on={bottomTab === t.id && !tableMin} onclick={() => { bottomTab = t.id; tableMin = false; }} title={t.tip}>
                     {t.label}
                     {#if t.id === 'expression' && rna.samples.length}<span>{rna.samples.length}</span>{/if}
                     {#if t.id === 'contigs'}<span>{app.genome.records.length}</span>{/if}
                   </button>
-                  {#if ti === 0}{#if seqInDock}
+                  {#if ti === 0 && tabGroup.id === 'genes'}{#if seqInDock}
                   <button role="tab" aria-selected={bottomTab === 'sequence'} class:on={bottomTab === 'sequence' && !tableMin} onclick={() => { bottomTab = 'sequence'; tableMin = false; }} title="Bases and six-frame translation of the region in the view (here because the window is not tall enough for a separate strip)">Sequence</button>
                 {/if}{/if}
                 {/each}
@@ -1396,6 +1420,30 @@
     padding: 0 8px;
     font-size: 11.5px;
   }
+  .groups {
+    display: flex;
+    align-self: center;
+    flex: 0 0 auto;
+    margin: 0 8px 2px 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .tabs .groups button {
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    padding: 3px 10px;
+    min-height: 0;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--panel);
+    color: var(--ink-muted);
+  }
+  .tabs .groups button + button { border-left: 1px solid var(--line); }
+  .tabs .groups button.on { background: var(--accent); color: var(--on-accent, #fff); box-shadow: none; }
+  .tabs .groups button { height: 24px; }
+  .tabs .groups button span { margin-left: 5px; font-weight: 400; }
   .scroll-tabs {
     display: flex;
     gap: 2px;

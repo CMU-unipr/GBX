@@ -60,7 +60,7 @@
     const ok = await saveXlsx(`${base()}_transcription_and_signals.xlsx`, 'Transcription units', ['Unit', 'Genes', 'Gene list (5′ to 3′ on + strand, genome order)', 'Sequence', 'Strand', 'First gene starts', 'Last gene ends', 'Transcript from (RNA-seq)', 'Transcript to (RNA-seq)', "5′ UTR (bp)", "3′ UTR (bp)", "5′ end note", "3′ end note", 'Coverage of the genes (per million fragments)'], u, [
       ['Operons', ['Genes', 'Gene list', 'Location', 'Size (bp)', 'Evidence'], d.operons.map((o) => [o.genes.length, o.genes.map(lab).join(', '), loc(o.record, o.start, o.end, o.strand), o.end - o.start, o.evidence])],
       ['Gene pairs', ['Left gene', 'Right gene', 'Gap (bp)', 'RNA in gap (% of weaker gene)', 'Terminator between', 'Same operon', 'Why'], d.links.map((l) => [lab(l.left), lab(l.right), l.distance, l.rnaRatio === null ? null : +(l.rnaRatio * 100).toFixed(0), l.terminator ? 'yes' : 'no', l.sameOperon ? 'yes' : 'no', l.reason])],
-      ['Promoters', ['Gene', '-35 box', 'Spacer (bp)', '-10 box', 'Extended -10 (TG)', 'Score (max 12)', '-10 to start codon (bp)', 'Location'], d.promoters.map((p) => [lab(p.gene), p.seq35, p.spacer, p.seq10, p.extended ? 'yes' : 'no', +p.score.toFixed(1), p.distance, loc(p.record, Math.min(p.box35, p.box10), Math.max(p.box35, p.box10) + 6, p.strand)])],
+      ['Promoters', ['Gene', '-35 box', 'Spacer (bp)', '-10 box', 'Extended -10 (TG)', 'Score (max 12)', '-10 to start codon (bp)', 'Location', 'At the transcript start seen by RNA-seq'], d.promoters.map((p) => [lab(p.gene), p.seq35, p.spacer, p.seq10, p.extended ? 'yes' : 'no', +p.score.toFixed(1), p.distance, loc(p.record, Math.min(p.box35, p.box10), Math.max(p.box35, p.box10) + 6, p.strand), p.atTranscriptStart ? 'yes' : ''])],
       ['Ribosome binding sites', ['Gene', 'Site', 'Matches to AGGAGG', 'Spacing to start (bp)', 'Start codon', 'Strength', 'Location'], d.rbs.map((r) => [lab(r.gene), r.site, r.score, r.spacing, r.startCodon, r.strength, r.strength === 'none' ? '' : loc(G[r.gene].record, r.start, r.end, G[r.gene].strand)])],
       ['Terminators', ['After gene', 'Location', 'Stem (bp)', 'Loop (nt)', 'ΔG (kcal/mol)', 'T in the tail', 'From gene end (bp)', 'Structure'], d.terminators.map((t) => [lab(t.gene), loc(t.record, t.start, t.end, t.strand), t.stem, t.loopLen, +t.dg.toFixed(1), t.tailT, t.distance, t.structure])],
       ['Read me', ['Note'], [['Candidates predicted by GBX from the sequence' + (d.usedRnaSeq ? ' and from RNA-seq coverage.' : '; no RNA-seq was used.')], ['Transcript ends are read from coverage in steps of 32 bp, up to 600 bp or the next gene: they are approximate. Exact starts need dedicated data (dRNA-seq, Cappable-seq) or 5′ RACE.'], ['Promoters are sigma-70-like matches near genes: many true promoters differ from the consensus, and many matches are not promoters.'], ['Confirm in the lab before drawing conclusions.']]],
@@ -86,7 +86,7 @@
     d.units.forEach((u, i) => { if (u.txStart !== null && u.txEnd !== null) L.push(`${esc(rec(u.record))}\tGBX\tprimary_transcript\t${u.txStart + 1}\t${u.txEnd}\t.\t${st(u.strand)}\t.\tID=gbx_tu_${i + 1};genes=${u.genes.map((g) => esc(G[g].label)).join(',')};utr5=${u.utr5};utr3=${u.utr3};evidence=rna-seq_coverage`); });
     d.promoters.forEach((p, i) => {
       const lo = Math.min(p.box35, p.box10), hi = Math.max(p.box35, p.box10) + 6;
-      L.push(`${esc(rec(p.record))}\tGBX\tpromoter\t${lo + 1}\t${hi}\t${p.score}\t${st(p.strand)}\t.\tID=gbx_promoter_${i + 1};box35=${p.seq35};box10=${p.seq10};spacer=${p.spacer};gene=${esc(G[p.gene].label)}`);
+      L.push(`${esc(rec(p.record))}\tGBX\tpromoter\t${lo + 1}\t${hi}\t${p.score}\t${st(p.strand)}\t.\tID=gbx_promoter_${i + 1};box35=${p.seq35};box10=${p.seq10};spacer=${p.spacer};gene=${esc(G[p.gene].label)}${p.atTranscriptStart ? ';evidence=rna-seq_transcript_start' : ''}`);
     });
     d.rbs.filter((r) => r.strength !== 'none').forEach((r, i) => L.push(`${esc(rec(G[r.gene].record))}\tGBX\tShine_Dalgarno_sequence\t${r.start + 1}\t${r.end}\t${r.score}\t${st(G[r.gene].strand)}\t.\tID=gbx_rbs_${i + 1};site=${r.site};spacing=${r.spacing};gene=${esc(G[r.gene].label)}`));
     d.terminators.forEach((t, i) => L.push(`${esc(rec(t.record))}\tGBX\tterminator\t${t.start + 1}\t${t.end}\t${t.dg.toFixed(1)}\t${st(t.strand)}\t.\tID=gbx_terminator_${i + 1};dG=${t.dg.toFixed(1)};gene=${esc(G[t.gene].label)}`));
@@ -205,7 +205,7 @@
           <tbody>
             {#each promoters as p, i (i)}
               <tr onclick={() => goRegion(p.record, Math.min(p.box35, p.box10), Math.max(p.box35, p.box10) + 6, { kind: 'regulatory', strand: p.strand, regClass: 'promoter' })}>
-                <td class="l"><b>{G[p.gene].label}</b></td>
+                <td class="l"><b>{G[p.gene].label}</b>{#if p.atTranscriptStart} <span class="chip rna" title="This promoter lies where the RNA-seq coverage of the transcript begins">at RNA-seq start</span>{/if}</td>
                 <td class="l mono">{p.seq35}</td>
                 <td>{p.spacer}</td>
                 <td class="l mono">{p.extended ? 'tg' : ''}{p.seq10}</td>

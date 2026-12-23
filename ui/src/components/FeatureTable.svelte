@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentHits, clearHits } from '../lib/tools.svelte';
   import { call, exportCsv } from '../lib/api';
   import { app, focusFeature, notify, recordPlace } from '../lib/store.svelte';
   import { kindStyle } from '../lib/colors';
@@ -21,6 +22,7 @@
   /** show only the ticked genes */
   let onlyPicked = $state(false);
   let listOpen = $state(false);
+  const hitInfo = $derived(currentHits());
   let sortKey = $state<keyof TableRow | ''>('');
   let sortDir = $state(1);
   let scroller: HTMLDivElement;
@@ -297,12 +299,13 @@
   {:else}
     <p class="tiphint">Tick the box of a gene to select it (or Ctrl/⌘-click, Shift-click for a range): selected genes can be saved together as one multi-FASTA or an Excel table, and are framed in amber in the genome view. Right-click a gene for more.</p>
   {/if}
-  <div class="head" class:multi={showContig} role="row">
+  <div class="head" class:multi={showContig} class:hits={!!hitInfo} role="row">
     <span class="ck"><input type="checkbox" checked={allTicked} indeterminate={someTicked} onchange={tickAll} disabled={!filtered.length} aria-label="Select all listed genes" title="Select / deselect all listed genes (Ctrl/⌘+A)" /></span>
     {#if showContig}<button onclick={() => sortBy('record')}>Contig{arrow('record')}</button>{/if}
     <button onclick={() => sortBy('locusTag')}>Locus tag{arrow('locusTag')}</button>
     <button onclick={() => sortBy('name')}>Gene{arrow('name')}</button>
     <button onclick={() => sortBy('product')}>Product (function){arrow('product')}</button>
+    {#if hitInfo}<span class="hh" title="Best hit of the last database search ({hitInfo.name}). Click × to hide the column.">Hit in {hitInfo.name} <button class="x" onclick={clearHits} aria-label="Hide the hit column">×</button></span>{/if}
     <button class="r" onclick={() => sortBy('start')}>Start{arrow('start')}</button>
     <button class="r" onclick={() => sortBy('end')}>End{arrow('end')}</button>
     <button class="c" onclick={() => sortBy('strand')}>±{arrow('strand')}</button>
@@ -324,6 +327,7 @@
         <div
           class="row"
           class:multi={showContig}
+          class:hits={!!hitInfo}
           class:sel={r.id === app.selected}
           class:pick={pickSet.has(r.id)}
           class:inview={follow && inView(r)}
@@ -340,6 +344,7 @@
           <span class="ell mono lt"><i style:background={kindStyle(r.kind).fill}></i>{r.locusTag || r.name}</span>
           <span class="ell strong">{r.locusTag && r.name !== r.locusTag ? r.name : ''}</span>
           <span class="ell" class:dim={r.product === 'hypothetical protein'} title={r.product}>{r.product}{r.pseudo ? ' (pseudo)' : ''}</span>
+          {#if hitInfo}{@const h = hitInfo.byId[r.id]}<span class="ell hit" title={h ? `${h.hit} ${h.description} (${h.identity.toFixed(1)}% identical)` : ''}>{#if h}<b>{h.identity.toFixed(0)}%</b> {h.hit} {h.description}{/if}</span>{/if}
           <span class="r num">{num(r.start + 1)}</span>
           <span class="r num">{num(r.end)}</span>
           <span class="c">{strandSymbol(r.strand)}</span>
@@ -402,6 +407,18 @@
     align-items: center;
     padding: 0 12px;
   }
+  .head.hits,
+  .row.hits {
+    grid-template-columns: 26px minmax(110px, 150px) minmax(50px, 90px) minmax(140px, 1fr) minmax(120px, 0.8fr) 76px 76px 22px 64px minmax(60px, 90px);
+  }
+  .head.multi.hits,
+  .row.multi.hits {
+    grid-template-columns: 26px minmax(80px, 140px) minmax(110px, 150px) minmax(50px, 90px) minmax(140px, 1fr) minmax(120px, 0.8fr) 76px 76px 22px 64px minmax(60px, 90px);
+  }
+  .hh { display: flex; align-items: center; gap: 4px; font-weight: 600; overflow: hidden; white-space: nowrap; }
+  .hh .x { min-height: 0; padding: 0 5px; line-height: 1.2; }
+  .hit { color: #0e7c7b; }
+  :global([data-theme='dark']) .hit { color: #5fd0cc; }
   .head.multi,
   .row.multi {
     grid-template-columns: 26px minmax(80px, 140px) minmax(110px, 150px) minmax(50px, 90px) minmax(160px, 1fr) 76px 76px 22px 64px minmax(60px, 90px);

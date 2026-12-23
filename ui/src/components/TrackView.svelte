@@ -13,6 +13,7 @@
   import { currentPredictions } from '../lib/predict.svelte';
   import type { Predictions } from '../lib/predict.svelte';
   import { tracks, loadTrackRegions, EFFECT_COLORS, type TrackInfo } from '../lib/tracks.svelte';
+  import { currentHits } from '../lib/tools.svelte';
   import { picks, setPicks, togglePick, clearPicks, openFeatureMenu, addKey } from '../lib/selection.svelte';
 
   // ---- layout (CSS pixels) ----
@@ -1440,6 +1441,7 @@
     }
   }
 
+  const hitMap = $derived(currentHits()?.byId ?? null);
   function drawFeature(ctx: CanvasRenderingContext2D, P: Pal, p: Placed, cy: number, glyphH: number, recLen: number) {
     const f = p.f;
     const style = kindStyle(f.kind);
@@ -1506,6 +1508,11 @@
     const x0 = Math.max(leftmost.a, 0);
     const x1 = Math.min(rightmost.b, width);
     hits.push({ x0, x1: Math.max(x1, x0 + 2), y0, y1: y0 + glyphH, f });
+    if (hitMap && hitMap[f.id]) {
+      // has a hit in the last database search: a teal line under the gene
+      ctx.fillStyle = P.dark ? '#5fd0cc' : '#0e7c7b';
+      ctx.fillRect(x0, y0 + glyphH + 1, Math.max(x1, x0 + 2) - x0, 2.5);
+    }
     if (picks.ids.length && picks.ids.includes(f.id)) {
       // ticked in the gene list (or Ctrl/⌘-clicked): an amber frame, easy to spot among the neighbours
       ctx.save();
@@ -1729,7 +1736,7 @@
     const { start, end, record, version } = app;
     const s = app.settings;
     void s.theme; void s.appearance; void s.mergeGenes; void s.hiddenKinds.length; void s.showFrames; void s.showSequence; void s.showGcSkew; void s.showGcFrame;
-    void app.selected; void picks.ids; void app.region; void app.primerMarks; void tick; void width;
+    void app.selected; void picks.ids; void hitMap; void app.region; void app.primerMarks; void tick; void width;
     if (!g || !rec) return;
     if (g.id !== lastGenome) {
       data.reset();

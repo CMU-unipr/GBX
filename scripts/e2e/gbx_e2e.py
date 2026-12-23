@@ -42,6 +42,12 @@ def run(pg, name, fn):
 
 
 def tab(pg, label):
+    # the tabs are in four groups: open the group that holds this one
+    if pg.locator('.scroll-tabs button', has_text=label).count() == 0:
+        for g in range(pg.locator('.tabs .groups button').count()):
+            pg.locator('.tabs .groups button').nth(g).click(); pg.wait_for_timeout(150)
+            if pg.locator('.scroll-tabs button', has_text=label).count():
+                break
     pg.locator('.scroll-tabs button', has_text=label).first.click()
     pg.wait_for_timeout(600)
 

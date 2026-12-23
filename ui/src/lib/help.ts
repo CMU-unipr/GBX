@@ -1354,7 +1354,7 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
       },
       {
         heading: 'How it is estimated',
-        body: `The coverage of all the samples is followed away from the genes in steps of 32 bp while it stays above 20% of the mean coverage of the unit. The search stops at the next gene (on the same strand if the library is stranded) or after 600 bp. Units with fewer than about 5 reads of depth get no estimate.`,
+        body: `The coverage of all the samples is followed away from the genes in steps of 32 bp while it stays above 20% of the mean coverage of the unit. The search stops at the next gene (on the same strand if the library is stranded) or after 600 bp. Units with fewer than about 5 reads of depth get no estimate. Where a transcript start is found, GBX also looks for a −35/−10 promoter right there (from 70 bp before to 40 bp after the estimated start): these are marked **at RNA-seq start** in the Promoters tab and are the candidates with the best support.`,
       },
       {
         heading: 'Limits',
