@@ -1,7 +1,7 @@
 <script lang="ts">
   import { unzoom } from '../lib/ui-scale.svelte';
   import { onMount } from 'svelte';
-  import { app, currentRecord, focusFeature, isDark, pan, recordPlace, selectFeature, selectRegion, setView, zoom } from '../lib/store.svelte';
+  import { app, currentRecord, focusFeature, isDark, pan, recordPlace, selectFeature, selectRegion, setView, zoom, lensToFeature, moveLens } from '../lib/store.svelte';
   import { ViewData, SEQ_MAX_SPAN } from '../lib/viewdata';
   import { kindStyle, BASE_COLORS } from '../lib/colors';
   import { aaAt, codeById, complement, forwardFrame, reverseFrame } from '../lib/seq';
@@ -690,8 +690,17 @@
         const w = Math.max(3, b - a);
         const x = w === 3 ? (a + b) / 2 - 1.5 : a;
         ctx.fillStyle = P.accent;
-        ctx.globalAlpha = 0.07;
+        ctx.globalAlpha = 0.09;
         ctx.fillRect(x, RULER_H, w, H - RULER_H);
+        // handle to drag the window along the genome
+        const hw = Math.max(w, LENS_GRIP_MIN), hx = x + w / 2 - hw / 2;
+        ctx.globalAlpha = dragMode === 'lens' || lensHover ? 1 : 0.75;
+        ctx.beginPath();
+        ctx.roundRect(hx, RULER_H, hw, LENS_GRIP_H, [0, 0, 4, 4]);
+        ctx.fill();
+        ctx.fillStyle = P.dark ? '#10201f' : '#ffffff';
+        for (const dx of [-4, 0, 4]) ctx.fillRect(Math.round(hx + hw / 2 + dx), RULER_H + 3, 1.5, LENS_GRIP_H - 6);
+        ctx.fillStyle = P.accent;
         ctx.globalAlpha = 0.8;
         ctx.strokeStyle = P.accent;
         ctx.lineWidth = 1;
@@ -1542,7 +1551,7 @@
   }
 
   // ------- interaction -------
-  type DragMode = 'none' | 'pan' | 'zoom' | 'select';
+  type DragMode = 'none' | 'pan' | 'zoom' | 'select' | 'lens';
   let dragMode: DragMode = 'none';
   let dragX0 = 0;
   let dragX1 = 0;
@@ -1563,9 +1572,31 @@
     return { x: unzoom(e.clientX - r.left), y: unzoom(e.clientY - r.top) };
   }
 
+  // the window of the sequence pane can be dragged by the grip under the ruler
+  const LENS_GRIP_H = 11, LENS_GRIP_MIN = 26;
+  let lensHover = $state(false);
+  let lensDrag0 = 0;
+  function onLensGrip(x: number, y: number): boolean {
+    if (!app.settings.showSeqPane || app.lensSpan <= 0 || y < RULER_H || y > RULER_H + LENS_GRIP_H + 2) return false;
+    const a = X(app.lensCenter - app.lensSpan / 2), b = X(app.lensCenter + app.lensSpan / 2);
+    if (b - a >= width * 0.92) return false;
+    const mid = (a + b) / 2, half = Math.max(b - a, LENS_GRIP_MIN) / 2 + 2;
+    return x >= mid - half && x <= mid + half;
+  }
+
   function onDown(e: MouseEvent) {
     if (e.button !== 0) return;
     const { x, y } = local(e);
+    if (!e.shiftKey && onLensGrip(x, y)) {
+      dragX0 = dragX1 = x;
+      lensDrag0 = app.lensCenter;
+      moved = true;
+      dragMode = 'lens';
+      cursor = 'ew-resize';
+      window.addEventListener('mousemove', onDragMove);
+      window.addEventListener('mouseup', onUp, { once: true });
+      return;
+    }
     dragX0 = dragX1 = x;
     dragStart0 = app.start;
     dragEnd0 = app.end;
@@ -1582,7 +1613,9 @@
     if (Math.abs(dragX1 - dragX0) > 3) moved = true;
     if (!moved) return;
     tooltip = null;
-    if (dragMode === 'pan') {
+    if (dragMode === 'lens') {
+      moveLens(lensDrag0 + ((dragX1 - dragX0) / width) * (app.end - app.start));
+    } else if (dragMode === 'pan') {
       const dbp = ((dragX1 - dragX0) / width) * (dragEnd0 - dragStart0);
       setView(dragStart0 - dbp, dragEnd0 - dbp);
     } else {
@@ -1595,6 +1628,10 @@
     const mode = dragMode;
     dragMode = 'none';
     cursor = 'grab';
+    if (mode === 'lens') {
+      schedule();
+      return;
+    }
     const { x, y } = local(e);
     if (!moved) {
       if (mode === 'zoom') {
@@ -1620,7 +1657,8 @@
         if (f || app.selected !== null) selectFeature(f ? f.id : null);
         else app.region = null;
         // move the sequence pane: to the start codon of a clicked gene, or to the clicked base
-        app.lensCenter = f ? (f.strand < 0 ? f.end - 30 : f.start + 30) : Math.floor(posAt(x));
+        if (f) lensToFeature(f);
+        else { app.lensCenter = Math.floor(posAt(x)); app.lensAnchor = null; }
       }
     } else if (mode === 'zoom' || mode === 'select') {
       const a = posAt(Math.max(0, Math.min(dragX0, dragX1)));
@@ -1648,7 +1686,10 @@
     app.hoverPos = posAt(x);
     const f = hitAt(x, y);
     const onHead = !f && covHead !== null && y >= covHead.y && y < covHead.y + COV_HEAD_H - 6;
-    cursor = f || onHead ? 'pointer' : y < RULER_H ? 'zoom-in' : e.shiftKey ? 'text' : 'grab';
+    const grip = onLensGrip(x, y);
+    if (grip !== lensHover) { lensHover = grip; schedule(); }
+    cursor = grip ? 'ew-resize' : f || onHead ? 'pointer' : y < RULER_H ? 'zoom-in' : e.shiftKey ? 'text' : 'grab';
+    if (grip) { tooltip = null; covTip = { x, y: y + 8, lines: ['Drag to move the window of the sequence pane', 'Double-click a gene to go to its first codon'] }; return; }
     tooltip = f ? { x, y, f } : null;
     covTip = null;
     const ur = userRows.find((r) => y >= r.y && y < r.y + r.h);
@@ -1687,7 +1728,11 @@
     const span = app.end - app.start;
     const c = f ? (f.start + f.end) / 2 : posAt(x);
     setView(c - span / 2, c + span / 2);
-    if (f) selectFeature(f.id);
+    if (f) {
+      selectFeature(f.id);
+      // the sequence pane goes to the first codon of the gene
+      lensToFeature(f);
+    } else app.lensCenter = Math.floor(c);
     recordPlace();
   }
 

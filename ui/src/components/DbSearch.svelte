@@ -8,7 +8,7 @@
   import { picks, setPicks } from '../lib/selection.svelte';
   import { slug } from '../lib/figure';
   import { num } from '../lib/format';
-  import { dbs, useDb } from '../lib/databases.svelte';
+  import { dbs, useDb, ready, refreshFiles } from '../lib/databases.svelte';
   import { refLines } from '../lib/references';
   import HelpButton from './HelpButton.svelte';
 
@@ -37,6 +37,7 @@
   onMount(() => {
     dialog.showModal();
     useDb.path = ''; useDb.name = '';
+    void refreshFiles();
     void call<{ id: number; name: string }[]>('list_genomes').then((l) => {
       others = l.filter((x) => x.id !== app.genome?.id);
       target = others[0]?.id ?? null;
@@ -55,21 +56,38 @@
     dbText = await f.text();
     dbName = f.name;
   }
-  const ready = $derived(source === 'genome' ? target !== null : !!(dbPath || dbText));
+  const canRun = $derived(source === 'genome' ? target !== null : !!(dbPath || dbText));
+
+  // progress of the running search, read from the engine once a second
+  let done = $state(0), total = $state(0), stopping = $state(false);
+  const left = $derived.by(() => {
+    if (!busy || done < 8 || !total || seconds < 3) return '';
+    const s = Math.round((seconds * (total - done)) / done);
+    return s < 90 ? `about ${Math.max(5, Math.round(s / 5) * 5)} s left` : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${(s / 3600).toFixed(1)} h left`;
+  });
+  async function stop() {
+    stopping = true;
+    await call('db_search_stop').catch(() => {});
+  }
+  const elapsed = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
 
   async function run() {
     const g = app.genome;
-    if (!g || !ready) return;
+    if (!g || !canRun) return;
     const evalue = Number(evalueText.replace(',', '.'));
     if (!(evalue >= 0)) { error = 'The E-value threshold is not a number: write for example 1e-30 or 0.001.'; return; }
-    busy = true; error = ''; res = null; seconds = 0;
-    const t0 = Date.now(), tick = setInterval(() => (seconds = Math.round((Date.now() - t0) / 1000)), 1000);
+    busy = true; error = ''; res = null; seconds = 0; done = 0; total = 0; stopping = false;
+    const t0 = Date.now(), tick = setInterval(() => {
+      seconds = Math.round((Date.now() - t0) / 1000);
+      void call<{ done: number; total: number }>('db_search_progress').then((p) => { done = p.done; total = p.total; }).catch(() => {});
+    }, 1000);
     try {
       res = await call<Result>('db_search', {
-        genomeId: g.id, ids: onlyPicked ? picks.ids : [], evalue, minIdentity, minCoverage, maxHits: 5,
+        genomeId: g.id, ids: onlyPicked ? picks.ids : [], evalue, minIdentity, minCoverage, maxHits: 5, threads: app.settings.threads || undefined,
         ...(source === 'genome' ? { targetGenome: target, reciprocal: true } : dbPath ? { dbPath } : { dbFasta: dbText }),
       });
       if (source === 'file') res.database.name = dbName || res.database.name;
+      if (stopping) { res = null; error = 'Search stopped: no results were kept.'; return; }
       const byId: typeof dbHits.byId = {};
       for (const r of res.rows) if (r.hits.length) byId[r.id] = { hit: r.hits[0].hit, description: r.hits[0].description, identity: r.hits[0].identity };
       dbHits.byId = byId; dbHits.name = res.database.name; dbHits.key = hitsKey();
@@ -126,8 +144,9 @@
     <label><input type="radio" bind:group={source} value="file" /> My FASTA file</label>
     <label title={others.length ? '' : 'Open a second genome to compare the two'}><input type="radio" bind:group={source} value="genome" disabled={!others.length} /> Another open genome</label>
     {#if source === 'file'}
-      {#if isDesktop}<button onclick={choose}>Choose file…</button>{#if dbs.list.length}<select aria-label="My databases" onchange={(e) => { const d = dbs.list.find((x) => x.path === e.currentTarget.value); if (d) { dbPath = d.path; dbName = d.version ? `${d.name} (${d.version})` : d.name; } }}><option value="">My databases…</option>{#each dbs.list as d (d.path)}<option value={d.path} selected={d.path === dbPath}>{d.name}</option>{/each}</select>{/if}{:else}<input type="file" accept=".fasta,.fa,.faa,.fna,.fas,.ffn,.txt" onchange={picked} aria-label="FASTA file" />{/if}
-      <span class="dim ell">{isDesktop ? dbName || 'proteins or DNA, many sequences in one file' : dbName ? '' : 'proteins or DNA, many sequences in one file'}</span>
+      {#if ready().length}<select aria-label="Databases on this computer" onchange={(e) => { const d = ready().find((x) => x.path === e.currentTarget.value); if (d) { dbPath = d.path; dbText = ''; dbName = d.label; } }}><option value="">Databases on this computer…</option>{#each ready() as d (d.path)}<option value={d.path} selected={d.path === dbPath}>{d.label}</option>{/each}</select>{/if}
+      {#if isDesktop}<button onclick={choose}>Choose file…</button>{:else}<input type="file" accept=".fasta,.fa,.faa,.fna,.fas,.ffn,.txt" onchange={picked} aria-label="FASTA file" />{/if}
+      <span class="dim ell">{dbPath || isDesktop ? dbName || 'proteins or DNA, many sequences in one file' : dbName ? '' : 'proteins or DNA, many sequences in one file'}</span>
     {:else}
       <select bind:value={target} aria-label="Genome to compare with">{#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
       <span class="dim">proteins; shared genes = best hit in both directions</span>
@@ -138,11 +157,15 @@
     <label>Identity at least <input class="n" type="number" min="0" max="100" bind:value={minIdentity} /> %</label>
     <label title="Share of the gene that is aligned with the hit">Gene covered at least <input class="n" type="number" min="0" max="100" bind:value={minCoverage} /> %</label>
     {#if picks.ids.length}<label><input type="checkbox" bind:checked={onlyPicked} /> only the {num(picks.ids.length)} selected genes</label>{/if}
-    <button class="link" onclick={() => { dialog.close(); dbs.open = true; }}>Public databases and licences</button>
+    <button class="link" onclick={() => { dialog.close(); dbs.open = true; }}>Get a database (Swiss-Prot, TCDB, MEROPS…)</button>
     <span class="sp"></span>
-    <button class="primary" onclick={run} disabled={busy || !ready}>{busy ? `Searching… ${seconds} s` : 'Search'}</button>
+    {#if busy}<button onclick={stop} disabled={stopping}>{stopping ? 'Stopping…' : 'Stop'}</button>{/if}
+    <button class="primary" onclick={run} disabled={busy || !canRun}>{busy ? 'Searching…' : 'Search'}</button>
   </div>
-  {#if busy}<p class="hint">A whole genome against a few thousand sequences takes from some seconds to a few minutes, depending on the computer.</p>{/if}
+  {#if busy}
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax={total || 1} aria-valuenow={done} aria-label="Search progress"><i style:width="{total ? (100 * done) / total : 0}%"></i></div>
+    <p class="hint">{#if total}{num(done)} of {num(total)} genes compared · {elapsed(seconds)} so far{left ? ` · ${left}` : ''}{:else}Reading the database… {elapsed(seconds)}{/if}. You can keep using GBX only after it ends; Stop cancels it. The time depends on the size of the database and on the processor (cores are set in Settings).</p>
+  {/if}
   {#if error}<p class="err">{error}</p>{/if}
 
   {#if res}
@@ -215,6 +238,8 @@
   tr.more td { border-top: 0; color: var(--ink-muted); }
   .pad { padding: 10px; }
   .err { color: var(--danger, #c0392b); font-size: 12.5px; }
+  .progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-bottom: 4px; }
+  .progress i { display: block; height: 100%; background: var(--accent); transition: width 0.4s; }
   .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; min-height: 0; }
   footer { margin-top: 10px; flex-wrap: wrap; }
 </style>

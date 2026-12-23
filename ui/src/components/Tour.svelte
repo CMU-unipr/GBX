@@ -12,9 +12,11 @@
     { sel: '[data-tour="view"]', title: 'The genome view', text: 'Drag to move, use the mouse wheel or + and − to zoom, click a gene to see its details. Shift+drag selects a region (for primers, notes or to add a feature). The RNA-seq coverage of your BAM files is drawn under the genes.' },
     { sel: '[data-tour="tracks"]', title: 'What the view shows', text: 'Choose the tracks: GC plots, reading frames, each RNA-seq sample or one track per condition, your BED/bedGraph/VCF files. Colours explains the feature colours and hides types you do not need.' },
     { sel: '[data-tour="rail"]', title: 'Contigs and samples', text: 'Switch between contigs, add BAM files, rename samples and set their condition (the groups compared by differential expression).' },
+    { sel: '[data-tour="groups"]', title: 'Four groups of panels', text: 'Genes, RNA-seq, Sequence, Compare & notes: pick a group here and its panels appear next to it, so the bar stays short.' },
     { sel: '[data-tour="tables"]', title: 'Tables and analyses', text: 'Features, expression values, differential expression, QC, operons and promoters, codon usage, variants, notes… Each tab has a ? that explains what it does and how to read it.' },
     { sel: '[data-tour="panels"]', title: 'Make space', text: 'Show or hide the panels, or pick a quick layout: Genome first, Balanced or Tables first. Focus keeps only the genome.' },
-    { sel: '[data-tour="analysis"]', title: 'Find a function', text: 'Ctrl+K (⌘K on Mac) opens a search over every analysis and export: type what you want to do, in English or Italian.' },
+    { sel: '[data-tour="export"]', title: 'Take your results out', text: 'All genes or all proteins as FASTA, the gene table for Excel, GenBank, GFF3 and a PDF report of the genome. Each analysis also has its own Excel and PDF buttons.' },
+    { sel: '[data-tour="analysis"]', title: 'Find a function', text: 'Ctrl+K (⌘K on Mac) opens a search over every analysis and export: type what you want to do, in English or Italian. For example "databases" to download Swiss-Prot and compare your genes with it.' },
     { sel: '[data-tour="guide"]', title: 'Every function explained', text: 'The Guide (F1) explains each analysis for non-specialists: what it does, how to read the results, how reliable they are and the common pitfalls. You can restart this tour from there.' },
   ];
 

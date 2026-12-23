@@ -703,8 +703,9 @@ with sync_playwright() as p:
         for name in ['UniProtKB/Swiss-Prot', 'MEROPS', 'TCDB', 'VFDB', 'CARD']:
             assert name in dlg.inner_text(), name
         assert dlg.locator('button', has_text='Licence:').count() == 5
+        assert dlg.locator('button', has_text='Download').count() >= 1 or dlg.locator('button', has_text='Search my genes in it').count() >= 1
         pg.screenshot(path=os.path.join(args.out, 'databases.png'))
-        dlg.locator('button.primary', has_text='Close').click(); pg.wait_for_timeout(300)
+        dlg.locator('button[aria-label=Close]').click(); pg.wait_for_timeout(300)
     run(pg, 'transcription units tab and databases page', units_and_databases)
 
     def heatmap_units_motif():

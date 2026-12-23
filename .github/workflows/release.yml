@@ -1,16 +1,15 @@
 # Builds the installers for Windows, macOS (Apple Silicon + Intel) and Linux
 # and attaches them to ONE draft GitHub release per version.
 #
-# Start it in one of three ways: push a version tag (git tag v0.2.0 &&
-# git push --tags), push to the `release` branch (git push origin main:release),
-# or from the Actions tab ("Run workflow"). The release is named after the
+# Start it by pushing to the `release` branch (git push origin main:release) or
+# from the Actions tab ("Run workflow"). Publishing the draft creates the version
+# tag; tags do not start a build, so no second draft appears. The release is named after the
 # version in src-tauri/tauri.conf.json; a draft for the same version is reused.
 
 name: Release
 
 on:
   push:
-    tags: ['v*']
     branches: [release]
   workflow_dispatch:
 

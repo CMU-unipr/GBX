@@ -39,7 +39,7 @@
   import DbSearch from './components/DbSearch.svelte';
   import CoordsDialog from './components/CoordsDialog.svelte';
   import Databases from './components/Databases.svelte';
-  import { dbs, databasesAreNew } from './lib/databases.svelte';
+  import { dbs, databasesAreNew, refreshFiles } from './lib/databases.svelte';
   import { tools, history, undoEdit, redoEdit } from './lib/tools.svelte';
   import { exportGenomeReport } from './lib/report.svelte';
   import SimilarPanel from './components/SimilarPanel.svelte';
@@ -327,6 +327,32 @@
       .filter(([k]) => k !== 'source' && !(k === 'gene' && app.settings.mergeGenes) && !app.settings.hiddenKinds.includes(k))
       .slice(0, 7),
   );
+
+  // welcome page: what GBX does, each tile opens its page of the guide
+  const FEATURES = [
+    { topic: 'locus-view', title: 'Browse and edit a genome', text: 'Find genes, read bases and proteins, add or correct features, undo.' },
+    { topic: 'rnaseq-basics', title: 'Analyse RNA-seq', text: 'Coverage, read counts, differences between conditions with statistics, reports.' },
+    { topic: 'primers', title: 'Design and check primers', text: 'For a gene or a region, checked on the whole genome.' },
+    { topic: 'db-search', title: 'Compare with known proteins', text: 'Best hit of every gene in a database, or genes shared by two genomes.' },
+    { topic: 'operons', title: 'Operons and signals', text: 'Predicted operons, promoters, ribosome binding sites, terminators, motifs.' },
+    { topic: 'export', title: 'Export and report', text: 'All genes or proteins as FASTA, tables for Excel, GFF3, PDF reports.' },
+  ];
+  let wantTour = $state(false);
+  let firstTime = $state(false);
+  let dbNew = $state(false);
+  const dbCount = $derived(Object.values(dbs.files).filter((f) => f.present).length + dbs.list.length);
+  onMount(() => {
+    try { firstTime = localStorage.getItem('gbx.tourDone') !== '1'; } catch { /* storage unavailable */ }
+    dbNew = databasesAreNew();
+    void refreshFiles();
+  });
+  $effect(() => {
+    // "Open the example and take the tour": start the tour when the example is on screen
+    if (wantTour && app.genome && !openingExample) {
+      wantTour = false;
+      setTimeout(() => (app.tour = true), 900);
+    }
+  });
 
   // guided tour: once, a moment after the first genome is opened on this computer
   const TOUR_KEY = 'gbx.tourDone';
@@ -713,8 +739,6 @@
   onMount(() => {
     // a few seconds after start, so opening a file is not slowed down
     const updateTimer = setTimeout(() => void checkForUpdate(), 4000);
-    // the database set-up page, once at the first start and after an update that adds databases
-    if (isDesktop) setTimeout(() => { if (!app.tour && !document.querySelector('dialog[open]') && databasesAreNew()) dbs.open = true; }, 1500);
     const themePreference = window.matchMedia('(prefers-color-scheme: dark)');
     const updateSystemTheme = () => {
       systemDark = themePreference.matches;
@@ -821,7 +845,7 @@
     <BookmarksMenu />
     <PanelsMenu focus={focusLayout !== null} onfocus={toggleFocus} seqInDock={!seqPaneFits} onpreset={layoutPreset} />
     <button class="toggle" data-tour="analysis" onclick={() => commandPalette?.open()} title="Find an analysis (Ctrl/⌘+K)">Analysis</button>
-    <button class="toggle" onclick={() => (tools.exportOpen = true)} title="Save all genes, all proteins, tables, annotation or the genome report">Export</button>
+    <button class="toggle" data-tour="export" onclick={() => (tools.exportOpen = true)} title="Save all genes, all proteins, tables, annotation or the genome report">Export</button>
     <CommandPalette bind:this={commandPalette} commands={ANALYSES} onchoose={(action) => runAnalysis(action.id)} />
     {:else}<div class="spacer"></div>{/if}
     <button class="guide-btn" data-tour="guide" class:on={app.help.open} onclick={() => (app.help.open ? (app.help.open = false) : openHelp(app.help.topic ?? 'getting-started'))} title="Guide: what every panel does and how to read the results (F1)">
@@ -925,7 +949,7 @@
           {/if}
           <div class="bottom" id="gbx-analysis-pane">
             <div class="tabs" role="tablist" data-tour="tables">
-              <div class="groups" role="group" aria-label="Groups of panels">
+              <div class="groups" role="group" aria-label="Groups of panels" data-tour="groups">
                 {#each TAB_GROUPS as g (g.id)}
                   <button class:on={tabGroup.id === g.id} aria-pressed={tabGroup.id === g.id} onclick={() => openGroup(g)} title={g.tip} aria-label={g.label}><b class="long">{g.label}</b><b class="short">{g.short}</b>{#if g.id === 'rna' && rna.samples.length}<span>{rna.samples.length}</span>{/if}</button>
                 {/each}
@@ -977,6 +1001,14 @@
   {:else}
     <main class="empty">
       <div class="welcome">
+        {#if update.available}
+          <section class="upd" role="status">
+            <div><strong>GBX {update.latest} is available</strong><span>You have {update.current}. Install the new version over this one: settings and projects are kept.</span></div>
+            <button class="primary" onclick={() => void openLink(downloadUrl())}>Download GBX {update.latest}</button>
+            <button onclick={() => void openLink(update.url)}>What's new</button>
+            <button class="icon" onclick={skipThisVersion} aria-label="Not now" title="Hide until a newer version comes out">×</button>
+          </section>
+        {/if}
         <section class="drop" class:over={dragOver} aria-labelledby="welcome-title">
           <h1 id="welcome-title">Genome Browser X</h1>
           <p>Explore bacterial genomes and RNA-seq data on your computer.</p>
@@ -1001,17 +1033,33 @@
         </section>
 
         <aside class="onboarding" aria-labelledby="workflow-title">
-          <h2 id="workflow-title">From genome to expression</h2>
-          <button onclick={() => openHelp('locus-view')}>
-            <strong>Browse a locus</strong><span>Find genes by name, locus tag or coordinates.</span>
+          <h2 id="workflow-title">{firstTime ? 'First time here? Start with the example' : 'Guided start'}</h2>
+          <p class="obtext">The example is a small bacterial genome with six RNA-seq samples (three controls, three after heat). GBX opens it and walks you through the main areas in two minutes.</p>
+          <button class="obmain" class:hot={firstTime} onclick={() => { wantTour = true; void tryExample(); }} disabled={app.busy}>
+            <strong>{openingExample ? 'Loading the example…' : 'Open the example and take the tour'}</strong><span>Nothing is changed on your computer.</span>
           </button>
-          <button onclick={() => openHelp('rnaseq-basics')}>
-            <strong>Add RNA-seq samples</strong><span>Load BAMs, assign conditions and inspect coverage.</span>
-          </button>
-          <button onclick={() => openHelp('qc')}>
-            <strong>Check sample quality</strong><span>Inspect replicates before comparing conditions.</span>
+          <button onclick={() => openHelp('getting-started')}>
+            <strong>Read the guide</strong><span>Every function explained for non-specialists (F1 at any time).</span>
           </button>
         </aside>
+
+        <section class="does" aria-labelledby="does-title">
+          <h2 id="does-title">What you can do</h2>
+          <div class="tiles">
+            {#each FEATURES as f (f.topic)}
+              <button onclick={() => openHelp(f.topic)}><strong>{f.title}</strong><span>{f.text}</span></button>
+            {/each}
+          </div>
+        </section>
+
+        <section class="dbcard" class:hot={dbNew} aria-labelledby="dbcard-title">
+          <div>
+            <h2 id="dbcard-title">Reference databases <span class="opt">optional</span></h2>
+            <p>To give a name to the proteins of your genome, or to find its transporters and peptidases, GBX can compare your genes with public databases (Swiss-Prot, TCDB, MEROPS, VFDB, CARD) or with a FASTA file of yours. They are not included: download the ones you need, once, from their official sites. You can come back here at any time to get others or to update them.</p>
+            <p class="dbstate">{dbCount ? `${dbCount} ${dbCount === 1 ? 'database is' : 'databases are'} on this computer.` : 'No database on this computer yet.'}</p>
+          </div>
+          <button class:primary={dbNew} onclick={() => { dbNew = false; dbs.open = true; }}>{dbCount ? 'Get or update databases…' : 'Choose and download databases…'}</button>
+        </section>
       </div>
     </main>
   {/if}
@@ -1322,7 +1370,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
     gap: 20px;
-    width: min(100%, 950px);
+    width: min(100%, 1080px);
+    margin: auto;
   }
   .startbtns {
     display: flex;
@@ -1360,6 +1409,28 @@
   @media (max-width: 700px) {
     .welcome { grid-template-columns: minmax(0, 1fr); }
   }
+  .welcome > .upd, .welcome > .does, .welcome > .dbcard { grid-column: 1 / -1; }
+  .upd {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 12px 16px; border-radius: 12px;
+    border: 1px solid var(--accent); background: var(--selected-bg);
+  }
+  .upd div { flex: 1; min-width: 220px; display: grid; gap: 2px; }
+  .upd strong { font-size: 15px; }
+  .upd span { font-size: 12.5px; color: var(--ink-muted); }
+  .obtext { margin: 0 0 4px; font-size: 12.5px; line-height: 1.45; color: var(--ink-muted); }
+  .onboarding .obmain.hot { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .does, .dbcard { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 16px 20px; }
+  .does h2, .dbcard h2 { font-size: 15px; margin: 0 0 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 8px; }
+  .tiles button { display: grid; gap: 2px; height: auto; text-align: left; padding: 9px 12px; white-space: normal; }
+  .tiles span { font-size: 12.5px; color: var(--ink-muted); font-weight: 400; line-height: 1.35; }
+  .dbcard { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .dbcard > div { flex: 1; min-width: 260px; }
+  .dbcard p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-muted); max-width: 82ch; }
+  .dbcard .dbstate { margin-top: 4px; color: var(--ink); }
+  .dbcard.hot { border-color: var(--accent); }
+  .opt { font-size: 11.5px; font-weight: 400; color: var(--ink-muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
   .tv {
     min-height: 0;
     overflow: hidden;

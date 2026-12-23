@@ -71,18 +71,21 @@ fn main() {
     eprintln!("GBX dev server on http://127.0.0.1:{}", port);
 
     for mut req in server.incoming_requests() {
+        let state = Arc::clone(&state);
+        let dist = dist.clone();
+        std::thread::spawn(move || {
         let url = req.url().to_string();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         let path = path.to_string();
         if let Some(cmd) = path.strip_prefix("/api/") {
             if *req.method() != Method::Post {
                 let _ = req.respond(Response::from_string("use POST").with_status_code(405));
-                continue;
+                return;
             }
             let mut body = Vec::new();
             if req.as_reader().read_to_end(&mut body).is_err() {
                 let _ = req.respond(Response::from_string("bad body").with_status_code(400));
-                continue;
+                return;
             }
             let result = if cmd == "example_dir" {
                 let d = std::env::var("GBX_EXAMPLE_DIR").unwrap_or_else(|_| "testdata/example".into());
@@ -109,7 +112,7 @@ fn main() {
                                 Response::from_string(format!("invalid JSON: {}", e))
                                     .with_status_code(400),
                             );
-                            continue;
+                            return;
                         }
                     }
                 };
@@ -121,13 +124,13 @@ fn main() {
                 Err(e) => Response::from_string(e).with_status_code(422),
             };
             let _ = req.respond(resp);
-            continue;
+            return;
         }
         // static files
         let rel = if path == "/" { "index.html" } else { path.trim_start_matches('/') };
         if rel.contains("..") {
             let _ = req.respond(Response::from_string("forbidden").with_status_code(403));
-            continue;
+            return;
         }
         let file = dist.join(rel);
         let file = if file.is_file() { file } else { dist.join("index.html") };
@@ -144,6 +147,7 @@ fn main() {
                 );
             }
         }
+        });
     }
 }
 

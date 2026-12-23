@@ -6,6 +6,7 @@
 pub mod api;
 pub mod bam;
 pub mod codons;
+pub mod dbfiles;
 pub mod edit;
 pub mod embl;
 pub mod fasta;

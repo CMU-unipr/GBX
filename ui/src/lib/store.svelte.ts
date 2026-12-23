@@ -33,6 +33,8 @@ export interface Settings {
   seqStripAlways: boolean;
   /** ask GitHub at start-up (at most once a day) whether a newer GBX exists */
   checkUpdates: boolean;
+  /** processor cores for long searches: 0 = automatic (all but one) */
+  threads: number;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -51,6 +53,7 @@ const DEFAULT_SETTINGS: Settings = {
   showSeqPane: true,
   seqStripAlways: false,
   checkUpdates: true,
+  threads: 0,
 };
 
 function loadSettings(): Settings {
@@ -102,6 +105,8 @@ export const app = $state({
   tour: false,
   /** centre of the sequence pane (0-based position) */
   lensCenter: 0,
+  /** the feature whose first codon the sequence window is parked on, if any */
+  lensAnchor: null as null | { start: number; end: number; strand: number },
   /** bases shown by the sequence pane (0 when hidden) */
   lensSpan: 0,
   /** primers to highlight in the view */
@@ -186,15 +191,28 @@ export function setView(start: number, end: number) {
   const span = Math.min(Math.max(end - start, minSpan), len);
   let s = end - start < minSpan ? (start + end) / 2 - span / 2 : start;
   s = Math.max(0, Math.min(s, len - span));
-  // the sequence strip follows: it slides with the view, and stays on its base while zooming
-  const old = app.end - app.start;
-  const inside = app.lensCenter >= app.start && app.lensCenter <= app.end;
+  // the sequence window stays on its bases while the view moves or zooms; when it would
+  // leave the view, the edge of the view carries it along, so it is always in sight
+  const half = Math.min(app.lensSpan, span) / 2;
   let lens = app.lensCenter;
-  if (inside && Math.abs(span - old) < 0.5) lens += s - app.start;
-  if (!inside || lens < s || lens > s + span) lens = s + span / 2;
+  if (lens - half < s) lens = s + half;
+  else if (lens + half > s + span) lens = s + span - half;
   app.start = s;
   app.end = s + span;
-  if (Math.abs(lens - app.lensCenter) >= 0.5) app.lensCenter = Math.round(lens);
+  if (Math.abs(lens - app.lensCenter) >= 0.5) {
+    app.lensCenter = Math.round(lens);
+    app.lensAnchor = null;
+  }
+}
+
+/** Put the sequence window on the 5' end of a feature: its first codon is the first thing shown. */
+export function lensToFeature(f: { start: number; end: number; strand: number }) {
+  const span = app.lensSpan || 60, lead = Math.min(9, Math.floor(span / 6));
+  const len = currentRecord()?.length ?? f.end;
+  const c = f.strand < 0 ? f.end + lead - span / 2 : f.start - lead + span / 2;
+  app.lensCenter = Math.round(Math.max(Math.min(span, len) / 2, Math.min(len - Math.min(span, len) / 2, c)));
+  // remembered, so that the window stays on the first codon when the pane changes width
+  app.lensAnchor = { start: f.start, end: f.end, strand: f.strand };
 }
 
 /** Slide the sequence strip; the genome view above follows when the strip gets to its edge. */
@@ -209,6 +227,7 @@ export function moveLens(center: number) {
   else if (c > s + span - margin) s = c + margin - span;
   s = Math.max(0, Math.min(s, len - span));
   app.lensCenter = c;
+  app.lensAnchor = null;
   if (s !== app.start) {
     app.start = s;
     app.end = s + span;
@@ -262,7 +281,7 @@ export function focusFeature(f: Pick<FeatureLite, 'id' | 'record' | 'start' | 'e
   showRecord(f.record, s, e);
   selectFeature(f.id);
   // sequence pane on the start codon (5' end) of the feature
-  app.lensCenter = (f as FeatureLite).strand < 0 ? f.end - 30 : f.start + 30;
+  lensToFeature(f as FeatureLite);
 }
 
 let gotoRequest = 0;

@@ -1418,7 +1418,7 @@ Under **More settings** you can enter the salt, Mg²⁺, dNTP and primer concent
       },
       {
         heading: 'Limits',
-        body: `The search is built into GBX (seeded Smith-Waterman, BLOSUM62 for proteins); scores and E-values follow the same statistics as BLAST but can differ slightly. Checked against NCBI blastp (4,318 *E. coli* K-12 proteins against the 4,452 of *Salmonella* Typhimurium LT2, E ≤ 1e-5): the same genes have a hit in 99% of cases (3,616 in both, 21 only GBX, 13 only BLAST, all weak), the best hit is the same for 98.8%, and identities agree (r = 0.999). At the default 1e-30 GBX is slightly stricter (3,276 genes against 3,327). It is several times slower than BLAST, so very large databases are not practical. A similar sequence suggests a similar function, it does not prove it. DNA translated against proteins (blastx) is not available yet.`,
+        body: `The search is built into GBX (seeded Smith-Waterman, BLOSUM62 for proteins); scores and E-values follow the same statistics as BLAST but can differ slightly. Checked against NCBI blastp (4,318 *E. coli* K-12 proteins against the 4,452 of *Salmonella* Typhimurium LT2, E ≤ 1e-5): the same genes have a hit in 99% of cases (3,616 in both, 21 only GBX, 13 only BLAST, all weak), the best hit is the same for 98.8%, and identities agree (r = 0.999). At the default 1e-30 GBX is slightly stricter (3,276 genes against 3,327). It is several times slower than BLAST. During a search GBX shows how many genes are done and the time left, and **Stop** cancels it. It uses all the processor cores but one (change this in **Settings > Processor**); a whole genome takes seconds to minutes against a small database and much longer against Swiss-Prot, where searching only the ticked genes is the quick way. A similar sequence suggests a similar function, it does not prove it. DNA translated against proteins (blastx) is not available yet.`,
       },
       {
         heading: 'References',
@@ -1471,24 +1471,28 @@ Promoters marked "at RNA-seq start" combine two uncertain estimates (a start kno
   {
     id: 'databases',
     group: 'Tools',
-    title: 'Databases: yours and public ones',
-    summary: 'Where the files for "Search the genes in my database" come from, with licence and citation of each public database.',
+    title: 'Databases: public ones and yours',
+    summary: 'Download a public protein database with one click, or add a FASTA file of yours, to search the genes of your genome in it.',
     sections: [
       {
-        heading: 'Why GBX does not include databases',
-        body: `Each database has its own licence and is updated by its curators. GBX therefore does not ship or download them: the **Databases** page (search "databases" in Analysis; it also opens once at the first start) tells what each one contains, shows its licence and its citation, and opens the official site. You download the file there and press **Add the downloaded file**. The desktop app remembers your files; note the version or release date next to each, so it is written in your results.`,
+        heading: 'Where it is',
+        body: `Open **Databases** from the first page of GBX (the card "Reference databases"), from Analysis (search "databases"), or from the link in "Search the genes in my database". Each card says what the database contains, its terms of use and how to cite it.`,
+      },
+      {
+        heading: 'Downloading',
+        body: `GBX does not include any database. For **UniProtKB/Swiss-Prot**, **TCDB** and **MEROPS**, press **Download**: GBX fetches the file from the official site and keeps it in the folder shown at the bottom of the page (Documents/GBX/databases). "How big is it?" asks the site for the size and the date before you download. **VFDB** and **CARD** do not allow programs to fetch their files, or need unpacking: open their download page, save the file, and press **Add the downloaded file**. Only the request for the file goes online; your sequences never do.`,
+      },
+      {
+        heading: 'Updates',
+        body: `GBX never updates a database by itself, so your results do not change without you knowing. **Check for a new release** compares the date of your file with the one on the site and offers the download if the site is newer. The release date of the database you used is written in the Excel results.`,
       },
       {
         heading: 'Which one',
-        body: `**Your own FASTA** (proteins of a related strain, a list of genes of interest) is often the most useful. **UniProtKB/Swiss-Prot** gives reviewed names and functions (CC BY 4.0), but it is large: search only the genes you ticked, or download a subset. **MEROPS** lists peptidases. **TCDB** (transporters), **VFDB** (virulence factors) and **CARD** (antibiotic resistance) are widely used: read their terms on the site; CARD needs written permission for any use by a company.`,
-      },
-      {
-        heading: 'Updates and citing',
-        body: `GBX never updates a database by itself, so your results do not change without you knowing. To update, download the new release and add it again. When you publish, cite the database (the **Copy citation** button gives the reference; check on the site whether a newer one is asked) and state its version or download date.`,
+        body: `**Your own FASTA** (proteins of a related strain, a list of genes of interest) is often the most useful. **Swiss-Prot** gives reviewed names and functions; it is large, so a whole genome takes a while. **TCDB** finds transporters, **MEROPS** peptidases, **VFDB** virulence factors, **CARD** antibiotic resistance (academic use only; companies need written permission).`,
       },
       {
         heading: 'What a hit means',
-        body: `A hit says that a gene resembles a database entry. It suggests a function; it is not an annotation and it does not replace the dedicated tool of each database.`,
+        body: `A hit says that a gene resembles a database entry. It suggests a function; it is not an annotation and it does not replace the dedicated tool of each database. When you publish, cite the database (button **How to cite**) and state its release date.`,
       },
       {
         heading: 'References',

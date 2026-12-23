@@ -1,6 +1,6 @@
 <script lang="ts">
   // Codon usage (RSCU, CAI, ENC, GC3) and open reading frames missing from the annotation.
-  import { app, focusFeature, notify, recordPlace, selectRegion, setView, showRecord } from '../lib/store.svelte';
+  import { app, focusFeature, notify, recordPlace, selectRegion, setView, showRecord, lensToFeature } from '../lib/store.svelte';
   import { call, saveText } from '../lib/api';
   import { num, dec } from '../lib/format';
   import { rna } from '../lib/samples.svelte';
@@ -80,7 +80,7 @@
     if (app.record !== o.record) showRecord(o.record, Math.max(0, o.start - pad), o.end + pad);
     else setView(o.start - pad, o.end + pad);
     selectRegion(o.start, o.end, { kind: 'CDS', strand: o.strand });
-    app.lensCenter = o.strand > 0 ? o.start + 30 : o.end - 30;
+    lensToFeature(o);
     recordPlace();
   }
 

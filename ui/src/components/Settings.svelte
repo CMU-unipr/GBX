@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { call } from '../lib/api';
+  let cores = $state(0);
+  void call<number>('cpu_count').then((n) => (cores = n)).catch(() => {});
   import { update, checkForUpdate, openLink, downloadUrl } from '../lib/update.svelte';
   import { onMount } from 'svelte';
   import { app, saveSettings, type Theme } from '../lib/store.svelte';
@@ -45,6 +48,16 @@
       </select>
     </label>
     <p class="note">Automatic enlarges the interface on 4K screens used at 100% system scaling. Choose a larger size if the text looks small on your monitor.</p>
+  </fieldset>
+  <fieldset>
+    <legend>Processor <HelpButton id="db-search" /></legend>
+    <label>Cores used by long searches
+      <select bind:value={app.settings.threads} onchange={saveSettings}>
+        <option value={0}>Automatic: all but one{cores ? ` (${Math.max(1, cores - 1)} of ${cores})` : ''}</option>
+        {#each Array.from({ length: cores }, (_, i) => i + 1) as n (n)}<option value={n}>{n}{n === cores ? ' (all: the computer may slow down)' : ''}</option>{/each}
+      </select>
+    </label>
+    <p class="note">One core is left free so that the computer stays responsive while GBX searches a database.</p>
   </fieldset>
   <fieldset>
     <legend>Updates <HelpButton id="getting-started" /></legend>

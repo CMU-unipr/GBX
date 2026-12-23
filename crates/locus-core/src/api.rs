@@ -87,6 +87,18 @@ pub struct State {
     next_id: AtomicU32,
     /// annotation changes that can be undone and redone: genome id -> (earlier states, undone states)
     history: Mutex<HashMap<u32, (Vec<Arc<LoadedGenome>>, Vec<Arc<LoadedGenome>>)>>,
+    /// the running search in a database: genes done, genes in all, stop asked
+    search: Arc<SearchProgress>,
+    /// downloads of public databases
+    downloads: Arc<crate::dbfiles::Downloads>,
+}
+
+#[derive(Default)]
+pub struct SearchProgress {
+    pub done: std::sync::atomic::AtomicUsize,
+    pub total: std::sync::atomic::AtomicUsize,
+    pub stop: std::sync::atomic::AtomicBool,
+    pub running: std::sync::atomic::AtomicBool,
 }
 
 // ---------- JSON shapes ----------
@@ -1159,7 +1171,39 @@ impl State {
                     Some(id) => Some(self.get(id)?),
                     None => None,
                 };
-                db_search(&g, &a, other.as_deref())
+                let p = &self.search;
+                if p.running.swap(true, Ordering::SeqCst) {
+                    return Err("another search is running: wait for it or stop it".into());
+                }
+                p.done.store(0, Ordering::SeqCst);
+                p.total.store(0, Ordering::SeqCst);
+                p.stop.store(false, Ordering::SeqCst);
+                let r = db_search(&g, &a, other.as_deref(), p);
+                p.running.store(false, Ordering::SeqCst);
+                r
+            }
+            "db_search_progress" => {
+                let p = &self.search;
+                Ok(json!({ "running": p.running.load(Ordering::SeqCst), "done": p.done.load(Ordering::SeqCst), "total": p.total.load(Ordering::SeqCst) }))
+            }
+            "db_search_stop" => {
+                self.search.stop.store(true, Ordering::SeqCst);
+                Ok(Value::Null)
+            }
+            "cpu_count" => Ok(json!(std::thread::available_parallelism().map_or(2, |x| x.get()))),
+            "db_files" => Ok(crate::dbfiles::list(&self.downloads)),
+            "db_remote" => {
+                let id = args.get("id").and_then(|v| v.as_str()).ok_or("missing id")?.to_string();
+                crate::dbfiles::remote(&id)
+            }
+            "db_download" => {
+                let id = args.get("id").and_then(|v| v.as_str()).ok_or("missing id")?.to_string();
+                crate::dbfiles::start(&self.downloads, &id)
+            }
+            "db_download_stop" => {
+                let id = args.get("id").and_then(|v| v.as_str()).ok_or("missing id")?.to_string();
+                crate::dbfiles::stop(&self.downloads, &id);
+                Ok(Value::Null)
             }
             "export_genbank" => {
                 let a: EditArg = parse(args)?;
@@ -2224,6 +2268,9 @@ fn export_set(g: &LoadedGenome, a: &ExportSetArg) -> Result<(String, usize), Str
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DbSearchArg {
+    /// threads to use; none or 0 = every core but one
+    #[serde(default)]
+    threads: Option<usize>,
     genome_id: u32,
     /// features to search (empty = all CDS for proteins, all genes for DNA)
     #[serde(default)]
@@ -2251,8 +2298,16 @@ struct DbSearchArg {
     max_hits: Option<usize>,
 }
 
-fn in_threads<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let threads = std::thread::available_parallelism().map_or(2, |x| x.get()).min(12);
+/// How many threads a long job uses: the number asked, or every core but one (left to the system).
+fn thread_count(asked: Option<usize>) -> usize {
+    let cores = std::thread::available_parallelism().map_or(2, |x| x.get());
+    match asked {
+        Some(n) if n > 0 => n.min(cores).min(256),
+        _ => cores.saturating_sub(1).max(1),
+    }
+}
+
+fn in_threads<T: Send>(n: usize, threads: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out: Mutex<Vec<Option<T>>> = Mutex::new((0..n).map(|_| None).collect());
     std::thread::scope(|sc| {
@@ -2270,7 +2325,15 @@ fn in_threads<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     out.into_inner().unwrap().into_iter().map(|x| x.unwrap()).collect()
 }
 
-fn db_search(g: &LoadedGenome, a: &DbSearchArg, other: Option<&LoadedGenome>) -> Result<Value, String> {
+/// counts one finished gene when it goes out of scope
+struct Counted<'a>(&'a std::sync::atomic::AtomicUsize);
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn db_search(g: &LoadedGenome, a: &DbSearchArg, other: Option<&LoadedGenome>, progress: &SearchProgress) -> Result<Value, String> {
     use crate::homology as h;
     let max_e = a.evalue.unwrap_or(1e-30).max(0.0);
     let (min_id, min_cov) = (a.min_identity.unwrap_or(0.0), a.min_coverage.unwrap_or(0.0));
@@ -2342,7 +2405,13 @@ fn db_search(g: &LoadedGenome, a: &DbSearchArg, other: Option<&LoadedGenome>) ->
     };
     let dbs_dna = [dna];
     let slen = |t: usize| if protein { pdb.unwrap().seqs[t].len() } else { dbs_dna[0][t].len() };
-    let found: Vec<(usize, Vec<h::Hit>)> = in_threads(ids.len(), |k| {
+    let threads = thread_count(a.threads);
+    progress.total.store(ids.len(), Ordering::SeqCst);
+    let found: Vec<(usize, Vec<h::Hit>)> = in_threads(ids.len(), threads, |k| {
+        if progress.stop.load(Ordering::SeqCst) {
+            return (k, Vec::new());
+        }
+        let _count = Counted(&progress.done);
         let q = query(ids[k]);
         if q.is_empty() {
             return (0, Vec::new());
@@ -2356,7 +2425,7 @@ fn db_search(g: &LoadedGenome, a: &DbSearchArg, other: Option<&LoadedGenome>) ->
         (Some(o), true, Some(db)) => {
             let mine = protein_db(g);
             let _ = o;
-            Some(in_threads(db.seqs.len(), |t| h::search_protein(&db.seqs[t], &[mine], max_e, 1).first().map(|x| mine.ids[x.target])))
+            Some(in_threads(db.seqs.len(), threads, |t| h::search_protein(&db.seqs[t], &[mine], max_e, 1).first().map(|x| mine.ids[x.target])))
         }
         _ => None,
     };

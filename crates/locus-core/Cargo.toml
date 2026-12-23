@@ -10,4 +10,5 @@ serde.workspace = true
 serde_json.workspace = true
 flate2.workspace = true
 rust_xlsxwriter = { version = "0.106", default-features = false }
+ureq = { version = "2", default-features = false, features = ["tls", "native-certs"] }
 noodles = { version = "0.121", features = ["bam", "sam", "bgzf", "csi", "core"] }

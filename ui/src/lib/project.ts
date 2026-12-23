@@ -124,7 +124,7 @@ export async function loadProject(text: string, projectPath: string, onGenome: (
   if (p.settings) {
     // what a project brings: how the data are shown. Light or dark, size and look stay those of this computer.
     for (const k of ['appearance', 'showArtwork', 'standBanter', 'standLanguage']) delete (p.settings as unknown as Record<string, unknown>)[k];
-    app.settings = { ...app.settings, ...p.settings, theme: app.settings.theme, checkUpdates: app.settings.checkUpdates, seqStripAlways: app.settings.seqStripAlways, uiScale: app.settings.uiScale };
+    app.settings = { ...app.settings, ...p.settings, theme: app.settings.theme, checkUpdates: app.settings.checkUpdates, threads: app.settings.threads, seqStripAlways: app.settings.seqStripAlways, uiScale: app.settings.uiScale };
     saveSettings();
   }
   const r = p.rna ?? ({} as ProjectFile['rna']);

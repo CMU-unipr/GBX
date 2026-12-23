@@ -2,9 +2,9 @@
   import { unzoom } from '../lib/ui-scale.svelte';
   // Base-level pane (like the lower panel of Artemis): six-frame translation,
   // both DNA strands and the features, for a short window around app.lensCenter.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { call } from '../lib/api';
-  import { app, currentRecord, saveSettings, selectFeature, setView, moveLens, recordPlace } from '../lib/store.svelte';
+  import { app, currentRecord, saveSettings, selectFeature, setView, moveLens, lensToFeature, recordPlace } from '../lib/store.svelte';
   import { aaAt, cdsFrames, codeById, complement, forwardFrame, reverseFrame } from '../lib/seq';
   import { kindStyle } from '../lib/colors';
   import { num, strandSymbol } from '../lib/format';
@@ -30,6 +30,9 @@
   const span = $derived(Math.max(30, Math.floor((width - LEFT - 8) / CELL)));
   $effect(() => {
     app.lensSpan = app.settings.showSeqPane ? span : 0;
+    // the pane changed width (a side panel opened): stay on the first codon of the gene
+    const anchor = untrack(() => app.lensAnchor);
+    if (anchor && app.lensSpan) untrack(() => lensToFeature(anchor));
   });
   const rec = $derived(currentRecord());
   const left = $derived.by(() => {
@@ -337,7 +340,7 @@
   <div class="bar">
     <strong>Sequence</strong>
     <span class="dim">{rec?.name}:{num(left + 1)}–{num(Math.min(rec?.length ?? 0, left + span))}</span>
-    <span class="dim hint">magnifies the dashed box in the view above; the two move together · click above to choose the point, drag or scroll here to slide</span>
+    <span class="dim hint">the bases inside the shaded window of the view above · drag the window by its grip, drag or scroll here, or double-click a gene to jump to its first codon</span>
     <span class="sp"></span>
     {#if docked}<button class="sm" onclick={() => { app.settings.seqStripAlways = true; saveSettings(); }} title="Show the sequence always under the genome view, with the tables below it">Keep under the genome</button>
     {:else if app.settings.seqStripAlways && window.innerHeight < 860}<button class="sm" onclick={() => { app.settings.seqStripAlways = false; saveSettings(); }} title="Move the sequence into a tab of the tables, to give the space to the genome view">Move to a tab</button>{/if}
